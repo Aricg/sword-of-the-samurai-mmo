@@ -4,12 +4,14 @@
 //   is in reach. Turning a flank bends the front, so blue turns to meet it.
 // - Exposure decides when to advance. A badly exposed red block (ahead of its
 //   line or round a flank) within reach is charged by a better supported block,
-//   unless contact would mean fighting on a bank or slope.
+//   unless contact would mean fighting on a bank, marsh or slope.
 // Contact, melee, shooting, morale and routs stay with BATTLE.EXE. Blocks
 // marching their formation's route (4) are left to it until they stop.
 //
 // Native pixels (320 × 200) and angles (65536 per turn). Deterministic: a
 // function of the snapshot and this object's memory.
+
+import { contactPenalty, GroundAdjustment } from "./terrain.ts";
 
 export type Force = {
   index: number; side: "A" | "B"; kind: number; state: number; men: number;
@@ -29,7 +31,6 @@ export type AiOrder = {
   index: number; action: 1 | 3 | 12 | 15; x?: number; y?: number; turn?: number; target?: number; reason: string;
 };
 
-const W = 84, H = 54;
 const watch = 150;     // react only with visible red this close (px)
 const near = 40;       // closer than this the native stance already turns to face
 const turnBy = 0x1555; // re-face when more than 30° off the front
@@ -37,75 +38,9 @@ const exposed = 45;    // a red block this exposed invites a charge (35 is isola
 const margin = 10;     // ... by a blue block at least this much better supported
 const reach = 90;      // ... within this distance (px)
 const rest = 8;        // live steps between a block's actions
-const shift = 32, gain = 4, clear = 100, hurry = 60, patience = 40; // ground adjustment
 
-// Melee score penalty at full coverage (battle.c unit_pass): bank and marsh
-// −16, slope −8. The crest, open ground and woods cost nothing.
-export function penalty(code: number) {
-  return code === -2 || code === -7 ? 16 : code === -3 ? 8 : 0;
-}
-const cellOf = (x: number, y: number) => {
-  const c = Math.floor(x / 4) + 2, r = Math.floor(y / 4) + 2;
-  return c < 2 || r < 2 || c >= W - 2 || r >= H - 2 ? -1 : r * W + c;
-};
-const centre = (cell: number) => ({ x: (cell % W - 2) * 4 + 2, y: (Math.floor(cell / W) - 2) * 4 + 2 });
-const heading = (facing: number) => {
-  const a = facing * Math.PI / 32768;
-  return { x: Math.cos(a), y: Math.sin(a) };
-};
 const apart = (a: number, b: number) => Math.abs((a - b) << 16 >> 16);
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-
-// The block's cells in the native footprint grid, moved d pixels forward.
-// Undefined if any part leaves the field or enters a castle.
-function moved(footprint: number[], terrain: Int8Array, ahead: { x: number; y: number }, d: number) {
-  const cells = new Set<number>();
-  for (const k of footprint) {
-    const p = centre(k), c = cellOf(p.x + ahead.x * d, p.y + ahead.y * d);
-    if (c < 0 || terrain[c] === -11) return undefined;
-    cells.add(c);
-  }
-  return [...cells];
-}
-const average = (cells: number[], terrain: Int8Array) =>
-  cells.reduce((sum, c) => sum + penalty(terrain[c]), 0) / cells.length;
-
-// The best place along the facing: the attacker's penalty where it would stand
-// at contact (one block depth ahead) minus the block's own, less a small
-// charge for distance. Undefined when staying is as good.
-export function bestShift(snapshot: Snapshot, u: Force) {
-  const footprint: number[] = [];
-  snapshot.visible.forEach((id, cell) => { if (id === u.index) footprint.push(cell); });
-  if (footprint.length < 2) return undefined; // hidden in woods or overlapped
-  const ahead = heading(u.facing);
-  const along = footprint.map(c => { const p = centre(c); return p.x * ahead.x + p.y * ahead.y; });
-  const depth = Math.max(...along) - Math.min(...along) + 4;
-  const score = (d: number) => {
-    const own = moved(footprint, snapshot.terrain, ahead, d);
-    const foe = moved(footprint, snapshot.terrain, ahead, d + depth + 4);
-    if (!own) return undefined;
-    // An attacker beyond the field edge cannot come from ahead: no advantage.
-    const theirs = foe ? average(foe, snapshot.terrain) : 0, ours = average(own, snapshot.terrain);
-    return { d, theirs, ours, value: theirs - ours };
-  };
-  const here = score(0);
-  if (!here) return undefined;
-  let best = here, bestValue = here.value;
-  for (let d = -shift; d <= shift; d += 4) {
-    const s = d && score(d);
-    if (!s) continue;
-    const value = s.value - Math.abs(d) / 8;
-    if (value > bestValue + 1e-9) best = s, bestValue = value;
-  }
-  if (best === here || bestValue - here.value < gain) return undefined;
-  return { ...best, here, x: u.x + ahead.x * best.d, y: u.y + ahead.y * best.d };
-}
-
-// Where a charge from u would meet r: three quarters of the way there.
-export function contactPenalty(terrain: Int8Array, u: Force, r: Force) {
-  const c = cellOf(u.x + (r.x - u.x) * 0.75, u.y + (r.y - u.y) * 0.75);
-  return c < 0 ? 0 : penalty(terrain[c]);
-}
 
 type Task = { kind: "turning" | "charging" | "shifting"; since: number; hold: boolean; target?: number };
 export type Decision = AiOrder & { tick: number };
@@ -113,11 +48,13 @@ export type Decision = AiOrder & { tick: number };
 export class EnemyGeneral {
   tasks = new Map<number, Task>();
   resting = new Map<number, number>(); // index → first tick it may act again
-  adjusted = new Set<number>();        // blocks that had their one ground adjustment
+  private readonly ground?: GroundAdjustment;
   log: Decision[] = [];
   notes: string[] = []; // why a block did not act, for debugging
 
-  constructor(readonly options: { adjustGround?: boolean } = {}) {}
+  constructor({ adjustGround = false }: { adjustGround?: boolean } = {}) {
+    if (adjustGround) this.ground = new GroundAdjustment();
+  }
 
   step(s: Snapshot): AiOrder[] {
     const out: AiOrder[] = [];
@@ -155,29 +92,26 @@ export class EnemyGeneral {
           finish(u);
         } else if (u.state !== 5) {
           finish(u); // the native AI took over
-        } else if (task.kind === "shifting" && (nearest(u) < hurry || elapsed > patience)) {
-          order({ index: u.index, action: 1, reason: elapsed > patience ? "too slow" : "attacker close" });
-          finish(u);
+        } else if (task.kind === "shifting") {
+          const reason = this.ground?.stopReason(elapsed, nearest(u));
+          if (reason) {
+            order({ index: u.index, action: 1, reason });
+            finish(u);
+          }
         }
         // A turn stays in state 5 for as long as the native turn rate requires.
         continue;
       }
       if ((this.resting.get(u.index) ?? 0) > s.tick) continue;
       if ((u.state !== 1 && u.state !== 2) || u.kind === 0) continue; // never the general's own block
-      const holds = u.state === 1;
-      const close = nearest(u);
 
-      if (this.options.adjustGround && holds && !this.adjusted.has(u.index) && (u.kind === 1 || u.kind === 2)) {
-        this.adjusted.add(u.index);
-        const best = close >= clear ? bestShift(s, u) : undefined;
-        if (best && nearest(best) >= clear) {
-          this.tasks.set(u.index, { kind: "shifting", since: s.tick, hold: true });
-          order({ index: u.index, action: 15, x: best.x, y: best.y,
-            reason: `${best.d > 0 ? "forward" : "back"} ${Math.abs(best.d)}: attacker ` +
-              `${best.here.theirs.toFixed(1)}→${best.theirs.toFixed(1)}, own ${best.here.ours.toFixed(1)}→${best.ours.toFixed(1)}` });
-          continue;
-        }
+      const shift = this.ground?.plan(s, u, nearest);
+      if (shift) {
+        this.tasks.set(u.index, { kind: "shifting", since: s.tick, hold: true });
+        order(shift);
+        continue;
       }
+      const close = nearest(u);
       if (close > watch) continue;
 
       // Advance on an exposed red block that this one outmatches in support and men.
@@ -203,7 +137,7 @@ export class EnemyGeneral {
 
       // Face across the front, like the player's F.
       if (close >= near && u.front !== undefined && apart(u.facing, u.front) > turnBy) {
-        this.tasks.set(u.index, { kind: "turning", since: s.tick, hold: holds });
+        this.tasks.set(u.index, { kind: "turning", since: s.tick, hold: u.state === 1 });
         order({ index: u.index, action: 3, turn: u.front,
           reason: `front ${Math.round(apart(u.facing, u.front) * 360 / 65536)}° off` });
       }

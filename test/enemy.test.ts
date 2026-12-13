@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EnemyGeneral, bestShift, type Force, type Snapshot } from "../src/battle/enemy.ts";
+import { EnemyGeneral, type Force, type Snapshot } from "../src/battle/enemy.ts";
+import { bestShift } from "../src/battle/terrain.ts";
 import { Battle, fx, fy } from "../src/battle/model.ts";
 
 // Native pixels. Blue (A) faces south (+y) towards red coming from below.
@@ -33,11 +34,26 @@ test("a block standing on a bank steps back to dry ground, leaving the bank to t
   assert.ok(best.d < 0, "moves back, away from the attacker");
   assert.equal(best.ours, 0);
   assert.ok(best.theirs > best.here.theirs);
+  assert.deepEqual(new EnemyGeneral().step(s), [], "ground adjustment is off by default");
   const orders = new EnemyGeneral({ adjustGround: true }).step(s);
   assert.equal(orders.length, 1);
   assert.equal(orders[0].action, 15);
   assert.equal(orders[0].x, 160);
   assert.ok(orders[0].y! < 60);
+});
+
+test("a defender moves up to a slope once and holds if the march takes over 40 steps", () => {
+  const g = new EnemyGeneral({ adjustGround: true });
+  const u = blue(3, 160, 40), r = red(1, 160, 180);
+  const slope = (f: ReturnType<typeof field>) => f.band(68, 80, -3);
+  const s = snapshot([u, r], slope);
+  const best = bestShift(s, u)!;
+  assert.deepEqual([best.d, best.ours, best.theirs], [20, 0, 8]);
+  assert.deepEqual(g.step(s).map(o => [o.action, o.x, o.y]), [[15, 160, 60]]);
+  const march = (tick: number) => g.step(snapshot([{ ...u, state: 5 }, r], slope, tick));
+  assert.deepEqual(march(41), []);
+  assert.deepEqual(march(42).map(o => [o.action, o.reason]), [[1, "too slow"]]);
+  assert.deepEqual(g.step(snapshot([u, r], slope, 50)), [], "no retry after resting");
 });
 
 test("a block behind a bank moves forward only as far as keeps the bank in front", () => {
@@ -200,9 +216,9 @@ test("a routed or missing charger releases its target before another block acts"
   }
 });
 
-test("no charge at a supported, distant, hidden or stronger block, by archers, or across a bank", () => {
-  const charge = (forces: Force[], setup?: (f: ReturnType<typeof field>) => void) =>
-    new EnemyGeneral().step(snapshot(forces, setup)).filter(o => o.action === 12);
+test("no charge at a supported, distant, hidden or stronger block, or by archers", () => {
+  const charge = (forces: Force[]) =>
+    new EnemyGeneral().step(snapshot(forces)).filter(o => o.action === 12);
   const u = blue(3, 160, 60), r = { ...red(1, 230, 70), exposure: 60 };
   assert.equal(charge([u, r]).length, 1);
   assert.deepEqual(charge([u, { ...r, exposure: 40 }]), []);
@@ -214,8 +230,20 @@ test("no charge at a supported, distant, hidden or stronger block, by archers, o
   const g = new EnemyGeneral(), hidden = snapshot([u, r]);
   hidden.visible.forEach((id, k) => { if (id === 1) hidden.visible[k] = 0; });
   assert.deepEqual(g.step(hidden), []);
-  const bank = new EnemyGeneral();
-  const across = snapshot([u, r], f => { for (let y = 40; y < 100; y += 4) for (let x = 200; x < 224; x += 4) f.terrain[cell(x, y)] = -2; });
-  assert.deepEqual(bank.step(across), []);
-  assert.match(bank.notes[0], /not charging red 1 across bad ground/);
+});
+
+test("default charges avoid banks, marsh and slopes at contact but allow open ground", () => {
+  const u = blue(3, 160, 60), r = { ...red(1, 160, 140), exposure: 60 };
+  for (const code of [-2, -7, -3, 0]) {
+    const g = new EnemyGeneral();
+    // Only the cell three quarters of the way to red changes.
+    const s = snapshot([u, r], f => { f.terrain[cell(160, 120)] = code; });
+    const orders = g.step(s);
+    if (code === 0) {
+      assert.deepEqual(orders.map(o => [o.action, o.target]), [[12, 1]]);
+    } else {
+      assert.deepEqual(orders, []);
+      assert.match(g.notes[0], /not charging red 1 across bad ground/);
+    }
+  }
 });

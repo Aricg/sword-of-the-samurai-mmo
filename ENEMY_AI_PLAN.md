@@ -27,10 +27,15 @@ adapter using simulated rout and removal records.
 
 ## 2. Extract the terrain experiment
 
-Move footprint sampling, ground penalties and `bestShift` into
-`src/battle/terrain.ts`. Isolate the optional repositioning logic and keep
-it disabled by default. Preserve the active charge terrain check. Verify
-that the bank, slope and open-ground cases still pass.
+- [x] Move footprint sampling, ground penalties and `bestShift` into
+  [terrain.ts](src/battle/terrain.ts).
+- [x] Keep defensive repositioning behind `new EnemyGeneral({ adjustGround: true })`.
+  Always check the ground three quarters of the way to a charge target.
+
+**Verification.** The [AI tests](test/enemy.test.ts) cover shifts near banks
+and slopes, holding on open ground, and the default charge check on banks,
+marsh, slopes and open ground. Orders, logs and notes matched `937726e`
+across 12,000 synthetic steps with repositioning both enabled and disabled.
 
 ## 3. Name native states and orders
 

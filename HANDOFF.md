@@ -10,6 +10,26 @@ The reconstructed C game (`OpenSamurai/source`, unchanged) is compiled to WebAss
 - keyboard input, at about 70 frames a second
 - Tandy sound samples: produced at the same point (around frame 539) and in about the same amount as the native reference
 
+## Fieldwork battles
+
+`npm run dev` still opens Career Choices. Choose **Battle Encounter: Skirmish Engagement** or **First Battle of Kawanakajima**, pick difficulty, then press Enter at the briefing. The command panel appears at deployment. Any campaign encounter that launches BATTLE.EXE takes the same path. Add `&classic` to `?play&career` to disable the entire adapter, including its morale changes. V cycles the graphics only.
+
+- Up/down cycle the original formations, left/right mirror, Enter begins. The panel buttons send the same keys. Red is yours. The blue count includes visible enemy blocks only. The game still decides the initial routes and starts them on Enter.
+- Click a red rank or a roster row, or drag a box. Shift adds to a box or toggles a rank. Esc clears the selection. Right-click open ground to march. Right-click blue to attack. A single rank targets that block. Multiple ranks take separate sectors, advancing to the sampled front in empty sectors. The game controls contact and ranged acquisition. A right-click march can redirect a charge before contact.
+- F groups exactly the available selected blocks and orders a formation along the nearest front. Double-click a member to recall its group. S stops current orders. Native idle reactions still apply. Units in melee, turning to an attacker, falling back or routing refuse modern orders. R is the original whole-army retreat.
+- Point at the map for terrain and red/blue influence. Hover a block for men, state, base morale, exposure, field modifier and the last effective morale, including the original situational effects. Terrain speed hints are per cell. The game applies the slowest ground under the figures. Woods can conceal enemies. V cycles influence with front, front only, and neither. Selection and order markers remain available.
+
+### Where battle data comes from
+
+The local `TacticalBlocksMk2/` reference is now required at build time alongside `OpenSamurai/`. Both are ignored snapshots. No second development server is needed. Its BSD notice ships in `public/Fieldwork-LICENSE.txt`. Run `npm run wasm` after updating the native adapter. Neither the reference code nor the game files need edits.
+
+- The campaign passes battle type, rank, difficulty, sizes and generalship through the shared block. For a readable description see `OpenSamurai/source/battle_setup.c` and `battle.h`. Type chooses attack/defence and castle placement. Rank and size determine formation variants and manpower. Difficulty adjusts enemy generalship. The game seeds terrain from its clock and scores three opposing formations and their mirrors on the terrain under the figures. Cavalry in marsh disqualifies a candidate. The game generates another map if all fail.
+- The live program is `battleexe_core.c`. `native/fieldwork.c` uses its trace hook at 3D68 (formation input) and 24EE (after each drawing and visibility pass). It passes the actual 64-byte unit records, both 84×54 grids, and deployment data to `src/battle/model.ts`. There are two border cells and each interior cell covers 4×4 pixels. No synthetic armies, rerolled seeds or projectile units enter the field. Positions go from sixteenths of a pixel to Fieldwork's 900×600 coordinates. The original 320×200 canvas is untouched.
+- Each visible, non-routed block contributes one equal influence source. `Field` uses scale 1.3 (radius about 100 DOS pixels). `traceFront` supplies the white contour and heat map. The original Fieldwork exposure combines lack of allied support, nearby enemies and opposing bearings. Both sides get `clamp(round((35 - exposure) * 0.32), -20, 10)` at the first 2424 rout check, once per step, after native morale modifiers. Base morale never accumulates this change. These are tuning choices. Defeated, fully concealed enemy and routed blocks have no field contribution.
+- The adapter sends march, stop, turn and charge orders to native records. BATTLE.EXE keeps its own clock, turning, collision, shooting, damage, AI, retreat, victory checks and return to RP. It can block a reform or pick a different ranged target. The prototype's independent HP and movement loop never run.
+- During deployment or battle inspect `openSamurai.battle.current` in the console. It exposes `setup`, `troops`, `terrain`, `visible`, `front`, `field`, `orders` and `tick`. The adapter is discarded before the native result screen.
+- `npm test` includes deterministic battle fixtures. `node --import tsx test/battle-smoke.ts` drives the actual game in headless Chrome, including formation changes, group orders and retreat. Add `--large` for Kawanakajima. Add `--fight` to let the battle play out instead of retreating. Random terrain and formations can leave units out of contact. Screenshots go to `test/generated/shots/`.
+
 ## Layout
 
 | Path | What |
@@ -18,7 +38,7 @@ The reconstructed C game (`OpenSamurai/source`, unchanged) is compiled to WebAss
 | `native/compat.c` | Fixes for wasm's exact call signatures. melee_core.c calls `FUN_1fe7_0049` with 4 arguments, but melee_rt.c defines it with none. The Makefile redirects that call with a `-D`. The link uses `--fatal-warnings`, so any new mismatch fails the build. |
 | `native/Makefile` | Builds `src/generated/opensamurai.{mjs,wasm}` (gitignored) from `build/obj`. A full build takes about 1.5 min and is incremental after that. |
 | `src/generated/opensamurai.d.mts` | Hand-written types for the Emscripten module (committed). |
-| `src/main.ts` | Wires up the canvas, keys, sound, setup screen and saves. Exposes `globalThis.openSamurai = { module, events, stats }` for drivers and tests. |
+| `src/main.ts` | Wires up the canvas, keys, sound, setup screen and saves. Exposes `globalThis.openSamurai = { module, events, stats, battle }` for drivers and tests. |
 | `src/keyboard.ts` | Port of main.c's `bios_key()`/`pc_scan()`, keyed on `KeyboardEvent.code`, so Option+S on a Mac is Alt+S. |
 | `src/audio.ts`, `src/audio-worklet.ts` | 44.1 kHz mono → AudioWorklet. Like main.c, it drops chunks when more than ¼ s is queued. |
 | `src/game-files.ts` | IDBFS at `/game`: folder import (picker, or the dev server's folder), and syncs to IndexedDB every 5 s and on `pagehide`. |

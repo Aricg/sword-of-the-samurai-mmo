@@ -1,0 +1,220 @@
+// Fieldwork coordinates are 900 × 600. BATTLE.EXE stores sixteenths of a
+// 320 × 200 pixel. Keep one Fieldwork unit per independently ordered block.
+import { Field, width, height, type Point, type Unit } from "../../TacticalBlocksMk2/sim.ts";
+import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
+import { regroup } from "../../TacticalBlocksMk2/formation.ts";
+import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
+
+export const fx = width / 320, fy = height / 200;
+export const formations = ["Ganko", "Koyaku", "Engetsu", "Hoshi", "Kakuyoku", "Katana"];
+export const kinds = ["General", "Infantry", "Cavalry", "Archers", "Musketeers"];
+export const states = ["Gone", "Defending", "Idle", "Selected", "Advancing", "Moving", "", "Wheeling",
+  "Turning", "", "Falling back", "Routed", "Charging", "Melee", "Shooting"];
+export const ground: Record<number, string> = {
+  0: "Open ground", [-2]: "Stream bank", [-3]: "Slope", [-6]: "Crest",
+  [-7]: "Marsh", [-9]: "Woods", [-11]: "Castle",
+};
+export type Troop = Unit & {
+  index: number; kind: number; state: number; men: number; initial: number;
+  morale: number; effective: number; exposure: number; modifier: number;
+  destination: Point; targetId: number; speed: number; facing: number;
+};
+type Order = { action: 2 | 5 | 12; point?: Point; target?: number; sector?: Sector; turn?: number; sent?: boolean };
+export const canOrder = (u: Troop) => u.side === "B" && [1, 2, 3, 4, 5, 12, 14].includes(u.state);
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+
+// 35 is an isolated unit at peace. Nearby support gives at most +10,
+// pressure and encirclement can cost up to 20. Never accumulate across ticks.
+export function fieldMorale(exposure: number) {
+  return clamp(Math.round((35 - exposure) * 0.32), -20, 10);
+}
+
+export class Battle {
+  // 1.3 gives influence a radius of about 100 game pixels, or two infantry blocks.
+  readonly field = new Field(1.3);
+  readonly pixels = new Uint8ClampedArray((columns + 1) * (rows + 1) * 4);
+  front: ReturnType<typeof traceFront> = [];
+  troops: Troop[] = [];
+  terrain = new Int8Array(84 * 54);
+  visible = new Uint8Array(84 * 54);
+  selected = new Set<number>();
+  orders = new Map<number, Order>();
+  tick = 0;
+  live = false;
+  retreat = false;
+  setup = { type: 0, rank: 0, difficulty: 0, castle: 0, playerSize: 0, enemySize: 0,
+    generalship: 0, enemyGeneralship: 0, formation: 0, enemyFormation: 0, mirror: 0, enemyMirror: 0, season: 0 };
+
+  constructor() {
+    this.field.units = []; // discard the prototype's demonstration armies
+  }
+
+  cell(p: Point) {
+    return (Math.floor(p.y / (4 * fy)) + 2) * 84 + Math.floor(p.x / (4 * fx)) + 2;
+  }
+  at(p: Point) {
+    return ground[this.terrain[this.cell(p)]] ?? "Field edge";
+  }
+  get(index: number) {
+    return this.troops.find(u => u.index === index);
+  }
+  hit(p: Point) {
+    // The game's footprint grid includes the ends of wide and rotated ranks.
+    const direct = this.get(this.visible[this.cell(p)]);
+    if (direct) return direct;
+    let nearest: Troop | undefined, distance = 30;
+    for (const u of this.troops) {
+      const d = Math.hypot(u.x - p.x, u.y - p.y);
+      if (d < distance) nearest = u, distance = d;
+    }
+    return nearest;
+  }
+  members() {
+    return this.troops.filter(u => this.selected.has(u.index));
+  }
+  select(units: Troop[], shift = false, toggle = false) {
+    if (!shift) this.selected.clear();
+    for (const u of units) {
+      if (u.side !== "B") continue;
+      if (toggle && shift && this.selected.has(u.index)) this.selected.delete(u.index);
+      else this.selected.add(u.index);
+    }
+  }
+  group(u: Troop) {
+    return u.group ? this.troops.filter(v => v.group === u.group) : [u];
+  }
+
+  // Called synchronously by native/fieldwork.c after the original drawing
+  // pass. Copy all retained data because the wasm heap may grow at any time.
+  read(live: number, info: Int16Array, records: Int16Array, terrain: Int8Array,
+       visible: Uint8Array, output: Int16Array) {
+    const [type, rank, difficulty, castle, playerSize, enemySize, generalship, enemyGeneralship,
+      formation, enemyFormation, mirror, enemyMirror, retreat, season] = info;
+    this.setup = { type, rank, difficulty, castle, playerSize, enemySize, generalship, enemyGeneralship,
+      formation, enemyFormation, mirror, enemyMirror, season };
+    this.live = !!live;
+    this.retreat = !!retreat;
+    if (!live || retreat) {
+      this.selected.clear();
+      this.orders.clear();
+    }
+    if (live) this.tick++;
+    this.terrain.set(terrain);
+    this.visible.set(visible);
+    const troops: Troop[] = [];
+    for (let k = 0; k < records.length; k += 32) {
+      const r = records.subarray(k, k + 32); // BattleUnit (battle.h), in words
+      const [index, state, flags, men, facing, x, y, destX, destY] = r;
+      const side = flags & 8 ? "A" : "B"; // blue enemy, red player
+      if (!state || !men || (side === "A" && !visible.includes(index))) continue;
+      troops.push({ index, id: side + index, side, state, kind: flags & 7, men, initial: r[26],
+        group: live ? this.get(index)?.group : undefined, hp: 100 * men / r[26], nextHit: 0,
+        x: x * fx / 16, y: y * fy / 16, facing: facing * Math.PI / 32768, speed: r[16] / 16,
+        destination: { x: destX * fx / 16, y: destY * fy / 16 }, targetId: r[15],
+        morale: r[23], effective: this.tick > 1 ? r[24] : r[23], exposure: 0, modifier: 0 });
+    }
+    this.troops = troops;
+    for (const i of this.selected) if (!this.get(i)) this.selected.delete(i);
+    for (const i of this.orders.keys()) if (!this.get(i)) this.orders.delete(i);
+    // Routed formations no longer hold territory.
+    this.field.units = troops.filter(u => u.state !== 11);
+    this.front = traceFront(this.field, this.pixels);
+    for (const u of troops) {
+      if (u.state === 11) continue;
+      u.exposure = this.field.exposure(u.id).total;
+      u.modifier = retreat ? 0 : fieldMorale(u.exposure);
+      if (live) output[(u.index - 1) * 5 + 4] = u.modifier;
+    }
+    if (live) this.flush(output);
+  }
+
+  command(kind: "move" | "attack" | "stop" | "reform", p?: Point, enemy?: Troop) {
+    const group = this.members().filter(canOrder);
+    if (!this.live || this.retreat || !group.length) return false;
+    const ids = group.map(u => u.id);
+    if (kind === "attack" && enemy?.side === "A") {
+      const line = group.length > 1 && enemy.state !== 11;
+      if (line) this.field.attackGroup(ids, enemy.id);
+      for (const u of group) {
+        const sector = line ? u.sector : undefined;
+        const target = line ? this.troops.find(v => v.id === u.enemy)?.index : enemy.index;
+        this.orders.set(u.index, { action: 12, target, sector, point: target ? undefined : sector?.front });
+      }
+    } else if (kind === "move" && p) {
+      this.field.moveGroup(ids, clamp(p.x, 0, width), clamp(p.y, 0, height));
+      for (const u of group) this.orders.set(u.index, { action: 5, point: u.target });
+    } else if (kind === "reform") {
+      // Allow 44 DOS pixels across for the largest four-abreast blocks.
+      const occupied = this.troops.filter(u => !group.includes(u));
+      let slots;
+      try {
+        slots = regroup(group, occupied, this.front, 44 * fx);
+      } catch {
+        return false; // a crowded field may have no free rank
+      }
+      const next = 1 + Math.max(0, ...this.troops.map(u => u.group ?? 0));
+      const center = { x: group.reduce((a, u) => a + u.x, 0) / group.length,
+        y: group.reduce((a, u) => a + u.y, 0) / group.length };
+      const forward = frontFacing(this.front, center, "B");
+      const turn = Math.round(Math.atan2(forward.y / fy, forward.x / fx) * 32768 / Math.PI);
+      for (const [i, u] of group.entries()) {
+        u.group = next;
+        const point = { x: clamp(slots[i].x, 8 * fx, 314 * fx), y: clamp(slots[i].y, 3 * fy, 191 * fy) };
+        this.orders.set(u.index, { action: 5, point, turn });
+      }
+    } else if (kind === "stop") {
+      for (const u of group) this.orders.set(u.index, { action: 2 });
+    } else return false;
+    return true;
+  }
+
+  // Commands are consumed once. A line attack keeps its original sectors
+  // while opponents move. Never restart a shot or break a native melee.
+  private flush(output: Int16Array) {
+    for (const [i, order] of this.orders) {
+      const u = this.get(i)!;
+      if (!canOrder(u)) {
+        this.orders.delete(i);
+        continue;
+      }
+      let { action, point, target, sector } = order;
+      const offset = (i - 1) * 5;
+      if (order.turn !== undefined && point && order.sent) {
+        // Only finish a reform if the unit actually reached its slot. A
+        // collision, new keyboard destination, or autonomous shot cancels it.
+        if (Math.hypot(u.x - point.x, u.y - point.y) < 1 && (u.state === 2 || u.state === 5)) {
+          output[offset] = 3;
+          output[offset + 3] = order.turn;
+        } else if (u.state === 5 && Math.hypot(u.destination.x - point.x, u.destination.y - point.y) < 1) {
+          continue;
+        }
+        this.orders.delete(i);
+        continue;
+      }
+      if (sector) {
+        // A blocked charge drops into idle for the native contact check.
+        // Reissuing it here every tick would prevent the unit entering melee.
+        if (order.sent && (u.state === 14 || (u.state === 2 && target))) {
+          this.orders.delete(i);
+          continue;
+        }
+        const match = opponent(sector, u, this.field.units) as Troop | undefined;
+        if (order.sent && target === match?.index) continue;
+        target = order.target = match?.index;
+        if (!match) {
+          action = 5;
+          point = order.point = sector.front;
+        }
+      } else if (order.turn === undefined) this.orders.delete(i);
+      order.sent = true;
+      if (action === 12 && (!target || !this.get(target) ||
+          (u.targetId === target && (u.state === 12 || u.state === 14)))) continue;
+      output[offset] = action;
+      if (point) {
+        output[offset + 1] = Math.round(clamp(point.x / fx, 8, 314) * 16);
+        output[offset + 2] = Math.round(clamp(point.y / fy, 3, 191) * 16);
+      }
+      output[offset + 3] = target ?? 0;
+    }
+  }
+}

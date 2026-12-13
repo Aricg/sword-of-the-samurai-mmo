@@ -73,7 +73,7 @@
     image-rendering: pixelated;
     outline: none;
   }
-  [hidden] {
+  #game:has(#screen[hidden]), [hidden] {
     display: none !important;
   }
 </style>
@@ -110,7 +110,48 @@
   </small>
 </div>
 
-<canvas id="screen" width="320" height="200" tabindex="0" hidden></canvas>
+<main id="game">
+  <div id="board">
+    <canvas id="screen" width="320" height="200" tabindex="0" hidden></canvas>
+    <canvas id="orders" width="1350" height="900" aria-label="Battlefield orders" hidden></canvas>
+  </div>
+  <aside id="command" hidden aria-label="Battle command">
+    <header><span id="phase"></span><small id="rank"></small></header>
+    <section class="armies">
+      <div><b>Army</b><b>Men</b><b title="Generalship">Gen.</b></div>
+      <div class="red"><strong>You</strong><span id="red-men"></span><span id="red-gen"></span></div>
+      <div class="blue"><strong title="Visible enemy troops">Enemy</strong><span id="blue-men" title="Men in visible enemy ranks"></span><span id="blue-gen"></span></div>
+      <p id="enemy-formation"></p>
+    </section>
+    <section id="deployment">
+      <div id="formation"></div>
+      <div class="actions">
+        <button data-key="ArrowUp">Cycle ↑</button><button data-key="ArrowLeft">Mirror ↔</button>
+      </div>
+      <button class="begin" data-key="Enter">Begin battle ↵</button>
+    </section>
+    <section id="battle-actions" hidden>
+      <div class="actions">
+        <button data-key="KeyF">Form F</button><button data-key="KeyS">Stop S</button>
+      </div>
+      <div id="feedback" role="status"></div>
+    </section>
+    <section>
+      <div class="roster-head">Your ranks <span>Men</span></div>
+      <div id="roster"></div>
+    </section>
+    <section id="inspection">
+      <div id="unit"></div>
+      <div id="details"></div>
+      <div id="land"></div>
+      <div id="strength">Influence <span class="red" id="red-strength"></span> <span class="blue" id="blue-strength"></span></div>
+    </section>
+    <footer>
+      <button data-key="KeyV" id="layers"></button>
+      <p id="help"></p>
+    </footer>
+  </aside>
+</main>
 
 <div id="ended" hidden>
   <p></p>

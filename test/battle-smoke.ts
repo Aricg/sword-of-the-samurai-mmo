@@ -1,0 +1,87 @@
+// node --import tsx test/battle-smoke.ts [--large] [--fight]
+// Fresh profile, real game files and WASM. No test placement or simulated keys inside the game.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+import type { BattleView } from "../src/battle/view.ts";
+
+declare global {
+  interface Window { openSamurai: { battle: BattleView; stats: { frames: number; quit: number | null } } }
+}
+const large = process.argv.includes("--large"), fight = process.argv.includes("--fight");
+const dir = "test/generated/shots";
+mkdirSync(dir, { recursive: true });
+const server = await createServer({ logLevel: "error", server: { port: 5199, hmr: false } });
+await server.listen();
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+try {
+  const errors: string[] = [];
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.on("pageerror", e => { errors.push(e.message); console.error(e.message); });
+  const shot = (name: string) => page.screenshot({ path: dir + "/" + (large ? "large" : "skirmish") + "-" + name + ".png" });
+  const press = async (code: string) => {
+    await page.keyboard.press(code, { delay: 70 });
+    await page.waitForTimeout(430);
+  };
+  await page.goto(server.resolvedUrls!.local[0] + "?play&career&sound=N");
+  await page.waitForFunction(() => window.openSamurai?.stats.frames >= 70);
+  for (let i = 0; i < (large ? 8 : 7); i++) await press("ArrowDown");
+  await press("Enter");
+  await page.waitForTimeout(2500);
+  await press("Enter"); // difficulty
+  await page.waitForTimeout(3200);
+  await press("Enter"); // encounter briefing
+  await page.locator("#deployment").waitFor();
+  const setup = await page.evaluate(() => window.openSamurai.battle.current!.setup);
+  console.log("Deployment", setup);
+  await shot("setup");
+  await page.click('[data-key="ArrowUp"]');
+  await page.waitForFunction(f => window.openSamurai.battle.current!.setup.formation !== f, setup.formation);
+  await page.click('[data-key="ArrowLeft"]');
+  await page.waitForFunction(m => window.openSamurai.battle.current!.setup.mirror !== m, setup.mirror);
+  await page.click('[data-key="Enter"]');
+  await page.waitForFunction(() => window.openSamurai.battle.current!.tick >= 3);
+  const bounds = (await page.locator("#orders").boundingBox())!;
+  const move = (x: number, y: number) => page.mouse.move(bounds.x + x * bounds.width / 900, bounds.y + y * bounds.height / 600);
+  await move(5, 301);
+  await page.mouse.down();
+  await move(895, 599);
+  await page.mouse.up();
+  assert.ok(await page.locator('#roster [aria-pressed="true"]').count() >= 2);
+  await press("s");
+  await move(460, 345);
+  await page.mouse.click(bounds.x + bounds.width * .51, bounds.y + bounds.height * .575, { button: "right" });
+  await page.waitForFunction(() => window.openSamurai.battle.current!.members().some(u => u.state === 5));
+  await shot("move");
+  await press("f");
+  await page.waitForFunction(() => window.openSamurai.battle.current!.members().some(u => u.group));
+  await press("Escape");
+  assert.equal(await page.locator('#roster [aria-pressed="true"]').count(), 0);
+  await page.locator("#roster button").first().dblclick();
+  assert.ok(await page.locator('#roster [aria-pressed="true"]').count() >= 2);
+  await page.waitForFunction(() => window.openSamurai.battle.current!.troops.some(u => u.side === "A"));
+  const enemy = await page.evaluate(() => window.openSamurai.battle.current!.troops.find(u => u.side === "A")!);
+  await move(enemy.x, enemy.y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.up({ button: "right" });
+  await page.waitForFunction(() => window.openSamurai.battle.current!.members().some(u => u.state === 12 || u.state === 14));
+  await shot("attack");
+  console.log("Orders and morale", await page.evaluate(() => window.openSamurai.battle.current!.troops.map(
+    u => [u.index, u.state, u.targetId, u.morale, u.modifier, u.effective])));
+  if (fight) {
+    await page.waitForFunction(() => window.openSamurai.battle.current?.troops
+      .some(u => u.side === "B" && u.state === 13), undefined, { timeout: 150000 });
+    await shot("contact");
+    console.log("Native melee reached.");
+  } else await press("r");
+  await page.locator("#command").waitFor({ state: "hidden", timeout: fight ? 240000 : 60000 });
+  await page.waitForTimeout(3000);
+  await shot("result");
+  assert.equal(await page.evaluate(() => window.openSamurai.stats.quit), null);
+  assert.deepEqual(errors, []);
+  console.log("Battle returned to the game.");
+} finally {
+  await browser.close();
+  await server.close();
+}

@@ -1,6 +1,7 @@
 // The page: the player's copy of the game in, then the reconstructed game (WebAssembly) on a Canvas 2D, with the
 // keyboard and the sound.
 import createOpenSamurai from "./generated/opensamurai.mjs";
+import { BattleView } from "./battle/view.ts";
 import { packKey } from "./keyboard.ts";
 import { startAudio, type GameAudio } from "./audio.ts";
 import { devGameFolder, gameDir, hasGame, importGameFiles, listGameFiles, mountGameFiles, persistGameFiles,
@@ -20,6 +21,10 @@ const events: number[] = [];
 let running = false;
 const keyEvent = (e: KeyboardEvent, pressed: boolean) => {
   if (!running) return;
+  if (battle.key(e, pressed)) {
+    e.preventDefault();
+    return;
+  }
   const k = packKey({ code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
     capsLock: e.getModifierState("CapsLock") }, pressed, e.repeat);
   if (!k) return;
@@ -37,6 +42,11 @@ addEventListener("blur", () => {
     keyEvent(new KeyboardEvent("keyup", { code }), false);
 });
 
+const battle = new BattleView(code => {
+  keyEvent(new KeyboardEvent("keydown", { code }), true);
+  keyEvent(new KeyboardEvent("keyup", { code }), false);
+});
+
 let audio: GameAudio | null = null;
 const stats = { frames: 0, quit: null as number | null, samples: 0, loudSamples: 0 };
 const module = await createOpenSamurai({
@@ -46,6 +56,8 @@ const module = await createOpenSamurai({
     frame.data.set(rgba);
     ctx.putImageData(frame, 0, 0);
   },
+  onBattle: (...args) => battle.update(...args),
+  onBattleEnd: () => battle.end(),
   nextEvent: () => events.shift() ?? -1,
   onAudio(samples) {
     stats.samples += samples.length;
@@ -53,6 +65,7 @@ const module = await createOpenSamurai({
     audio?.push(samples);
   },
   onQuit(code) {
+    battle.end();
     running = false;
     stats.quit = code;
     screen.hidden = true;
@@ -63,6 +76,7 @@ const module = await createOpenSamurai({
       : "The game has ended.";
   },
   onAbort(what) {
+    battle.end();
     running = false;
     stats.quit = -2;
     screen.hidden = true;
@@ -123,6 +137,7 @@ play.addEventListener("click", async () => {
   setInterval(() => void persistGameFiles(module), 5000);
   addEventListener("pagehide", () => void persistGameFiles(module));
   module.callMain([gameDir, `/A${sound.value}`, ...(noTitle.checked ? ["/NT"] : []),
+    ...(params.has("classic") ? [] : ["/FIELDWORK"]),
     ...(params.has("career") ? ["/CAREER"] : [])]);
 });
 
@@ -130,4 +145,4 @@ play.addEventListener("click", async () => {
 if (params.has("play") && hasGame(module)) play.click();
 
 // for testing from the console or a driver: the module and the key queue
-Object.assign(globalThis, { openSamurai: { module, events, stats } });
+Object.assign(globalThis, { openSamurai: { module, events, stats, battle } });

@@ -23,6 +23,10 @@ export interface OpenSamuraiOptions {
   onPresent(rgba: Uint8Array): void;
   /** The next key event (keyboard.ts's packKey), -1 for none. */
   nextEvent(): number;
+  /** One rendered placement or battle step. Only orders may be written, synchronously. */
+  onBattle(live: number, info: Int16Array, units: Int16Array, terrain: Int8Array,
+    visible: Uint8Array, orders: Int16Array): void;
+  onBattleEnd(): void;
   /** The sound of a frame: mono, 44100 Hz (a view of the module's memory). */
   onAudio(samples: Int16Array): void;
   /** The game has ended (game_run's code: below 0 when the game's files are not all there). */

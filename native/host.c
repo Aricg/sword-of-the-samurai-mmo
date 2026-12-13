@@ -5,7 +5,7 @@
 // The game runs its own loop and waits inside it (GameHost.sleepUntil). Built with Asyncify, those waits hand the
 // browser its event loop back (emscripten_sleep), so the page draws and takes keys meanwhile.
 //
-// main(argc, argv): /game [/NT] [/CAREER] [/AA|/AI|/AT|/AN]
+// main(argc, argv): /game [/NT] [/CAREER] [/FIELDWORK] [/AA|/AI|/AT|/AN]
 // /CAREER: straight to Career Choices, without the title, its music and the credits (for development)
 #include <emscripten.h>
 #include <stdbool.h>
@@ -17,10 +17,12 @@
 #include <time.h>
 
 #include "asm2c.h"
+#include "battleexe.h"
 #include "game.h"
 #include "shared.h"
 #include "vga.h"
 
+void fieldwork_trace(uint32_t addr);
 uint8_t *far_ptr(uint16_t seg, uint16_t off);
 
 // the page's side (src/wasm-bridge.ts sets these on the module)
@@ -166,7 +168,8 @@ int main(int argc, char **argv)
                     { tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, 0 },
                     argv[1], false, NULL, 'A', audio, NULL, NULL, (uint64_t)t, NULL };
   for (int k = 2; k < argc; k++)
-    if (!strcasecmp(argv[k], "/NT")) host.noTitle = true;
+    if (!strcasecmp(argv[k], "/FIELDWORK")) battle_trace = fieldwork_trace;
+    else if (!strcasecmp(argv[k], "/NT")) host.noTitle = true;
     else if (!strcasecmp(argv[k], "/CAREER")) careerPending = true;
     else if (argv[k][0] == '/' && (argv[k][1] == 'A' || argv[k][1] == 'a') && argv[k][2])
       host.sound = (char)(argv[k][2] & ~0x20);

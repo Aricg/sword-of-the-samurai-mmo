@@ -1,0 +1,62 @@
+#board { position: relative; line-height: 0; }
+#orders { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+#game:has(#command:not([hidden])) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  --panel: clamp(238px, 21vw, 300px);
+}
+#game:has(#command:not([hidden])) #screen { width: min(calc(100vw - var(--panel) - 24px), 133.3333vh); }
+#command {
+  width: var(--panel);
+  max-height: 98vh;
+  overflow: auto;
+  border: 4px double #cba64e;
+  background: #0d0b0b;
+  color: #fff4cf;
+  font: bold clamp(13px, 1.05vw, 16px)/1.4 ui-monospace, Menlo, monospace;
+  padding: 0 12px;
+  user-select: none;
+}
+#command header, #command section, #command footer { padding: 10px 0; }
+#command header { text-align: center; color: #ffe56c; font-size: 1.3em; letter-spacing: .05em; text-transform: uppercase; }
+#command small { display: block; font-size: .68em; letter-spacing: .04em; color: #d7c6aa; }
+#command section, #command footer { border-top: 1px solid #624623; }
+.armies > div { display: grid; grid-template-columns: 1.35fr 1fr 1fr; text-align: right; }
+.armies > div > :first-child { text-align: left; }
+.red { color: #ff8970; }
+.blue { color: #78bcff; }
+.armies b, .roster-head { text-transform: uppercase; color: #c5ad80; font-size: .87em; }
+#command button {
+  border-radius: 0;
+  border: 1px solid #876432;
+  box-shadow: inset 0 0 0 2px #0d0b0b;
+  background: #251c15;
+  color: #ffe56c;
+  padding: 5px 2px;
+  width: 100%;
+}
+#command .begin { background: #851919; border-color: #f86851; margin-top: 6px; }
+#command button:hover, #command button:focus-visible { background: #644128; color: white; }
+.actions { display: flex; gap: 6px; }
+#formation { margin-bottom: 6px; }
+.roster-head, #roster button { display: flex; justify-content: space-between; }
+#roster button { background: none; border-color: transparent; box-shadow: none; padding: 2px 3px; color: #f9eeda; }
+#roster button[aria-pressed=true] { color: #fff57d; background: #4b261d; border-color: #b18436; }
+#unit, #feedback { color: #ffe56c; }
+#feedback { margin-top: 6px; font-size: .91em; }
+#details { font-weight: normal; min-height: 4.2em; white-space: pre-wrap; font-size: .95em; }
+#land { color: #8fe2af; }
+#strength, #land, #enemy-formation { font-size: .92em; }
+#enemy-formation { margin-top: 4px; }
+#strength { display: flex; justify-content: space-between; }
+#help { margin-top: 8px; font-weight: normal; color: #d7c6aa; font-size: .92em; }
+@media (max-height: 740px) {
+  #command header, #command section, #command footer { padding: 6px 0; }
+  #command { font-size: 13px; }
+}
+@media (max-width: 800px) and (orientation: portrait) {
+  #game:has(#command:not([hidden])) { flex-direction: column; gap: 6px; }
+  #game:has(#command:not([hidden])) #screen { width: 100vw; }
+  #command { width: 100vw; max-height: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; }
+}

@@ -6,7 +6,7 @@ OBJ := build/obj
 OUT := src/generated/opensamurai.mjs
 
 GAME := $(wildcard $(SOURCE)/*.c)
-OBJS := $(patsubst $(SOURCE)/%.c,$(OBJ)/%.o,$(GAME)) $(OBJ)/host.o $(OBJ)/compat.o
+OBJS := $(patsubst $(SOURCE)/%.c,$(OBJ)/%.o,$(GAME)) $(OBJ)/host.o $(OBJ)/compat.o $(OBJ)/fieldwork.o
 
 CFLAGS := -std=gnu11 -O2 -Wall -Wfatal-errors -I $(SOURCE) -Wno-unused-function
 # (see native/compat.c)

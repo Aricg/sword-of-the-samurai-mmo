@@ -1,0 +1,63 @@
+# Enemy AI refactoring plan
+
+Keep `cab7fcb` as the baseline and improve the general in place. The native
+game owns movement, contact, combat and battle results. TypeScript interprets
+the field and issues occasional orders. Preserve that division, the player's
+controls, visibility rules, seeded battles and the `&nativeai` comparison mode.
+See [the handoff](ENEMY_AI_HANDOFF.md) for the controls and test commands.
+
+## 1. Fix task management
+
+- [x] Keep track of a defender throughout a long turn. Restore its stance
+  once when the native game reports idle. Leave originally idle units idle
+  and yield if combat interrupts the turn.
+- [x] Release a charge target as soon as its charger routes or disappears.
+  Preserve the reservation while a live charger passes through idle into
+  melee. Check that another eligible block can take over on the same tick.
+- [x] Reproduce both failures in regression tests, then replay 90° and 155°
+  turns in the browser and check the resulting native states.
+
+**Verification.** Both new [regression tests](test/enemy.test.ts) failed on
+the baseline and passed after the fix. In Chrome, seed 1, battle type 1,
+place one defending blue infantry block at (150, 44) facing 0° or −65°
+and one red defender at (150, 160) on open ground. Blue returned to
+defending on ticks 19 and 31 respectively and held in place through tick 40.
+The charge handoff was also checked with computed exposure in the battle
+adapter using simulated rout and removal records.
+
+## 2. Extract the terrain experiment
+
+Move footprint sampling, ground penalties and `bestShift` into
+`src/battle/terrain.ts`. Isolate the optional repositioning logic and keep
+it disabled by default. Preserve the active charge terrain check. Verify
+that the bank, slope and open-ground cases still pass.
+
+## 3. Name native states and orders
+
+Introduce shared TypeScript names for unit states, kinds and order codes
+using the values in `battle.h` and `native/fieldwork.c`. Keep states and
+orders distinct even when their numbers coincide. Check the raw order
+buffer in adapter tests to catch changes to the native interface.
+
+## 4. Separate task updates from tactical decisions
+
+Build blue's observation once from all blue and visible red units. Update
+ongoing tasks and reservations before choosing new orders. Extract charge
+and facing decisions into small functions with explicit priority. Keep
+cooldowns, logging and memory local to each battle. Compare seeded order
+traces before and after the refactor, including a concealed opponent.
+
+## 5. Add deterministic gameplay scenarios
+
+Turn selected [observer](test/enemy-observe.ts) runs into assertions against
+the real WebAssembly simulation. Use fixed seeds, bounded tick counts and
+the field's computed exposures. Check flanking, an isolated target, bad
+ground, a long turn and an interrupted charge. Compare with `&nativeai` to
+distinguish the general's orders from native reactions. Record stalemates
+separately so a future advance rule has a baseline.
+
+## After the refactor
+
+Use the scenarios to evaluate support for isolated allies, flank protection
+and coordinated advances. Tune one behavior at a time. Keep changes to
+balance separate from structural changes.

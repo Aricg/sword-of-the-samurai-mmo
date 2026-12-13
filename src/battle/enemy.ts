@@ -125,8 +125,12 @@ export class EnemyGeneral {
     const present = new Set(s.visible);
     const red = s.forces.filter(u => u.side === "B" && u.state && u.state !== 11 && present.has(u.index));
     const nearest = (p: { x: number; y: number }) => Math.min(Infinity, ...red.map(r => distance(r, p)));
+    // Drop abandoned tasks before reserving targets, regardless of unit order.
+    const blue = s.forces.filter(u => u.side === "A" && u.state && u.state !== 11);
+    const active = new Set(blue.map(u => u.index));
+    for (const index of this.tasks.keys()) if (!active.has(index)) this.tasks.delete(index);
     // Red blocks already being charged by blue, including orders given this step.
-    const claimed = new Set(s.forces.filter(u => u.side === "A" && u.state === 12).map(u => u.target));
+    const claimed = new Set(blue.filter(u => u.state === 12).map(u => u.target));
     for (const t of this.tasks.values()) if (t.target) claimed.add(t.target);
     const order = (o: AiOrder) => {
       out.push(o);
@@ -137,23 +141,25 @@ export class EnemyGeneral {
       this.resting.set(u.index, s.tick + rest);
     };
 
-    for (const u of s.forces) {
-      if (u.side !== "A" || u.state === 11) continue;
+    for (const u of blue) {
       const task = this.tasks.get(u.index);
       if (task) {
         // A finished or blocked turn or march stops in idle (2), which charges
         // anything within 48 px. Defenders return to their stance, which only turns.
-        const late = s.tick - task.since > (task.kind === "charging" ? 60 : task.kind === "shifting" ? patience : 20);
+        const elapsed = s.tick - task.since;
         if (task.kind === "charging") {
           // Never reissue: a blocked charge passes through idle (2) on its way into melee.
-          if ((u.state !== 12 && u.state !== 2) || late) finish(u);
+          if ((u.state !== 12 && u.state !== 2) || elapsed > 60) finish(u);
         } else if (u.state === 2) {
           if (task.hold) order({ index: u.index, action: 1, reason: task.kind === "turning" ? "faced the front" : "arrived" });
           finish(u);
-        } else if (task.kind === "shifting" && u.state === 5 && (nearest(u) < hurry || late)) {
-          order({ index: u.index, action: 1, reason: late ? "too slow" : "attacker close" });
+        } else if (u.state !== 5) {
+          finish(u); // the native AI took over
+        } else if (task.kind === "shifting" && (nearest(u) < hurry || elapsed > patience)) {
+          order({ index: u.index, action: 1, reason: elapsed > patience ? "too slow" : "attacker close" });
           finish(u);
-        } else if (u.state !== 5 || late) finish(u); // the native AI took over
+        }
+        // A turn stays in state 5 for as long as the native turn rate requires.
         continue;
       }
       if ((this.resting.get(u.index) ?? 0) > s.tick) continue;

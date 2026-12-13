@@ -147,6 +147,23 @@ test("a free block turns across the front when red is in reach, then returns to 
   assert.equal(g.step(snapshot([defending({ ...u, facing: down }, east), red(1, 160, 140)], undefined, 11))[0].action, 3);
 });
 
+test("a defender finishes a 155° turn before holding, unless native combat takes over", () => {
+  for (const interrupted of [false, true]) {
+    const g = new EnemyGeneral();
+    const u = { ...blue(3, 150, 44), facing: -11833, front: down };
+    const step = (tick: number, state: number, facing: number) =>
+      g.step(snapshot([{ ...u, state, facing }, red(1, 150, 160)], undefined, tick)).map(o => o.action);
+    assert.deepEqual(step(1, 1, u.facing), [3]);
+    // Native infantry turns 1024 angle units per step and goes idle one step after arrival.
+    for (let tick = 2; tick <= 29; tick++) {
+      const facing = Math.min(down, u.facing + (tick - 1) * 1024);
+      assert.deepEqual(step(tick, interrupted && tick >= 23 ? 13 : 5, facing), []);
+    }
+    assert.deepEqual(step(30, 2, down), interrupted ? [] : [1]);
+    assert.deepEqual(step(31, 2, down), []);
+  }
+});
+
 test("no turn when red is far, already in contact range, the front is close to the facing, or the block is busy", () => {
   const u = blue(3, 160, 60);
   const turn = (f: Force, front: number, r: Force) => new EnemyGeneral().step(snapshot([defending(f, front), r]));
@@ -169,6 +186,18 @@ test("an exposed red block in reach is charged once, by one better supported blo
   // While charging (and passing through idle on the way into melee) nothing is reissued.
   assert.deepEqual(g.step(snapshot([{ ...blue(3, 190, 62, 12), target: 1 }, blue(4, 180, 60), flanker], undefined, 2)), []);
   assert.deepEqual(g.step(snapshot([blue(3, 220, 66, 2), blue(4, 180, 60), flanker], undefined, 3)), []);
+});
+
+test("a routed or missing charger releases its target before another block acts", () => {
+  for (const remaining of [[blue(4, 180, 60, 11)], []]) {
+    const g = new EnemyGeneral();
+    const target = { ...red(1, 230, 70), exposure: 60 };
+    const orders = (tick: number, ...units: Force[]) =>
+      g.step(snapshot([...units, target], undefined, tick)).map(o => [o.index, o.action, o.target]);
+    assert.deepEqual(orders(1, blue(4, 180, 60)), [[4, 12, 1]]);
+    // The replacement is processed first, even when the routed unit is still on the map.
+    assert.deepEqual(orders(2, blue(3, 160, 60), ...remaining), [[3, 12, 1]]);
+  }
 });
 
 test("no charge at a supported, distant, hidden or stronger block, by archers, or across a bank", () => {

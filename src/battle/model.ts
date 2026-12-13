@@ -4,6 +4,7 @@ import { Field, width, height, influenceRadius, type Point, type Unit } from "..
 import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
 import { EnemyGeneral, type Force } from "./enemy.ts";
+import { OrderCode, UnitKind, UnitState } from "./native.ts";
 
 export const fx = width / 320, fy = height / 200;
 export const formations = ["Ganko", "Koyaku", "Engetsu", "Hoshi", "Kakuyoku", "Katana"];
@@ -15,12 +16,18 @@ export const ground: Record<number, string> = {
   [-7]: "Marsh", [-9]: "Woods", [-11]: "Castle",
 };
 export type Troop = Unit & {
-  index: number; kind: number; state: number; men: number; initial: number;
+  index: number; kind: UnitKind; state: UnitState; men: number; initial: number;
   morale: number; effective: number; exposure: number; modifier: number; shock: number;
   destination: Point; targetId: number; speed: number; facing: number;
 };
-type Order = { action: 2 | 3 | 5 | 12; point?: Point; target?: number; sector?: Sector; turn?: number; sent?: boolean };
-export const canOrder = (u: Troop) => u.side === "B" && [1, 2, 3, 4, 5, 12, 14].includes(u.state);
+type Order = {
+  action: OrderCode.Stop | OrderCode.Turn | OrderCode.March | OrderCode.Charge;
+  point?: Point; target?: number; sector?: Sector; turn?: number; sent?: boolean;
+};
+// Match commandable() in native/fieldwork.c for live player troops.
+const commandable = [UnitState.Defending, UnitState.Idle, UnitState.Selected, UnitState.FormationRoute,
+  UnitState.Moving, UnitState.Charging, UnitState.Shooting];
+export const canOrder = (u: Troop) => u.side === "B" && commandable.includes(u.state);
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 
 // 35 is an isolated unit at peace. Nearby support gives at most +10,
@@ -47,8 +54,11 @@ function routShock(u: Troop, previous: number, breaks: Troop[], radius: number) 
 // penalty) but not the drawn background: the panel's terrain readout shows it.
 export type Scenario = {
   terrain?: { x: number; y: number; w: number; h: number; code: number }[];
-  // 1 defending, 2 idle, 4 the formation's route to `to` then seek, 5 march to `to`.
-  units?: { index: number; x: number; y: number; facing?: number; state?: 1 | 2 | 4 | 5; to?: Point; men?: number }[];
+  units?: {
+    index: number; x: number; y: number; facing?: number; men?: number;
+    state?: UnitState.Defending | UnitState.Idle | UnitState.FormationRoute | UnitState.Moving;
+    to?: Point; // FormationRoute seeks after arrival, Moving stops.
+  }[];
   remove?: number[];
 };
 
@@ -60,12 +70,15 @@ function arrange(s: Scenario, records: Int16Array, terrain: Int8Array) {
         terrain[(Math.floor(y / 4) + 2) * 84 + Math.floor(x / 4) + 2] = t.code;
   for (const index of s.remove ?? []) {
     const r = records.subarray((index - 1) * 32, index * 32);
-    if (r.length) r[1] = r[3] = r[5] = r[6] = r[7] = r[8] = 0;
+    if (!r.length) continue;
+    r[1] = UnitState.Gone;
+    r[3] = r[5] = r[6] = r[7] = r[8] = 0;
   }
   for (const u of s.units ?? []) {
     const r = records.subarray((u.index - 1) * 32, u.index * 32);
-    if (!r.length || !r[1]) continue;
-    const state = u.state ?? 1, to = state === 4 || state === 5 ? u.to ?? u : u;
+    if (!r.length || r[1] === UnitState.Gone) continue;
+    const state = u.state ?? UnitState.Defending;
+    const to = state === UnitState.FormationRoute || state === UnitState.Moving ? u.to ?? u : u;
     const facing = u.facing !== undefined ? angle(u.facing)
       : to !== u ? angle(Math.atan2(to.y - u.y, to.x - u.x) * 180 / Math.PI) : r[4];
     if (u.men) r[3] = r[26] = u.men;
@@ -76,7 +89,7 @@ function arrange(s: Scenario, records: Int16Array, terrain: Int8Array) {
     r[31] = facing;
     r[12] = r[15] = r[18] = r[19] = 0; // blocker, target, pending turn, counter
     // Defenders tolerate their first losses (battle_setup.c), others react at once.
-    r[27] = state === 1 ? r[3] - (r[3] >> 4) : r[3];
+    r[27] = state === UnitState.Defending ? r[3] - (r[3] >> 4) : r[3];
   }
 }
 
@@ -168,10 +181,12 @@ export class Battle {
       const r = records.subarray(k, k + 32); // BattleUnit (battle.h), in words
       const [index, state, flags, men, facing, x, y, destX, destY] = r;
       const side = flags & 8 ? "A" : "B"; // blue enemy, red player
-      if (state && men) forces.push({ index, side, kind: flags & 7, state, men, x: x / 16, y: y / 16, facing,
+      if (state === UnitState.Gone || !men) continue;
+      const kind = flags & 7;
+      forces.push({ index, side, kind, state, men, x: x / 16, y: y / 16, facing,
         target: r[15], morale: r[24], exposure: 0, terrainMod: r[13] });
-      if (!state || !men || (side === "A" && !visible.includes(index))) continue;
-      troops.push({ index, id: side + index, side, state, kind: flags & 7, men, initial: r[26],
+      if (side === "A" && !visible.includes(index)) continue;
+      troops.push({ index, id: side + index, side, state, kind, men, initial: r[26],
         group: live ? this.get(index)?.group : undefined, hp: 100 * men / r[26], nextHit: 0,
         x: x * fx / 16, y: y * fy / 16, facing: facing * Math.PI / 32768, speed: r[16] / 16,
         destination: { x: destX * fx / 16, y: destY * fy / 16 }, targetId: r[15],
@@ -183,10 +198,10 @@ export class Battle {
       // Native rout checks decide which units break on the next step.
       const breaks = troops.filter(u => {
         const before = this.get(u.index);
-        return u.state === 11 && before && before.state !== 11;
+        return u.state === UnitState.Routed && before && before.state !== UnitState.Routed;
       });
       for (const u of troops) {
-        if (u.state === 11) continue;
+        if (u.state === UnitState.Routed) continue;
         u.shock = routShock(u, this.get(u.index)?.shock ?? 0, breaks, influenceRadius * this.field.scale);
       }
     }
@@ -195,10 +210,10 @@ export class Battle {
     for (const i of this.selected) if (!this.get(i)) this.selected.delete(i);
     for (const i of this.orders.keys()) if (!this.get(i)) this.orders.delete(i);
     // Routed formations no longer hold territory.
-    this.field.units = troops.filter(u => u.state !== 11);
+    this.field.units = troops.filter(u => u.state !== UnitState.Routed);
     this.front = traceFront(this.field, this.pixels);
     for (const u of troops) {
-      if (u.state === 11) continue;
+      if (u.state === UnitState.Routed) continue;
       u.exposure = this.field.exposure(u.id).total;
       u.modifier = retreat ? 0 : fieldMorale(u.exposure);
       if (live) output[(u.index - 1) * 5 + 4] = u.modifier + u.shock;
@@ -224,7 +239,7 @@ export class Battle {
   // Exposure and the angle across the nearest front, from the general's field.
   private observe(forces: Force[]) {
     const present = new Set(this.visible);
-    const known = forces.filter(f => f.state !== 11 && (f.side === "A" || present.has(f.index)));
+    const known = forces.filter(f => f.state !== UnitState.Routed && (f.side === "A" || present.has(f.index)));
     this.aiField.units = known.map(f => ({ id: f.side + f.index, side: f.side, x: f.x * fx, y: f.y * fy,
       hp: 100, nextHit: 0 }) as Unit);
     this.aiFront = traceFront(this.aiField);
@@ -241,16 +256,16 @@ export class Battle {
     if (!this.live || this.retreat || !group.length) return false;
     const ids = group.map(u => u.id);
     if (kind === "attack" && enemy?.side === "A") {
-      const line = group.length > 1 && enemy.state !== 11;
+      const line = group.length > 1 && enemy.state !== UnitState.Routed;
       if (line) this.field.attackGroup(ids, enemy.id);
       for (const u of group) {
         const sector = line ? u.sector : undefined;
         const target = line ? this.troops.find(v => v.id === u.enemy)?.index : enemy.index;
-        this.orders.set(u.index, { action: 12, target, sector, point: target ? undefined : sector?.front });
+        this.orders.set(u.index, { action: OrderCode.Charge, target, sector, point: target ? undefined : sector?.front });
       }
     } else if (kind === "move" && p) {
       this.field.moveGroup(ids, clamp(p.x, 0, width), clamp(p.y, 0, height));
-      for (const u of group) this.orders.set(u.index, { action: 5, point: u.target });
+      for (const u of group) this.orders.set(u.index, { action: OrderCode.March, point: u.target });
     } else if (kind === "reform") {
       // Keep double-click recall for a multi-selection without relocating anyone.
       const sameGroup = group.every(u => u.group === group[0].group) && this.group(group[0]).length === group.length;
@@ -260,17 +275,17 @@ export class Battle {
       }
       for (const u of group) {
         if (!this.front.length) {
-          this.orders.set(u.index, { action: 2 });
+          this.orders.set(u.index, { action: OrderCode.Stop });
           continue;
         }
-        // Sample each block's local normal once. Native action 3 anchors
+        // Sample each block's local normal once. The native turn anchors
         // the pivot at the unit's actual position when the order is applied.
         const forward = frontFacing(this.front, u, u.side);
         const turn = Math.round(Math.atan2(forward.y / fy, forward.x / fx) * 32768 / Math.PI);
-        this.orders.set(u.index, { action: 3, turn });
+        this.orders.set(u.index, { action: OrderCode.Turn, turn });
       }
     } else if (kind === "stop") {
-      for (const u of group) this.orders.set(u.index, { action: 2 });
+      for (const u of group) this.orders.set(u.index, { action: OrderCode.Stop });
     } else return false;
     return true;
   }
@@ -289,7 +304,7 @@ export class Battle {
       if (sector) {
         // A blocked charge drops into idle for the native contact check.
         // Reissuing it here every tick would prevent the unit entering melee.
-        if (order.sent && (u.state === 14 || (u.state === 2 && target))) {
+        if (order.sent && (u.state === UnitState.Shooting || (u.state === UnitState.Idle && target))) {
           this.orders.delete(i);
           continue;
         }
@@ -297,13 +312,13 @@ export class Battle {
         if (order.sent && target === match?.index) continue;
         target = order.target = match?.index;
         if (!match) {
-          action = 5;
+          action = OrderCode.March;
           point = order.point = sector.front;
         }
       } else this.orders.delete(i);
       order.sent = true;
-      if (action === 12 && (!target || !this.get(target) ||
-          (u.targetId === target && (u.state === 12 || u.state === 14)))) continue;
+      if (action === OrderCode.Charge && (!target || !this.get(target) ||
+          (u.targetId === target && (u.state === UnitState.Charging || u.state === UnitState.Shooting)))) continue;
       output[offset] = action;
       if (point) {
         output[offset + 1] = Math.round(clamp(point.x / fx, 8, 314) * 16);

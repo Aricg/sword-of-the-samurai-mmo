@@ -2,6 +2,7 @@ import "./style.css";
 import { columns, rows } from "../../TacticalBlocksMk2/front.ts";
 import { width, height, type Point } from "../../TacticalBlocksMk2/sim.ts";
 import { Battle, formations, fx, fy, kinds, states, type Scenario, type Troop } from "./model.ts";
+import { UnitState } from "./native.ts";
 
 const el = (id: string) => document.getElementById(id)!;
 const label = (id: string, value: string | number) => {
@@ -9,7 +10,7 @@ const label = (id: string, value: string | number) => {
   if (node.textContent !== String(value)) node.textContent = String(value);
 };
 const signed = (v: number) => v > 0 ? "+" + v : String(v);
-const turning = (u: Troop) => u.state === 5 && u.x === u.destination.x && u.y === u.destination.y;
+const turning = (u: Troop) => u.state === UnitState.Moving && u.x === u.destination.x && u.y === u.destination.y;
 const activity = (u: Troop) => turning(u) ? "Turning" : states[u.state];
 const effects: Record<number, string> = {
   [-2]: " · ½ speed", [-3]: " · ½ speed", [-7]: " · ¼, cavalry ⅛", [-9]: " · cavalry ½",
@@ -178,7 +179,7 @@ export class BattleView {
       row.setAttribute("aria-pressed", String(b.selected.has(u.index)));
       row.title = activity(u) + " · Morale " + u.effective + " · Field " + signed(u.modifier) +
         (u.shock ? " · Rout shock " + u.shock : "");
-      const status = u.state === 11 ? " ↓" : u.shock ? " ⚠ " + u.shock : "";
+      const status = u.state === UnitState.Routed ? " ↓" : u.shock ? " ⚠ " + u.shock : "";
       const name = u.index + " " + kinds[u.kind] + (u.group ? " · " + u.group : "") + status;
       if (row.firstElementChild?.textContent !== name || row.lastElementChild?.textContent !== String(u.men)) {
         const title = document.createElement("span"), count = document.createElement("span");
@@ -241,7 +242,7 @@ export class BattleView {
     for (const u of b.members()) {
       const order = b.orders.get(u.index);
       const target = b.get(order ? order.target ?? 0 : u.targetId);
-      const marching = [4, 5].includes(u.state) && !turning(u);
+      const marching = (u.state === UnitState.FormationRoute || u.state === UnitState.Moving) && !turning(u);
       const goal = target ?? (order ? order.point : marching ? u.destination : undefined);
       if (goal && b.live) {
         c.strokeStyle = "#181011";

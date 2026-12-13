@@ -39,10 +39,17 @@ across 12,000 synthetic steps with repositioning both enabled and disabled.
 
 ## 3. Name native states and orders
 
-Introduce shared TypeScript names for unit states, kinds and order codes
-using the values in `battle.h` and `native/fieldwork.c`. Keep states and
-orders distinct even when their numbers coincide. Check the raw order
-buffer in adapter tests to catch changes to the native interface.
+- [x] Share `UnitState`, `UnitKind` and `OrderCode` in
+  [native.ts](src/battle/native.ts) using the values from `battle.h` and
+  `native/fieldwork.c`. Keep states and orders in separate enums.
+- [x] Check all five words of [player](test/battle.test.ts) and
+  [enemy](test/enemy.test.ts) orders against literal native values.
+
+**Verification.** The adapter tests cover all six actions, signed turn
+angles, target IDs, coordinates in sixteenths of a pixel and the morale
+word. With `&nativeai` the blue order words stay zero and morale still
+applies. All 34 tests and the production build passed. Chrome passed
+Skirmish, the large battle and a Skirmish through native melee to a result.
 
 ## 4. Separate task updates from tactical decisions
 

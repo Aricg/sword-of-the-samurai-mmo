@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
+import { UnitKind, UnitState } from "../src/battle/native.ts";
 import type { BattleView } from "../src/battle/view.ts";
 
 declare global {
@@ -52,16 +53,16 @@ try {
   await press("s");
   await move(460, 345);
   await page.mouse.click(bounds.x + bounds.width * .51, bounds.y + bounds.height * .575, { button: "right" });
-  await page.waitForFunction(() => window.openSamurai.battle.current!.members().some(u => u.state === 5));
+  await page.waitForFunction(moving => window.openSamurai.battle.current!.members().some(u => u.state === moving), UnitState.Moving);
   await shot("move");
   await press("f");
   // The native program applies F after drawing. Allow two more drawing
   // passes, then check the actual pivot and destination in the wasm records.
   const afterF = await page.evaluate(() => window.openSamurai.battle.current!.tick);
   await page.waitForFunction(t => window.openSamurai.battle.current!.tick >= t + 2, afterF);
-  const pivots = await page.evaluate(() => window.openSamurai.battle.current!.members()
-    .filter(u => u.group && u.kind <= 2 && [2, 5].includes(u.state))
-    .map(u => ({ index: u.index, x: u.x, y: u.y, destination: u.destination })));
+  const pivots = await page.evaluate(({ UnitKind, UnitState }) => window.openSamurai.battle.current!.members()
+    .filter(u => u.group && u.kind <= UnitKind.Cavalry && [UnitState.Idle, UnitState.Moving].includes(u.state))
+    .map(u => ({ index: u.index, x: u.x, y: u.y, destination: u.destination })), { UnitKind, UnitState });
   assert.ok(pivots.length);
   for (const u of pivots) assert.deepEqual(u.destination, { x: u.x, y: u.y });
   await shot("face");
@@ -74,17 +75,18 @@ try {
   await move(enemy.x, enemy.y);
   await page.mouse.down({ button: "right" });
   await page.mouse.up({ button: "right" });
-  await page.waitForFunction(() => window.openSamurai.battle.current!.members().some(u => u.state === 12 || u.state === 14));
+  await page.waitForFunction(states => window.openSamurai.battle.current!.members().some(u => states.includes(u.state)),
+    [UnitState.Charging, UnitState.Shooting]);
   await shot("attack");
   console.log("Orders and morale", await page.evaluate(() => window.openSamurai.battle.current!.troops.map(
     u => [u.index, u.state, u.targetId, u.morale, u.modifier, u.effective])));
   if (fight) {
-    await page.waitForFunction(() => window.openSamurai.battle.current?.troops
-      .some(u => u.side === "B" && u.state === 13), undefined, { timeout: 150000 });
+    await page.waitForFunction(melee => window.openSamurai.battle.current?.troops
+      .some(u => u.side === "B" && u.state === melee), UnitState.Melee, { timeout: 150000 });
     await shot("contact");
     console.log("Native melee reached.");
     // Record each observed rout and the strongest rout shock per side.
-    await page.evaluate(() => {
+    await page.evaluate(routedState => {
       const log: { routs: string[]; worst: Record<string, number> } = { routs: [], worst: { A: 0, B: 0 } };
       const routed = new Set<number>();
       (window as any).routLog = log;
@@ -92,11 +94,11 @@ try {
         const b = window.openSamurai.battle.current;
         if (!b) return clearInterval(timer);
         for (const u of b.troops) {
-          if (u.state === 11 && !routed.has(u.index)) { routed.add(u.index); log.routs.push(u.side + u.index + "@" + b.tick); }
+          if (u.state === routedState && !routed.has(u.index)) { routed.add(u.index); log.routs.push(u.side + u.index + "@" + b.tick); }
           log.worst[u.side] = Math.min(log.worst[u.side], u.shock);
         }
       }, 100);
-    });
+    }, UnitState.Routed);
   } else await press("r");
   await page.locator("#command").waitFor({ state: "hidden", timeout: fight ? 240000 : 60000 });
   if (fight) console.log("Routs and worst shock", JSON.stringify(await page.evaluate(() => (window as any).routLog)));

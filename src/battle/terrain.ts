@@ -1,3 +1,4 @@
+import { isMeleeKind, OrderCode, UnitState } from "./native.ts";
 import type { AiOrder, Force, Snapshot } from "./enemy.ts";
 
 // Native pixels on a 4 px grid with two border cells on each side.
@@ -77,13 +78,13 @@ export class GroundAdjustment {
   private attempted = new Set<number>();
 
   plan(s: Snapshot, u: Force, nearest: (p: { x: number; y: number }) => number): AiOrder | undefined {
-    if (u.state !== 1 || (u.kind !== 1 && u.kind !== 2) || this.attempted.has(u.index)) return;
+    if (u.state !== UnitState.Defending || !isMeleeKind(u.kind) || this.attempted.has(u.index)) return;
     // Give each defender one opportunity, even if it is already too late to move.
     this.attempted.add(u.index);
     if (nearest(u) < clear) return;
     const best = bestShift(s, u);
     if (!best || nearest(best) < clear) return;
-    return { index: u.index, action: 15, x: best.x, y: best.y,
+    return { index: u.index, action: OrderCode.MarchKeepingFacing, x: best.x, y: best.y,
       reason: `${best.d > 0 ? "forward" : "back"} ${Math.abs(best.d)}: attacker ` +
         `${best.here.theirs.toFixed(1)}→${best.theirs.toFixed(1)}, own ${best.here.ours.toFixed(1)}→${best.ours.toFixed(1)}` };
   }

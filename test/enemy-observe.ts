@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
+import { UnitState } from "../src/battle/native.ts";
 import type { BattleView } from "../src/battle/view.ts";
 
 declare global {
@@ -54,7 +55,7 @@ try {
     const setup = await page.evaluate(() => window.openSamurai.battle.current!.setup);
     const defending = setup.enemyFormation < 3;
     // Sample every unit in melee, hidden blue included, until the battle ends.
-    await page.evaluate(() => {
+    await page.evaluate(meleeState => {
       const w = window as any;
       w.samples = [];
       w.final = null;
@@ -65,11 +66,11 @@ try {
         b.terrain.forEach(t => ground[t] = (ground[t] ?? 0) + 1);
         w.final = { tick: b.tick, log: b.general?.log ?? [], notes: b.general?.notes ?? [], ground,
           men: b.forces.map(f => [f.index, f.side, f.kind, f.state, f.men]) };
-        const melee = b.forces.filter(f => f.state === 13)
+        const melee = b.forces.filter(f => f.state === meleeState)
           .map(({ index, side, terrainMod, men }) => ({ index, side, terrainMod, men }));
         if (melee.length && w.samples.at(-1)?.tick !== b.tick) w.samples.push({ tick: b.tick, melee });
       }, 100);
-    });
+    }, UnitState.Melee);
     const ended = await page.locator("#command").waitFor({ state: "hidden", timeout: 300000 }).then(() => true, () => false);
     const { samples, final } = await page.evaluate(() => ({ samples: (window as any).samples as Sample[], final: (window as any).final }));
     if (!final) {

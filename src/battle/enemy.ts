@@ -6,15 +6,16 @@
 //   line or round a flank) within reach is charged by a better supported block,
 //   unless contact would mean fighting on a bank, marsh or slope.
 // Contact, melee, shooting, morale and routs stay with BATTLE.EXE. Blocks
-// marching their formation's route (4) are left to it until they stop.
+// marching their formation's route are left to it until they stop.
 //
 // Native pixels (320 × 200) and angles (65536 per turn). Deterministic: a
 // function of the snapshot and this object's memory.
 
+import { isMeleeKind, OrderCode, UnitKind, UnitState } from "./native.ts";
 import { contactPenalty, GroundAdjustment } from "./terrain.ts";
 
 export type Force = {
-  index: number; side: "A" | "B"; kind: number; state: number; men: number;
+  index: number; side: "A" | "B"; kind: UnitKind; state: UnitState; men: number;
   x: number; y: number; facing: number; target: number; morale: number;
   // From the general's own field (all blue, visible red), filled by model.ts.
   exposure: number;
@@ -25,10 +26,10 @@ export type Snapshot = {
   tick: number; forces: Force[];
   terrain: Int8Array; visible: Uint8Array; // 84 × 54, two border cells
 };
-// 1 hold in the defending stance, 3 turn in place to `turn`, 12 charge
-// `target`, 15 march to x, y keeping the facing.
 export type AiOrder = {
-  index: number; action: 1 | 3 | 12 | 15; x?: number; y?: number; turn?: number; target?: number; reason: string;
+  index: number;
+  action: OrderCode.Hold | OrderCode.Turn | OrderCode.Charge | OrderCode.MarchKeepingFacing;
+  x?: number; y?: number; turn?: number; target?: number; reason: string;
 };
 
 const watch = 150;     // react only with visible red this close (px)
@@ -60,14 +61,15 @@ export class EnemyGeneral {
     const out: AiOrder[] = [];
     // Red as the blue general sees it: in the native visibility grid (red in woods is not).
     const present = new Set(s.visible);
-    const red = s.forces.filter(u => u.side === "B" && u.state && u.state !== 11 && present.has(u.index));
+    const activeUnit = (u: Force) => u.state !== UnitState.Gone && u.state !== UnitState.Routed;
+    const red = s.forces.filter(u => u.side === "B" && activeUnit(u) && present.has(u.index));
     const nearest = (p: { x: number; y: number }) => Math.min(Infinity, ...red.map(r => distance(r, p)));
     // Drop abandoned tasks before reserving targets, regardless of unit order.
-    const blue = s.forces.filter(u => u.side === "A" && u.state && u.state !== 11);
+    const blue = s.forces.filter(u => u.side === "A" && activeUnit(u));
     const active = new Set(blue.map(u => u.index));
     for (const index of this.tasks.keys()) if (!active.has(index)) this.tasks.delete(index);
     // Red blocks already being charged by blue, including orders given this step.
-    const claimed = new Set(blue.filter(u => u.state === 12).map(u => u.target));
+    const claimed = new Set(blue.filter(u => u.state === UnitState.Charging).map(u => u.target));
     for (const t of this.tasks.values()) if (t.target) claimed.add(t.target);
     const order = (o: AiOrder) => {
       out.push(o);
@@ -81,29 +83,31 @@ export class EnemyGeneral {
     for (const u of blue) {
       const task = this.tasks.get(u.index);
       if (task) {
-        // A finished or blocked turn or march stops in idle (2), which charges
+        // A finished or blocked turn or march stops in idle, which charges
         // anything within 48 px. Defenders return to their stance, which only turns.
         const elapsed = s.tick - task.since;
         if (task.kind === "charging") {
-          // Never reissue: a blocked charge passes through idle (2) on its way into melee.
-          if ((u.state !== 12 && u.state !== 2) || elapsed > 60) finish(u);
-        } else if (u.state === 2) {
-          if (task.hold) order({ index: u.index, action: 1, reason: task.kind === "turning" ? "faced the front" : "arrived" });
+          // Never reissue: a blocked charge passes through idle on its way into melee.
+          if ((u.state !== UnitState.Charging && u.state !== UnitState.Idle) || elapsed > 60) finish(u);
+        } else if (u.state === UnitState.Idle) {
+          if (task.hold) order({ index: u.index, action: OrderCode.Hold,
+            reason: task.kind === "turning" ? "faced the front" : "arrived" });
           finish(u);
-        } else if (u.state !== 5) {
+        } else if (u.state !== UnitState.Moving) {
           finish(u); // the native AI took over
         } else if (task.kind === "shifting") {
           const reason = this.ground?.stopReason(elapsed, nearest(u));
           if (reason) {
-            order({ index: u.index, action: 1, reason });
+            order({ index: u.index, action: OrderCode.Hold, reason });
             finish(u);
           }
         }
-        // A turn stays in state 5 for as long as the native turn rate requires.
+        // A turn stays in Moving for as long as the native turn rate requires.
         continue;
       }
       if ((this.resting.get(u.index) ?? 0) > s.tick) continue;
-      if ((u.state !== 1 && u.state !== 2) || u.kind === 0) continue; // never the general's own block
+      if (u.state !== UnitState.Defending && u.state !== UnitState.Idle) continue;
+      if (u.kind === UnitKind.General) continue;
 
       const shift = this.ground?.plan(s, u, nearest);
       if (shift) {
@@ -115,7 +119,7 @@ export class EnemyGeneral {
       if (close > watch) continue;
 
       // Advance on an exposed red block that this one outmatches in support and men.
-      if ((u.kind === 1 || u.kind === 2) && u.morale > 2) {
+      if (isMeleeKind(u.kind) && u.morale > 2) {
         let pick: Force | undefined;
         for (const r of red) {
           if (claimed.has(r.index) || r.exposure < exposed || r.exposure < u.exposure + margin) continue;
@@ -129,7 +133,7 @@ export class EnemyGeneral {
         if (pick) {
           claimed.add(pick.index);
           this.tasks.set(u.index, { kind: "charging", since: s.tick, hold: false, target: pick.index });
-          order({ index: u.index, action: 12, target: pick.index,
+          order({ index: u.index, action: OrderCode.Charge, target: pick.index,
             reason: `red ${pick.index} exposed ${Math.round(pick.exposure)} vs own ${Math.round(u.exposure)}` });
           continue;
         }
@@ -137,8 +141,8 @@ export class EnemyGeneral {
 
       // Face across the front, like the player's F.
       if (close >= near && u.front !== undefined && apart(u.facing, u.front) > turnBy) {
-        this.tasks.set(u.index, { kind: "turning", since: s.tick, hold: u.state === 1 });
-        order({ index: u.index, action: 3, turn: u.front,
+        this.tasks.set(u.index, { kind: "turning", since: s.tick, hold: u.state === UnitState.Defending });
+        order({ index: u.index, action: OrderCode.Turn, turn: u.front,
           reason: `front ${Math.round(apart(u.facing, u.front) * 360 / 65536)}° off` });
       }
     }

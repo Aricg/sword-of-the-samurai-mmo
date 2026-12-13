@@ -141,15 +141,15 @@ test("multi-select filters enemies, translates the group once and stops", () => 
   assert.deepEqual([...b.selected], [1, 2]);
   assert.equal(b.command("move", { x: 180 * fx, y: 90 * fy }), true);
   const out = step();
-  assert.deepEqual([...out.slice(0, 4)], [5, 150 * 16, 90 * 16, 0]);
-  assert.deepEqual([...out.slice(5, 9)], [5, 210 * 16, 90 * 16, 0]);
+  assert.deepEqual([...out.slice(0, 5)], [5, 150 * 16, 90 * 16, 0, 5]);
+  assert.deepEqual([...out.slice(5, 10)], [5, 210 * 16, 90 * 16, 0, 5]);
   assert.equal(out[10], 0);
   assert.equal(step()[0], 0);
   b.select([b.get(1)!], true, true);
   b.command("stop");
   const stopped = step();
   assert.equal(stopped[0], 0);
-  assert.equal(stopped[5], 2);
+  assert.deepEqual([...stopped.slice(5, 10)], [2, 0, 0, 0, 5]);
 });
 
 test("line attack uses individual sectors, single attack uses the clicked target", () => {
@@ -158,7 +158,7 @@ test("line attack uses individual sectors, single attack uses the clicked target
   b.select(b.troops);
   b.command("attack", undefined, b.get(4));
   const out = step();
-  assert.deepEqual([out[0], out[3], out[5], out[8]], [12, 3, 12, 4]);
+  assert.deepEqual([...out.slice(0, 10)], [12, 0, 0, 3, 5, 12, 0, 0, 4, 5]);
   b.select([b.get(1)!]);
   b.command("attack", undefined, b.get(4));
   assert.equal(step()[3], 4);
@@ -177,8 +177,8 @@ test("F cancels movement and line attacks, turning each unit toward its own near
   b.front = [[[400, 400], [330, 400]], [[600, 520], [600, 450]]];
   assert.ok(b.command("reform"));
   const out = step();
-  assert.deepEqual([...out.slice(0, 4)], [3, 0, 0, -16384]);
-  assert.deepEqual([...out.slice(5, 9)], [3, 0, 0, 0]);
+  assert.deepEqual([...out.slice(0, 5)], [3, 0, 0, -16384, 5]);
+  assert.deepEqual([...out.slice(5, 10)], [3, 0, 0, 0, 5]);
   assert.equal(b.orders.size, 0);
   assert.equal(b.group(b.get(1)!).length, 2);
   const next = step();

@@ -55,7 +55,16 @@ try {
   await page.waitForFunction(() => window.openSamurai.battle.current!.members().some(u => u.state === 5));
   await shot("move");
   await press("f");
-  await page.waitForFunction(() => window.openSamurai.battle.current!.members().some(u => u.group));
+  // The native program applies F after drawing. Allow two more drawing
+  // passes, then check the actual pivot and destination in the wasm records.
+  const afterF = await page.evaluate(() => window.openSamurai.battle.current!.tick);
+  await page.waitForFunction(t => window.openSamurai.battle.current!.tick >= t + 2, afterF);
+  const pivots = await page.evaluate(() => window.openSamurai.battle.current!.members()
+    .filter(u => u.group && u.kind <= 2 && [2, 5].includes(u.state))
+    .map(u => ({ index: u.index, x: u.x, y: u.y, destination: u.destination })));
+  assert.ok(pivots.length);
+  for (const u of pivots) assert.deepEqual(u.destination, { x: u.x, y: u.y });
+  await shot("face");
   await press("Escape");
   assert.equal(await page.locator('#roster [aria-pressed="true"]').count(), 0);
   await page.locator("#roster button").first().dblclick();

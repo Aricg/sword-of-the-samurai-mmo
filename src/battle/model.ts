@@ -2,7 +2,6 @@
 // 320 × 200 pixel. Keep one Fieldwork unit per independently ordered block.
 import { Field, width, height, type Point, type Unit } from "../../TacticalBlocksMk2/sim.ts";
 import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
-import { regroup } from "../../TacticalBlocksMk2/formation.ts";
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
 
 export const fx = width / 320, fy = height / 200;
@@ -19,7 +18,7 @@ export type Troop = Unit & {
   morale: number; effective: number; exposure: number; modifier: number;
   destination: Point; targetId: number; speed: number; facing: number;
 };
-type Order = { action: 2 | 5 | 12; point?: Point; target?: number; sector?: Sector; turn?: number; sent?: boolean };
+type Order = { action: 2 | 3 | 5 | 12; point?: Point; target?: number; sector?: Sector; turn?: number; sent?: boolean };
 export const canOrder = (u: Troop) => u.side === "B" && [1, 2, 3, 4, 5, 12, 14].includes(u.state);
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 
@@ -144,23 +143,22 @@ export class Battle {
       this.field.moveGroup(ids, clamp(p.x, 0, width), clamp(p.y, 0, height));
       for (const u of group) this.orders.set(u.index, { action: 5, point: u.target });
     } else if (kind === "reform") {
-      // Allow 44 DOS pixels across for the largest four-abreast blocks.
-      const occupied = this.troops.filter(u => !group.includes(u));
-      let slots;
-      try {
-        slots = regroup(group, occupied, this.front, 44 * fx);
-      } catch {
-        return false; // a crowded field may have no free rank
+      // Keep double-click recall for a multi-selection without relocating anyone.
+      const sameGroup = group.every(u => u.group === group[0].group) && this.group(group[0]).length === group.length;
+      if (group.length > 1 && !sameGroup) {
+        const next = 1 + Math.max(0, ...this.troops.map(u => u.group ?? 0));
+        for (const u of group) u.group = next;
       }
-      const next = 1 + Math.max(0, ...this.troops.map(u => u.group ?? 0));
-      const center = { x: group.reduce((a, u) => a + u.x, 0) / group.length,
-        y: group.reduce((a, u) => a + u.y, 0) / group.length };
-      const forward = frontFacing(this.front, center, "B");
-      const turn = Math.round(Math.atan2(forward.y / fy, forward.x / fx) * 32768 / Math.PI);
-      for (const [i, u] of group.entries()) {
-        u.group = next;
-        const point = { x: clamp(slots[i].x, 8 * fx, 314 * fx), y: clamp(slots[i].y, 3 * fy, 191 * fy) };
-        this.orders.set(u.index, { action: 5, point, turn });
+      for (const u of group) {
+        if (!this.front.length) {
+          this.orders.set(u.index, { action: 2 });
+          continue;
+        }
+        // Sample each block's local normal once. Native action 3 anchors
+        // the pivot at the unit's actual position when the order is applied.
+        const forward = frontFacing(this.front, u, u.side);
+        const turn = Math.round(Math.atan2(forward.y / fy, forward.x / fx) * 32768 / Math.PI);
+        this.orders.set(u.index, { action: 3, turn });
       }
     } else if (kind === "stop") {
       for (const u of group) this.orders.set(u.index, { action: 2 });
@@ -179,18 +177,6 @@ export class Battle {
       }
       let { action, point, target, sector } = order;
       const offset = (i - 1) * 5;
-      if (order.turn !== undefined && point && order.sent) {
-        // Only finish a reform if the unit actually reached its slot. A
-        // collision, new keyboard destination, or autonomous shot cancels it.
-        if (Math.hypot(u.x - point.x, u.y - point.y) < 1 && (u.state === 2 || u.state === 5)) {
-          output[offset] = 3;
-          output[offset + 3] = order.turn;
-        } else if (u.state === 5 && Math.hypot(u.destination.x - point.x, u.destination.y - point.y) < 1) {
-          continue;
-        }
-        this.orders.delete(i);
-        continue;
-      }
       if (sector) {
         // A blocked charge drops into idle for the native contact check.
         // Reissuing it here every tick would prevent the unit entering melee.
@@ -205,7 +191,7 @@ export class Battle {
           action = 5;
           point = order.point = sector.front;
         }
-      } else if (order.turn === undefined) this.orders.delete(i);
+      } else this.orders.delete(i);
       order.sent = true;
       if (action === 12 && (!target || !this.get(target) ||
           (u.targetId === target && (u.state === 12 || u.state === 14)))) continue;
@@ -214,7 +200,7 @@ export class Battle {
         output[offset + 1] = Math.round(clamp(point.x / fx, 8, 314) * 16);
         output[offset + 2] = Math.round(clamp(point.y / fy, 3, 191) * 16);
       }
-      output[offset + 3] = target ?? 0;
+      output[offset + 3] = order.turn ?? target ?? 0;
     }
   }
 }

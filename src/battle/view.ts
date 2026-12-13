@@ -9,6 +9,8 @@ const label = (id: string, value: string | number) => {
   if (node.textContent !== String(value)) node.textContent = String(value);
 };
 const signed = (v: number) => v > 0 ? "+" + v : String(v);
+const turning = (u: Troop) => u.state === 5 && u.x === u.destination.x && u.y === u.destination.y;
+const activity = (u: Troop) => turning(u) ? "Turning" : states[u.state];
 const effects: Record<number, string> = {
   [-2]: " · ½ speed", [-3]: " · ½ speed", [-7]: " · ¼, cavalry ⅛", [-9]: " · cavalry ½",
 };
@@ -123,7 +125,8 @@ export class BattleView {
     else {
       const stop = e.code === "KeyS";
       const ok = b.command(stop ? "stop" : "reform");
-      this.report(ok ? (stop ? "Stop ordered" : "Forming on the front") : "No free unit or space");
+      const message = stop ? "Stop ordered" : b.front.length ? "Facing the front" : "Stopped · no front";
+      this.report(ok ? message : "Select a free unit");
     }
     this.render();
     return true;
@@ -171,7 +174,7 @@ export class BattleView {
       const row = roster.children[i] as HTMLButtonElement;
       row.dataset.id = String(u.index);
       row.setAttribute("aria-pressed", String(b.selected.has(u.index)));
-      row.title = states[u.state] + " · Morale " + u.effective + " · Field " + signed(u.modifier);
+      row.title = activity(u) + " · Morale " + u.effective + " · Field " + signed(u.modifier);
       const name = u.index + " " + kinds[u.kind] + (u.group ? " · " + u.group : "") + (u.state === 11 ? " ↓" : "");
       if (row.firstElementChild?.textContent !== name || row.lastElementChild?.textContent !== String(u.men)) {
         const title = document.createElement("span"), count = document.createElement("span");
@@ -182,7 +185,7 @@ export class BattleView {
     });
     const hover = this.pointer && b.hit(this.pointer);
     const u = hover ?? b.members()[0];
-    label("unit", u ? (u.side === "A" ? "Enemy " : "") + kinds[u.kind] + " · " + states[u.state]
+    label("unit", u ? (u.side === "A" ? "Enemy " : "") + kinds[u.kind] + " · " + activity(u)
       : this.layer === 2 ? "Field morale" : "White line · front");
     label("details", u ? "Men " + u.men + "/" + u.initial + "   Base " + u.morale +
       "\nExposure " + Math.round(u.exposure) + "   Field " + signed(u.modifier) +
@@ -233,8 +236,9 @@ export class BattleView {
     for (const u of b.members()) {
       const order = b.orders.get(u.index);
       const target = b.get(order ? order.target ?? 0 : u.targetId);
-      const goal = target ?? order?.point ?? ([4, 5].includes(u.state) ? u.destination : undefined);
-      if (goal && b.live && order?.action !== 2) {
+      const marching = [4, 5].includes(u.state) && !turning(u);
+      const goal = target ?? (order ? order.point : marching ? u.destination : undefined);
+      if (goal && b.live) {
         c.strokeStyle = "#181011";
         c.lineWidth = 3;
         c.beginPath();

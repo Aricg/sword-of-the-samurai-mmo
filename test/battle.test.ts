@@ -94,15 +94,48 @@ test("line attack uses individual sectors, single attack uses the clicked target
   assert.equal(step()[3], 4);
 });
 
-test("reform retains membership, while routed, dead and retreating units give up orders", () => {
+test("F cancels movement and line attacks, turning each unit toward its own nearest front once", () => {
+  const { b, step } = encounter();
+  step();
+  b.select(b.troops);
+  b.command("attack", undefined, b.get(3));
+  step();
+  b.select([b.get(1)!]);
+  b.command("move", { x: 220, y: 240 });
+  b.select(b.troops);
+  // The first rank faces north across a horizontal section, the second east.
+  b.front = [[[400, 400], [330, 400]], [[600, 520], [600, 450]]];
+  assert.ok(b.command("reform"));
+  const out = step();
+  assert.deepEqual([...out.slice(0, 4)], [3, 0, 0, -16384]);
+  assert.deepEqual([...out.slice(5, 9)], [3, 0, 0, 0]);
+  assert.equal(b.orders.size, 0);
+  assert.equal(b.group(b.get(1)!).length, 2);
+  const next = step();
+  assert.equal(next[0], 0);
+  assert.equal(next[5], 0);
+});
+
+test("F on a single unit keeps its group and stops without turning when there is no front", () => {
+  const { b, visible, step } = encounter();
+  step();
+  b.select(b.troops);
+  b.command("reform");
+  visible.fill(0);
+  step();
+  b.select([b.get(1)!]);
+  b.command("reform");
+  const out = step();
+  assert.deepEqual([...out.slice(0, 4)], [2, 0, 0, 0]);
+  assert.equal(out[5], 0);
+  assert.equal(b.group(b.get(1)!).length, 2);
+});
+
+test("routed, dead and retreating units give up orders", () => {
   const { b, step, put, info } = encounter();
   step();
   b.select(b.troops);
   assert.equal(b.command("reform"), true);
-  const out = step();
-  assert.equal(out[0], 5);
-  assert.equal(b.group(b.get(1)!).length, 2);
-  put(1, out[1] / 16, out[2] / 16, 2);
   put(2, 190, 160, 11);
   const arrival = step();
   assert.equal(arrival[0], 3);

@@ -1,0 +1,171 @@
+// The browser's frontend for the reconstructed game (OpenSamurai/source): the GameHost of game.h, with the page
+// (src/*.ts) doing the screen, the keyboard and the sound. It stands in for OpenSamurai/frontend/main.c, which is
+// SDL's; the keyboard's handling follows that file's pump(), key_push() and key_collapse().
+//
+// The game runs its own loop and waits inside it (GameHost.sleepUntil). Built with Asyncify, those waits hand the
+// browser its event loop back (emscripten_sleep), so the page draws and takes keys meanwhile.
+//
+// main(argc, argv): /game [/NT] [/AA|/AI|/AT|/AN]
+#include <emscripten.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+
+#include "asm2c.h"
+#include "game.h"
+#include "vga.h"
+
+uint8_t *far_ptr(uint16_t seg, uint16_t off);
+
+// the page's side (src/wasm-bridge.ts sets these on the module)
+EM_JS(void, web_present, (const uint8_t *rgba), { Module.onPresent(HEAPU8.subarray(rgba, rgba + 256000)); });
+EM_JS(int, web_next_event, (void), { return Module.nextEvent(); });
+EM_JS(void, web_audio, (const int16_t *samples, int n), { Module.onAudio(HEAP16.subarray(samples >> 1, (samples >> 1) + n)); });
+EM_JS(void, web_quit, (int code), { Module.onQuit(code); });
+
+// the BIOS's keyboard buffer: 15 keys (its ring of 16 words); a key typed into a full one is lost
+static uint16_t keys[64];
+static int keyHead, keyTail;
+static void key_push(uint16_t k)
+{
+  if ((keyTail - keyHead + 64) % 64 >= 15) return;
+  keys[keyTail] = k;
+  keyTail = (keyTail + 1) % 64;
+}
+// RP's, DUEL's and MELEE's keyboard handlers, while hooked: a key repeated at the buffer's head kept once
+static void key_collapse(void)
+{
+  if (keyHead == keyTail || !game_keyboard_hooked()) return;
+  uint16_t k = keys[keyHead];
+  for (int n = (keyHead + 1) % 64; n != keyTail && keys[n] == k; n = (n + 1) % 64) keyHead = n;
+}
+// the keys the game saw pressed: it gets no release of a key it did not see pressed
+static bool gameDown[2][128];
+static void game_key_event(uint8_t scan, bool extended, bool pressed)
+{
+  if (!pressed && !gameDown[extended][scan & 0x7F]) return;
+  gameDown[extended][scan & 0x7F] = pressed;
+  game_key(scan, extended, pressed);
+  key_collapse();
+}
+
+// the page's key events, packed (src/keyboard.ts): bits 0-15 the BIOS's key (0: none), 16-23 the PC's scan code
+// (0: none), 24 extended, 25 pressed, 26 a repeat; -1 when there are no more
+static void pump(void)
+{
+  for (int e; (e = web_next_event()) >= 0;)
+  {
+    uint16_t bios = (uint16_t)(e & 0xFFFF);
+    uint8_t scan = (uint8_t)(e >> 16 & 0xFF);
+    bool extended = e >> 24 & 1, pressed = e >> 25 & 1, repeat = e >> 26 & 1;
+    if (scan && !repeat) game_key_event(scan, extended, pressed);
+    else if (scan) key_collapse();  // (a repeat: the keyboard sends the press again)
+    if (pressed && bios) key_push(bios);
+  }
+}
+
+// the clock, and handing the browser its turn: at each wait, and in a loop that only looks (at the clock or the
+// keyboard) at least every so often, so that the page never freezes
+static double lastYield;
+static uint64_t now_us(void *ctx);
+static void yield_if_due(double ms)
+{
+  double n = emscripten_get_now();
+  if (n - lastYield < ms) return;
+  emscripten_sleep(0);
+  lastYield = emscripten_get_now();
+  pump();
+}
+static uint64_t now_us(void *ctx)
+{
+  (void)ctx;
+  yield_if_due(50);
+  return (uint64_t)(emscripten_get_now() * 1000.0);
+}
+static void sleep_until(void *ctx, uint64_t t)
+{
+  (void)ctx;
+  uint64_t n = (uint64_t)(emscripten_get_now() * 1000.0);
+  if (t > n + 1000)
+  {
+    emscripten_sleep((unsigned)((t - n) / 1000));
+    lastYield = emscripten_get_now();
+  }
+  else yield_if_due(12);
+  pump();
+}
+static int key_waiting(void *ctx)
+{
+  (void)ctx;
+  yield_if_due(16);
+  pump();
+  return keyHead != keyTail;
+}
+static uint16_t read_key(void *ctx)
+{
+  (void)ctx;
+  if (keyHead == keyTail) return 0;
+  uint16_t k = keys[keyHead];
+  keyHead = (keyHead + 1) % 64;
+  return k;
+}
+
+// a frame: VRAM (or the EGA's planes) through the DAC, as RGBA for the canvas's ImageData
+static void present(void *ctx)
+{
+  (void)ctx;
+  static uint8_t rgba[64000 * 4];
+  static uint8_t planar[64000];
+  const uint8_t *vram = far_ptr(0xA000, 0);
+  if (vga.planar)
+  {
+    vga_render(planar, asm_dac);
+    vram = planar;
+  }
+  for (int k = 0; k < 64000; k++)
+  {
+    const uint8_t *c = asm_dac[vram[k]];
+    rgba[4 * k] = (uint8_t)(c[0] << 2 | c[0] >> 4);
+    rgba[4 * k + 1] = (uint8_t)(c[1] << 2 | c[1] >> 4);
+    rgba[4 * k + 2] = (uint8_t)(c[2] << 2 | c[2] >> 4);
+    rgba[4 * k + 3] = 0xFF;
+  }
+  web_present(rgba);
+  pump();
+}
+
+static void audio(void *ctx, const int16_t *samples, int n)
+{
+  (void)ctx;
+  web_audio(samples, n);
+}
+
+int main(int argc, char **argv)
+{
+  if (argc < 2)
+  {
+    fprintf(stderr, "opensamurai: no game folder\n");
+    web_quit(2);
+    return 2;
+  }
+  time_t t = time(NULL);
+  struct tm *tm = localtime(&t);
+  GameHost host = { present, now_us, sleep_until, key_waiting, read_key,
+                    { tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, 0 },
+                    argv[1], false, NULL, 'A', audio, NULL, NULL, (uint64_t)t, NULL };
+  for (int k = 2; k < argc; k++)
+    if (!strcasecmp(argv[k], "/NT")) host.noTitle = true;
+    else if (argv[k][0] == '/' && (argv[k][1] == 'A' || argv[k][1] == 'a') && argv[k][2])
+      host.sound = (char)(argv[k][2] & ~0x20);
+  if (!strchr("ITAN", host.sound)) host.sound = 'A';  // (no MT-32 here: Munt is not in the build)
+  if (host.sound == 'N') host.audio = NULL;
+  fprintf(stderr, "opensamurai: sound /A%c, random seed %llu\n", host.sound, (unsigned long long)host.seed);
+  lastYield = emscripten_get_now();
+  int code = game_run(&host);
+  web_quit(code);
+  return code < 0 ? 1 : 0;
+}

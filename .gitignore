@@ -1,0 +1,14 @@
+# Local reference snapshots; not part of the browser project.
+/OpenSamurai/
+/OpenSamurai-data/
+/TacticalBlocksMk2/
+
+node_modules/
+dist/
+.DS_Store
+
+# Emscripten output (npm run wasm); its type declaration is kept
+/src/generated/*
+!/src/generated/opensamurai.d.mts
+/test/generated/
+/build/

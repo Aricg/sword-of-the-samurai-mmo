@@ -1,0 +1,38 @@
+// The Emscripten module native/build.sh makes (npm run wasm): the reconstructed game and native/host.c.
+
+export interface OpenSamuraiFS {
+  mkdir(path: string): void;
+  mount(type: unknown, opts: object, mountpoint: string): void;
+  syncfs(populate: boolean, callback: (err: unknown) => void): void;
+  readdir(path: string): string[];
+  writeFile(path: string, data: Uint8Array): void;
+  readFile(path: string): Uint8Array;
+  unlink(path: string): void;
+  stat(path: string): { mode: number; size: number };
+  isFile(mode: number): boolean;
+}
+
+export interface OpenSamuraiModule {
+  FS: OpenSamuraiFS;
+  IDBFS: unknown;
+  callMain(args: string[]): number;
+}
+
+export interface OpenSamuraiOptions {
+  /** A frame: 320x200 RGBA (a view of the module's memory: copy it before returning). */
+  onPresent(rgba: Uint8Array): void;
+  /** The next key event (keyboard.ts's packKey), -1 for none. */
+  nextEvent(): number;
+  /** The sound of a frame: mono, 44100 Hz (a view of the module's memory). */
+  onAudio(samples: Int16Array): void;
+  /** The game has ended (game_run's code: below 0 when the game's files are not all there). */
+  onQuit(code: number): void;
+  /** The program stopped (abort(): a routine the reconstruction does not have, a failed check). */
+  onAbort?(what: unknown): void;
+  print?(text: string): void;
+  printErr?(text: string): void;
+  locateFile?(path: string, prefix: string): string;
+  noInitialRun?: boolean;
+}
+
+export default function createOpenSamurai(options: OpenSamuraiOptions): Promise<OpenSamuraiModule>;

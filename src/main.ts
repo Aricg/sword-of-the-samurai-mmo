@@ -1,0 +1,121 @@
+// The page: the player's copy of the game in, then the reconstructed game (WebAssembly) on a Canvas 2D, with the
+// keyboard and the sound.
+import createOpenSamurai from "./generated/opensamurai.mjs";
+import { packKey } from "./keyboard.ts";
+import { startAudio, type GameAudio } from "./audio.ts";
+import { gameDir, hasGame, importGameFiles, listGameFiles, mountGameFiles, persistGameFiles } from "./game-files.ts";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const setup = $("setup"), status = $("status"), play = $<HTMLButtonElement>("play"),
+  picker = $<HTMLInputElement>("picker"), sound = $<HTMLSelectElement>("sound"),
+  noTitle = $<HTMLInputElement>("no-title"), screen = $<HTMLCanvasElement>("screen"), ended = $("ended");
+
+// the screen: the VGA's 320x200, stretched by CSS to 4:3
+const ctx = screen.getContext("2d", { alpha: false })!;
+const frame = new ImageData(320, 200);
+
+// the key events, for native/host.c's pump()
+const events: number[] = [];
+let running = false;
+const keyEvent = (e: KeyboardEvent, pressed: boolean) => {
+  if (!running) return;
+  const k = packKey({ code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
+    capsLock: e.getModifierState("CapsLock") }, pressed, e.repeat);
+  if (!k) return;
+  // (the game's keys only: Cmd/Ctrl shortcuts such as reload stay the browser's)
+  if (e.metaKey || (e.ctrlKey && !/^Key[A-Z]$/.test(e.code))) return;
+  e.preventDefault();
+  events.push(k);
+};
+addEventListener("keydown", (e) => keyEvent(e, true));
+addEventListener("keyup", (e) => keyEvent(e, false));
+// (a key held as the page loses focus: released, so the game does not see it held)
+addEventListener("blur", () => {
+  for (const code of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "AltLeft", "ShiftLeft", "ShiftRight",
+    "ControlLeft", "Enter", "Space", "Backspace"])
+    keyEvent(new KeyboardEvent("keyup", { code }), false);
+});
+
+let audio: GameAudio | null = null;
+const stats = { frames: 0, quit: null as number | null, samples: 0, loudSamples: 0 };
+const module = await createOpenSamurai({
+  noInitialRun: true,
+  onPresent(rgba) {
+    stats.frames++;
+    frame.data.set(rgba);
+    ctx.putImageData(frame, 0, 0);
+  },
+  nextEvent: () => events.shift() ?? -1,
+  onAudio(samples) {
+    stats.samples += samples.length;
+    for (const v of samples) if (v > 64 || v < -64) stats.loudSamples++;
+    audio?.push(samples);
+  },
+  onQuit(code) {
+    running = false;
+    stats.quit = code;
+    screen.hidden = true;
+    void persistGameFiles(module);
+    ended.hidden = false;
+    ended.querySelector("p")!.textContent = code < 0
+      ? "The game's files are not all there (START.EXE, RP.EXE, the .CAT files, ...). Choose the game's folder again."
+      : "The game has ended.";
+  },
+  onAbort(what) {
+    running = false;
+    stats.quit = -2;
+    screen.hidden = true;
+    ended.hidden = false;
+    ended.querySelector("p")!.textContent = `The game stopped (${what}). If it stopped at the start, try another sound: ` +
+      "some copies have a sound driver of another version than the one the game was rebuilt from.";
+  },
+  print: (t) => console.log(t),
+  printErr: (t) => console.warn(t),
+});
+await mountGameFiles(module);
+
+const showStatus = () => {
+  const n = listGameFiles(module).length;
+  play.disabled = !hasGame(module);
+  status.textContent = hasGame(module)
+    ? `The game is here (${n} files, kept in this browser).`
+    : n ? "START.EXE is missing: choose the folder with START.EXE, RP.EXE and the .CAT files."
+    : "Choose the folder of your copy of Sword of the Samurai (the one with START.EXE).";
+};
+showStatus();
+
+picker.addEventListener("change", async () => {
+  if (!picker.files?.length) return;
+  status.textContent = "Copying…";
+  const n = await importGameFiles(module, picker.files);
+  picker.value = "";
+  showStatus();
+  if (hasGame(module)) status.textContent = `Copied ${n} files. ` + status.textContent;
+});
+
+// (Tandy first: the AdLib driver of some copies, ASOUND.SAM, is not the version the game was rebuilt from)
+sound.value = localStorage.getItem("opensamurai.sound") ?? "T";
+noTitle.checked = localStorage.getItem("opensamurai.noTitle") === "1";
+
+play.addEventListener("click", async () => {
+  localStorage.setItem("opensamurai.sound", sound.value);
+  localStorage.setItem("opensamurai.noTitle", noTitle.checked ? "1" : "0");
+  if (sound.value !== "N") {
+    try {
+      audio = await startAudio();
+    } catch (err) {
+      console.warn("opensamurai: no sound:", err);
+    }
+  }
+  setup.hidden = true;
+  screen.hidden = false;
+  screen.focus();
+  running = true;
+  // the saved games, which the game writes into its folder: to IndexedDB every few seconds and as the page goes
+  setInterval(() => void persistGameFiles(module), 5000);
+  addEventListener("pagehide", () => void persistGameFiles(module));
+  module.callMain([gameDir, `/A${sound.value}`, ...(noTitle.checked ? ["/NT"] : [])]);
+});
+
+// for testing from the console or a driver: the module and the key queue
+Object.assign(globalThis, { openSamurai: { module, events, stats } });

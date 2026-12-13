@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>OpenSamurai</title>
+<link rel="icon" href="data:," />
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    background: #000;
+    color: #e8e4da;
+    font: 15px/1.5 system-ui, sans-serif;
+    display: grid;
+    place-items: center;
+  }
+  #setup,
+  #ended {
+    width: min(520px, 92vw);
+    display: grid;
+    gap: 14px;
+  }
+  h1 {
+    font-size: 24px;
+    margin: 0;
+    letter-spacing: -0.3px;
+  }
+  p {
+    margin: 0;
+    color: #b9b3a6;
+  }
+  .row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  button,
+  .button,
+  select {
+    font: inherit;
+    padding: 7px 14px;
+    border-radius: 6px;
+    border: 1px solid #555;
+    background: #222;
+    color: inherit;
+    cursor: pointer;
+  }
+  button.primary {
+    background: #8a1c1c;
+    border-color: #b23030;
+  }
+  button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  #picker {
+    display: none;
+  }
+  small {
+    color: #8a857a;
+  }
+  #screen {
+    /* the VGA's 320x200 on a 4:3 screen */
+    width: min(100vw, calc(100vh * 4 / 3));
+    aspect-ratio: 4 / 3;
+    image-rendering: pixelated;
+    outline: none;
+  }
+  [hidden] {
+    display: none !important;
+  }
+</style>
+
+<div id="setup">
+  <h1>OpenSamurai</h1>
+  <p>
+    The reconstruction of <i>Sword of the Samurai</i> (MicroProse, 1989), in the browser. It plays the original
+    game's files: you need your own copy.
+  </p>
+  <p id="status">Loading…</p>
+  <div class="row">
+    <label class="button" for="picker">Choose game folder…</label>
+    <input id="picker" type="file" webkitdirectory multiple />
+  </div>
+  <div class="row">
+    <label>
+      Sound
+      <select id="sound">
+        <option value="T">Tandy</option>
+        <option value="A">AdLib</option>
+        <option value="I">PC speaker</option>
+        <option value="N">None</option>
+      </select>
+    </label>
+    <label><input id="no-title" type="checkbox" /> Skip the title</label>
+  </div>
+  <div class="row">
+    <button id="play" class="primary" disabled>Play</button>
+  </div>
+  <small>
+    The files stay in this browser (IndexedDB), with your saved games. Keep the manual at hand for the crest
+    question. Alt (Option on a Mac)+S / Alt+R save and restore at the Home Option scroll.
+  </small>
+</div>
+
+<canvas id="screen" width="320" height="200" tabindex="0" hidden></canvas>
+
+<div id="ended" hidden>
+  <p></p>
+  <div class="row"><button onclick="location.reload()">Back</button></div>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</html>

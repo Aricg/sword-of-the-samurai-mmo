@@ -1,6 +1,6 @@
 # Next session — enemy AI for Fieldwork battles
 
-The user wants to improve the enemy AI in the playable Sword of the Samurai browser port. Keep the original aesthetic, battle setup, combat, career outcomes and modern player controls. **No new enemy controller has been implemented.** The first improvement below is a proposal. The user hasn't chosen a particular tactic or difficulty change yet.
+**Start with terrain-aware defense.** The user wants the blue army to hold favorable ground and draw red into melee on a slope or riverbank. Keep the original aesthetic, battle setup, combat, career outcomes and modern player controls. No new enemy controller has been implemented yet.
 
 Start from `main` at gameplay checkpoint `839ea17` (F turns in place), following `be35a41` (Fieldwork integration). Read the Fieldwork section in [HANDOFF.md](HANDOFF.md) for controls and build details. Keep changes in the browser project. `OpenSamurai/`, `OpenSamurai-data/` and `TacticalBlocksMk2/` are local, ignored references. Commit a local checkpoint when finished.
 
@@ -29,15 +29,39 @@ Start from `main` at gameplay checkpoint `839ea17` (F turns in place), following
 - The browser executes `battleexe_core.c`. Use the existing trace adapter in `native/fieldwork.c`. At 0x3D68 it reports deployment. At 0x24EE it calls TypeScript once per live step after drawing and visibility, about four times a second. Native handlers then run. At 0x2424 the adapter adds the field modifier once before rout checks. Keep native morale, damage, collision, shooting and results intact.
 - `src/battle/model.ts` builds the snapshot in `Battle.read`. It samples influence and exposure for both sides, then flushes player orders. Keep the prototype's independent `Field.step()` loop off. `src/battle/view.ts` handles UI and discards the battle on exit.
 
-## Suggested first experiment
+## Step 1 — hold the crest or the dry side of a crossing
 
-Watch a blue attack after the opening route. Look for an idle infantry block left behind while a nearby ally is under pressure. Capture a reproducible example before changing behavior. If confirmed, try one bounded support order for an eligible idle attacker. Compare time spent isolated, exposure, order count and whether both ranks reach contact. Leave defensive formations and ranged behavior alone for this first comparison.
+Start with blue defending (`setup.enemyFormation < 3`). The original general already scores deployment terrain in `battle_setup.c`. The new decision is where to hold **after deployment**. Preserve the native terrain rules in `battle.c` (`terrain_divisor`, `unit_pass`, `damage`).
+
+| Ground | Grid code | Speed | Melee attack score at full coverage |
+|---|---:|---:|---:|
+| Open / crest | 0 / −6 | Full | Unchanged |
+| Slope | −3 | Half | −8 |
+| Stream bank | −2 | Half | −16 |
+| Marsh | −7 | Quarter, cavalry one eighth | −16 |
+| Woods | −9 | Full, cavalry half | Unchanged |
+
+The game averages the penalty over the cells sampled under each figure in the attacking block. It adds that modifier to the melee score before clamping to 0–12 and rolling damage. The crest gives no direct bonus. Uphill and downhill use the same rule. Ranged damage and morale have no direct terrain modifier.
+
+1. Capture a defending scenario with a crossing. Use `b.terrain` and `b.cell(point)` in Fieldwork coordinates. Compare the likely footprints of both ranks at contact. A good position keeps blue on dry ground while red is still on costly cells. A crest too far from the crossing may let red clear the slope first.
+2. Prefer holding a good position. If needed, try a short adjustment by a free infantry block before contact, keeping nearby allies in support. Avoid chasing across the bank. Native turn and stop orders can leave defenders idle (state 2), where they may charge. Verify the actual behavior after the order.
+3. Test a crossing, a slope and an open field with no advantage. Compare against the same snapshot with native orders. Check terrain under both sides at contact, casualties, exposure and repeated orders. For diagnostics, the live terrain modifier is signed word 13 of each 32-word unit record, currently omitted from `Troop`.
+
+### Morale when evaluating a defensive position
+
+Casualties permanently reduce base morale. Each step the game rebuilds effective morale from that base, applies situational effects and then adds Fieldwork's −20 to +10 adjustment. Flank and rear penalties can overwhelm a terrain advantage. A routed block stops contributing influence, so neighbors may become more exposed. See `damage_apply`, `morale_mods` and `rout_check` in `battle.c` and `fieldMorale` in `src/battle/model.ts`. The panel's last morale is from the preceding check.
+
+### Implementation notes
 
 1. Put decision logic in a deterministic TypeScript function, for example `src/battle/enemy.ts`. Pass in a snapshot and tick. Return an order or no action plus a short reason for debugging. Keep memory per battle. Compare against the existing AI with Fieldwork enabled. `&classic` also disables the field and morale changes, so it changes several variables at once.
 2. Keep player selection and orders restricted to red. Both `canOrder` in TypeScript and `commandable` in C currently reject blue. Add a distinct AI path with native side and state checks. `issue` also assumes attack targets are blue. Never let an AI order command red or target a friendly unit.
 3. The output buffer has five signed words per record at `(index - 1) * 5` for action, x, y, target or angle, and morale. Preserve word five. Action 2 stops, 3 turns in place, 5 marches and 12 charges. Convert Fieldwork coordinates with `fx` and `fy` to native sixteenths of a pixel. Copy any retained values before the WebAssembly callback returns.
 4. Watch visibility. `Battle.read` omits fully concealed blue units but includes all red units for the player's UI. For AI decisions, filter red observations through the native visibility grid. The displayed front and exposure can also reflect hidden red positions. Keep any private AI observations separate from the UI.
 5. Avoid repeating orders on every tick. **A blocked charge must pass through idle (2) to enter melee (13).** Reissuing a charge during that transition prevented combat in an earlier build. Allow native reactions time to run. Skip deployment, retreat, routed units, melee and ongoing volleys.
+
+## Later experiment — support isolated attackers
+
+Watch a blue attack after the opening route. If an idle infantry block falls behind while an ally is under pressure, try one bounded support order. Compare time spent isolated, exposure and whether both ranks reach contact.
 
 ## Verification
 

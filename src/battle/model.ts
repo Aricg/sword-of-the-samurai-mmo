@@ -3,7 +3,7 @@
 import { Field, width, height, influenceRadius, type Point, type Unit } from "../../TacticalBlocksMk2/sim.ts";
 import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
-import { EnemyGeneral, type Force } from "./enemy.ts";
+import { EnemyGeneral, observeForces, type Force } from "./enemy.ts";
 import { OrderCode, UnitKind, UnitState } from "./native.ts";
 
 export const fx = width / 320, fy = height / 200;
@@ -221,9 +221,7 @@ export class Battle {
     if (!live) return;
     this.flush(output);
     if (retreat || !this.general) return;
-    this.observe(forces);
-    const decisions = this.general.step({ tick: this.tick, forces,
-      terrain: this.terrain, visible: this.visible });
+    const decisions = this.general.step(this.observe(forces));
     for (const o of decisions) {
       if (forces.find(f => f.index === o.index)?.side !== "A") continue; // never command red
       const offset = (o.index - 1) * 5;
@@ -238,17 +236,17 @@ export class Battle {
 
   // Exposure and the angle across the nearest front, from the general's field.
   private observe(forces: Force[]) {
-    const present = new Set(this.visible);
-    const known = forces.filter(f => f.state !== UnitState.Routed && (f.side === "A" || present.has(f.index)));
-    this.aiField.units = known.map(f => ({ id: f.side + f.index, side: f.side, x: f.x * fx, y: f.y * fy,
+    const view = observeForces({ tick: this.tick, forces, terrain: this.terrain, visible: this.visible });
+    this.aiField.units = view.forces.map(f => ({ id: f.side + f.index, side: f.side, x: f.x * fx, y: f.y * fy,
       hp: 100, nextHit: 0 }) as Unit);
     this.aiFront = traceFront(this.aiField);
-    for (const f of known) {
+    for (const f of view.forces) {
       f.exposure = this.aiField.exposure(f.side + f.index).total;
       if (!this.aiFront.length) continue;
       const forward = frontFacing(this.aiFront, { x: f.x * fx, y: f.y * fy }, f.side);
       f.front = Math.round(Math.atan2(forward.y / fy, forward.x / fx) * 32768 / Math.PI) << 16 >> 16;
     }
+    return view;
   }
 
   command(kind: "move" | "attack" | "stop" | "reform", p?: Point, enemy?: Troop) {

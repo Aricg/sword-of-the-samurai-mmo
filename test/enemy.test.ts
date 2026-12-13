@@ -128,6 +128,18 @@ test("the adapter turns blue south across its own front", () => {
   assert.deepEqual(readOrders(b, s), [0, 0, 0, 0, 0, 3, 0, 0, 16384, 0]);
 });
 
+test("blue sees its own concealed defender but a hidden red flanker cannot change its front or orders", () => {
+  const b = new Battle();
+  const s = snapshot([red(1, 160, 180), red(2, 190, 60), { ...blue(3, 160, 60), facing: 0 }]);
+  s.visible.forEach((id, k) => { if (id !== 1) s.visible[k] = 0; });
+  // The nearby flanker would suppress the turn even if only the distance check could see it.
+  assert.deepEqual(readOrders(b, s).slice(10), [3, 0, 0, 16384, 0]);
+  assert.deepEqual(b.aiField.units.map(u => u.id), ["B1", "A3"]);
+  assert.deepEqual(b.field.units.map(u => u.id), ["B1", "B2"]);
+  assert.equal(b.forces[1].front, undefined);
+  assert.equal(b.forces[1].exposure, 0);
+});
+
 test("the adapter writes blue charge, turn and hold records, preserving morale in both AI modes", () => {
   for (const enemyAi of [true, false]) {
     const b = new Battle({ enemyAi });
@@ -248,6 +260,38 @@ test("an exposed red block in reach is charged once, by one better supported blo
   // While charging (and passing through idle on the way into melee) nothing is reissued.
   assert.deepEqual(g.step(snapshot([{ ...blue(3, 190, 62, UnitState.Charging), target: 1 }, blue(4, 180, 60), flanker], undefined, 2)), []);
   assert.deepEqual(g.step(snapshot([blue(3, 220, 66, UnitState.Idle), blue(4, 180, 60), flanker], undefined, 3)), []);
+});
+
+test("a native charge reserves first, then new charges, holds and turns are logged in unit order", () => {
+  const g = new EnemyGeneral();
+  const defender = defending(blue(4, 160, 60), east);
+  g.step(snapshot([defender, red(1, 260, 60)]));
+  const orders = g.step(snapshot([
+    defending(blue(3, 120, 60), east), { ...defender, state: UnitState.Idle },
+    defending(blue(5, 200, 60), east), { ...blue(6, 240, 60, UnitState.Charging), target: 1 },
+    { ...red(1, 140, 100), exposure: 60 }, { ...red(2, 180, 100), exposure: 60 },
+  ], undefined, 2));
+  assert.deepEqual(orders.map(o => [o.index, o.action, o.target ?? o.turn]), [
+    [3, OrderCode.Charge, 2], // nearer target 1 is already taken
+    [4, OrderCode.Hold, undefined],
+    [5, OrderCode.Turn, east], // both targets now taken
+  ]);
+  assert.deepEqual(g.log.slice(1), orders.map(o => ({ ...o, tick: 2 })));
+});
+
+test("cooldowns, orders and skipped charge notes belong to one battle", () => {
+  const first = new EnemyGeneral(), second = new EnemyGeneral();
+  const u = defending(blue(3, 160, 60), east), target = { ...red(1, 160, 140), exposure: 60 };
+  const bank = (f: ReturnType<typeof field>) => f.band(120, 124, -2);
+  assert.equal(first.step(snapshot([u, target], bank))[0].action, OrderCode.Turn);
+  assert.equal(first.step(snapshot([{ ...u, state: UnitState.Idle }, target], bank, 2))[0].action, OrderCode.Hold);
+  const open = snapshot([u, target], undefined, 3);
+  assert.deepEqual(first.step(open), []);
+  assert.equal(second.step(open)[0].action, OrderCode.Charge);
+  assert.deepEqual(first.log.map(o => o.action), [OrderCode.Turn, OrderCode.Hold]);
+  assert.deepEqual(second.log.map(o => o.action), [OrderCode.Charge]);
+  assert.equal(first.notes.length, 1);
+  assert.deepEqual(second.notes, []);
 });
 
 test("a routed or missing charger releases its target before another block acts", () => {

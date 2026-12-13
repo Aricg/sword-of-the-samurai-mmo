@@ -53,11 +53,22 @@ Skirmish, the large battle and a Skirmish through native melee to a result.
 
 ## 4. Separate task updates from tactical decisions
 
-Build blue's observation once from all blue and visible red units. Update
-ongoing tasks and reservations before choosing new orders. Extract charge
-and facing decisions into small functions with explicit priority. Keep
-cooldowns, logging and memory local to each battle. Compare seeded order
-traces before and after the refactor, including a concealed opponent.
+- [x] Build one observation from all active blue and visible active red units.
+  Use it for the [private field](src/battle/model.ts) and [general](src/battle/enemy.ts).
+- [x] Update tasks and reserve targets before choosing new orders. Keep
+  cooldowns, logs and memory local to each battle.
+- [x] Check the optional defensive shift first, then charge, then face the
+  front. Deliver new orders and returning defenders' holds in native unit order.
+- [x] Compare seeded order traces, including a concealed opponent.
+
+**Verification.** Chrome Skirmish traces matched `4ba02ac` byte for byte
+for type 1, seeds 1 and 2 (199 and 250 ticks) and a 100-tick woods scenario
+on seed 1. The comparison covered every order word, concealed red IDs, logs
+and notes. In the woods run, blue 3 faced south at (60, 100). Red 1 marched
+from (228, 100) to (140, 100) through woods east of x = 176, hidden on ticks
+2–24. Blue turned east on tick 25 and held on tick 42. Orders, logs and
+notes also matched over 12,000 synthetic steps with ground adjustment both
+enabled and disabled.
 
 ## 5. Add deterministic gameplay scenarios
 

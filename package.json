@@ -3,7 +3,7 @@
   "type": "module",
   "scripts": {
     "wasm": "make -f native/Makefile -j8",
-    "dev": "vite --open",
+    "dev": "node --import tsx scripts/dev.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "build": "tsc --noEmit && vite build"
   },

@@ -3,7 +3,8 @@
 import createOpenSamurai from "./generated/opensamurai.mjs";
 import { packKey } from "./keyboard.ts";
 import { startAudio, type GameAudio } from "./audio.ts";
-import { gameDir, hasGame, importGameFiles, listGameFiles, mountGameFiles, persistGameFiles } from "./game-files.ts";
+import { devGameFolder, gameDir, hasGame, importGameFiles, listGameFiles, mountGameFiles, persistGameFiles,
+  pickedFiles } from "./game-files.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const setup = $("setup"), status = $("status"), play = $<HTMLButtonElement>("play"),
@@ -74,11 +75,15 @@ const module = await createOpenSamurai({
 });
 await mountGameFiles(module);
 
+// the dev server's game folder (npm run dev: ./OpenSamurai-data unless --game DIR or --no-game), copied in at each load
+const dev = await devGameFolder();
+if (dev) await importGameFiles(module, dev.files);
+
 const showStatus = () => {
   const n = listGameFiles(module).length;
   play.disabled = !hasGame(module);
-  status.textContent = hasGame(module)
-    ? `The game is here (${n} files, kept in this browser).`
+  status.textContent = dev && hasGame(module) ? `The game from the dev server's folder, ${dev.dir}.`
+    : hasGame(module) ? `The game is here (${n} files, kept in this browser).`
     : n ? "START.EXE is missing: choose the folder with START.EXE, RP.EXE and the .CAT files."
     : "Choose the folder of your copy of Sword of the Samurai (the one with START.EXE).";
 };
@@ -87,15 +92,18 @@ showStatus();
 picker.addEventListener("change", async () => {
   if (!picker.files?.length) return;
   status.textContent = "Copying…";
-  const n = await importGameFiles(module, picker.files);
+  const n = await importGameFiles(module, pickedFiles(picker.files));
   picker.value = "";
   showStatus();
   if (hasGame(module)) status.textContent = `Copied ${n} files. ` + status.textContent;
 });
 
 // (Tandy first: the AdLib driver of some copies, ASOUND.SAM, is not the version the game was rebuilt from)
-sound.value = localStorage.getItem("opensamurai.sound") ?? "T";
-noTitle.checked = localStorage.getItem("opensamurai.noTitle") === "1";
+// ?sound=T|I|A|N and ?title / ?notitle over the last choice (for ?play)
+const params = new URLSearchParams(location.search);
+sound.value = params.get("sound")?.toUpperCase() ?? localStorage.getItem("opensamurai.sound") ?? "T";
+if (!sound.value) sound.value = "T";
+noTitle.checked = params.has("title") ? false : params.has("notitle") ? true : localStorage.getItem("opensamurai.noTitle") === "1";
 
 play.addEventListener("click", async () => {
   localStorage.setItem("opensamurai.sound", sound.value);
@@ -116,6 +124,9 @@ play.addEventListener("click", async () => {
   addEventListener("pagehide", () => void persistGameFiles(module));
   module.callMain([gameDir, `/A${sound.value}`, ...(noTitle.checked ? ["/NT"] : [])]);
 });
+
+// ?play: straight into the game (the sound starts at the first key or click, the browser's rule without one)
+if (params.has("play") && hasGame(module)) play.click();
 
 // for testing from the console or a driver: the module and the key queue
 Object.assign(globalThis, { openSamurai: { module, events, stats } });

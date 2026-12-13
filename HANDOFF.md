@@ -21,7 +21,8 @@ The reconstructed C game (`OpenSamurai/source`, unchanged) is compiled to WebAss
 | `src/main.ts` | Wires up the canvas, keys, sound, setup screen and saves. Exposes `globalThis.openSamurai = { module, events, stats }` for drivers and tests. |
 | `src/keyboard.ts` | Port of main.c's `bios_key()`/`pc_scan()`, keyed on `KeyboardEvent.code`, so Option+S on a Mac is Alt+S. |
 | `src/audio.ts`, `src/audio-worklet.ts` | 44.1 kHz mono → AudioWorklet. Like main.c, it drops chunks when more than ¼ s is queued. |
-| `src/game-files.ts` | IDBFS at `/game`: folder import, and syncs to IndexedDB every 5 s and on `pagehide`. |
+| `src/game-files.ts` | IDBFS at `/game`: folder import (picker, or the dev server's folder), and syncs to IndexedDB every 5 s and on `pagehide`. |
+| `scripts/dev.ts`, `scripts/game-folder-plugin.ts` | `npm run dev`. Serves the game folder at `/__game/` (dev only), and the page copies it into `/game` at each load. |
 | `test/keyboard.test.ts` | Unit tests (`npm test`). |
 | `test/smoke.ts` | Headless Chrome (playwright-core, uses installed Google Chrome) driving the real page. |
 
@@ -32,11 +33,14 @@ npm ci                    # once
 npm run wasm              # emcc (brew install emscripten; 7.0.5 used)
 npm test                  # keyboard unit tests
 npm run build             # tsc + vite build → dist/
-npm run dev               # http://localhost:5173/
-node --import tsx test/smoke.ts [--sound T|I|A|N] [--title] [--headed] STEPS...
+npm run dev               # opens http://localhost:5173/?play with ./OpenSamurai-data
+npm run dev -- --game DIR # another game folder; --no-game: the folder picker (as deployed); --port N, --no-open
+node --import tsx test/smoke.ts [--sound T|I|A|N] [--title] [--picker] [--headed] STEPS...
 ```
 
-Smoke-test steps: `wait:MS`, `frames:N`, `press:CODE` (Playwright key names, e.g. `ArrowDown`, `Alt+KeyS`), `shot:NAME` (PNG of the canvas → `test/generated/shots/`). It prints frames, whether the game quit, and how many sound samples it produced. Each run uses a fresh browser profile and imports `OpenSamurai-data`. Examples:
+**Dev game folder.** `npm run dev` loads the game from `./OpenSamurai-data` (the default; `--game DIR` overrides it) on every page load. You don't need the folder picker. Saved games still go to IndexedDB, not to the folder. URL options: `?play` starts at once. `&sound=T|I|A|N` picks the sound (the last choice otherwise). `&title` / `&notitle` show or skip the title. Without a click, the browser holds the sound until the first key or click. The game still runs and produces samples in the meantime.
+
+Smoke-test steps: `wait:MS`, `frames:N`, `press:CODE` (Playwright key names, e.g. `ArrowDown`, `Alt+KeyS`), `shot:NAME` (PNG of the canvas → `test/generated/shots/`). It prints frames, whether the game quit, and how many sound samples it produced. Each run uses a fresh browser profile and gets the game from the dev folder (`--game DIR`, default `OpenSamurai-data`). `--picker` uses the page's folder picker instead. Examples:
 
 ```sh
 # melee (Career Choices, 5 × Down). Leave about 400 ms between repeated keys (see "Key collapse")

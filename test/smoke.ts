@@ -1,7 +1,8 @@
-// A smoke test in a real browser (headless Google Chrome, through playwright-core): the page served by Vite, the
-// game's folder chosen, Play, then a script of waits, key presses and screenshots of the game's canvas.
+// A smoke test in a real browser (headless Google Chrome, through playwright-core): the page served by Vite with the
+// game's folder (./OpenSamurai-data, or --game DIR, as npm run dev), Play, then a script of waits, key presses and
+// screenshots of the game's canvas. --picker: the folder through the page's folder picker instead.
 //
-//   node --import tsx test/smoke.ts [--game DIR] [--out DIR] [--headed] [--sound A|T|I|N] [--title] [SCRIPT...]
+//   node --import tsx test/smoke.ts [--game DIR] [--picker] [--out DIR] [--headed] [--sound A|T|I|N] [--title] [SCRIPT...]
 //
 // SCRIPT: wait:MS  press:CODE (a KeyboardEvent.code, with Alt+/Shift+ before it)  shot:NAME  frames:N (wait for N
 // frames in all). Default: wait:4000 shot:start. Needs `npm run wasm` first. Prints the console's warnings and errors.
@@ -22,7 +23,8 @@ const flag = (name: string) => {
 const game = resolve(opt("--game", "OpenSamurai-data"));
 const out = resolve(opt("--out", "test/generated/shots"));
 const sound = opt("--sound", "N");
-const headed = flag("--headed"), title = flag("--title");
+const headed = flag("--headed"), title = flag("--title"), picker = flag("--picker");
+process.env.OPENSAMURAI_GAME = picker ? "none" : game;
 const script = args.length ? args : ["wait:4000", "shot:start"];
 mkdirSync(out, { recursive: true });
 
@@ -40,7 +42,7 @@ try {
   page.on("pageerror", (e) => ((failed = true), console.log(`[pageerror] ${e.message}`)));
   await page.goto(url);
   await page.waitForFunction(() => document.getElementById("status")!.textContent !== "Loading…");
-  if (await page.locator("#play").isDisabled()) await page.setInputFiles("#picker", game);
+  if (picker) await page.setInputFiles("#picker", game);
   await page.waitForFunction(() => !(document.getElementById("play") as HTMLButtonElement).disabled);
   console.log(await page.locator("#status").textContent());
   await page.selectOption("#sound", sound);

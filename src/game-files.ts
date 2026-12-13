@@ -24,23 +24,51 @@ export function hasGame(m: OpenSamuraiModule): boolean {
   return listGameFiles(m).some((n) => n.toUpperCase() === "START.EXE");
 }
 
-/** Copies the files a folder picker gave (its top level only, as the game's folder is flat) into /game, over the
- * files of the same name, whatever their case; the saved games stay. Returns how many were copied. */
-export async function importGameFiles(m: OpenSamuraiModule, files: FileList): Promise<number> {
+/** A file for /game: its name and how to read it. */
+export interface GameFile {
+  name: string;
+  read(): Promise<ArrayBuffer>;
+}
+
+/** The files a folder picker gave: its top level only, as the game's folder is flat. */
+export function pickedFiles(files: FileList): GameFile[] {
+  return Array.from(files)
+    .filter((f) => (f.webkitRelativePath || f.name).split("/").length <= 2 && !f.name.startsWith("."))
+    .map((f) => ({ name: f.name, read: () => f.arrayBuffer() }));
+}
+
+/** The dev server's game folder (scripts/game-folder-plugin.ts), or null when it has none (a build, --no-game). */
+export async function devGameFolder(): Promise<{ dir: string; files: GameFile[] } | null> {
+  if (!import.meta.env.DEV) return null;
+  const res = await fetch("/__game/index.json", { cache: "no-store" }).catch(() => null);
+  // (without the folder, Vite's fallback answers with index.html)
+  if (!res?.ok || !res.headers.get("Content-Type")?.includes("application/json")) return null;
+  const index = (await res.json()) as { dir: string; files: string[] };
+  return {
+    dir: index.dir,
+    files: index.files.map((name) => ({
+      name,
+      read: async () => {
+        const r = await fetch(`/__game/${encodeURIComponent(name)}`, { cache: "no-store" });
+        if (!r.ok) throw new Error(`opensamurai: ${name}: ${r.status}`);
+        return r.arrayBuffer();
+      },
+    })),
+  };
+}
+
+/** Copies files into /game, over the files of the same name whatever their case; the saved games stay. Returns
+ * how many were copied. */
+export async function importGameFiles(m: OpenSamuraiModule, files: GameFile[]): Promise<number> {
   const existing = new Map(listGameFiles(m).map((n) => [n.toUpperCase(), n]));
-  let count = 0;
-  for (const file of Array.from(files)) {
-    const parts = (file.webkitRelativePath || file.name).split("/");
-    if (parts.length > 2) continue;  // (a subfolder's)
-    const name = parts[parts.length - 1];
-    if (name.startsWith(".")) continue;
-    const old = existing.get(name.toUpperCase());
-    if (old && old !== name) m.FS.unlink(`${gameDir}/${old}`);
-    m.FS.writeFile(`${gameDir}/${name}`, new Uint8Array(await file.arrayBuffer()));
-    count++;
-  }
+  const data = await Promise.all(files.map((f) => f.read()));
+  files.forEach((f, k) => {
+    const old = existing.get(f.name.toUpperCase());
+    if (old && old !== f.name) m.FS.unlink(`${gameDir}/${old}`);
+    m.FS.writeFile(`${gameDir}/${f.name}`, new Uint8Array(data[k]));
+  });
   await persistGameFiles(m);
-  return count;
+  return files.length;
 }
 
 let syncing: Promise<void> | null = null, again = false;

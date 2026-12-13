@@ -33,19 +33,19 @@ npm ci                    # once
 npm run wasm              # emcc (brew install emscripten; 7.0.5 used)
 npm test                  # keyboard unit tests
 npm run build             # tsc + vite build → dist/
-npm run dev               # opens http://localhost:5173/?play with ./OpenSamurai-data
+npm run dev               # opens http://localhost:5173/?play&career with ./OpenSamurai-data: Career Choices in < 1 s
 npm run dev -- --game DIR # another game folder; --no-game: the folder picker (as deployed); --port N, --no-open
-node --import tsx test/smoke.ts [--sound T|I|A|N] [--title] [--picker] [--headed] STEPS...
+node --import tsx test/smoke.ts [--sound T|I|A|N] [--intro] [--title] [--picker] [--headed] STEPS...
 ```
 
-**Dev game folder.** `npm run dev` loads the game from `./OpenSamurai-data` (the default; `--game DIR` overrides it) on every page load. You don't need the folder picker. Saved games still go to IndexedDB, not to the folder. URL options: `?play` starts at once. `&sound=T|I|A|N` picks the sound (the last choice otherwise). `&title` / `&notitle` show or skip the title. Without a click, the browser holds the sound until the first key or click. The game still runs and produces samples in the meantime.
+**Dev game folder.** `npm run dev` loads the game from `./OpenSamurai-data` (the default; `--game DIR` overrides it) on every page load. You don't need the folder picker. Saved games still go to IndexedDB, not to the folder. URL options: `?play` starts at once. `&career` goes straight to Career Choices, skipping the title, its music and the credits (`/CAREER` in `native/host.c`). It sets the shared block's word 0x31C, the flag RP sets when it sends the player back to START. Without it you get the normal intro. `&sound=T|I|A|N` picks the sound (the last choice otherwise). `&title` / `&notitle` show or skip the title. Without a click, the browser holds the sound until the first key or click. The game still runs and produces samples in the meantime.
 
-Smoke-test steps: `wait:MS`, `frames:N`, `press:CODE` (Playwright key names, e.g. `ArrowDown`, `Alt+KeyS`), `shot:NAME` (PNG of the canvas → `test/generated/shots/`). It prints frames, whether the game quit, and how many sound samples it produced. Each run uses a fresh browser profile and gets the game from the dev folder (`--game DIR`, default `OpenSamurai-data`). `--picker` uses the page's folder picker instead. Examples:
+Smoke-test steps: `wait:MS`, `frames:N`, `press:CODE` (Playwright key names, e.g. `ArrowDown`, `Alt+KeyS`), `shot:NAME` (PNG of the canvas → `test/generated/shots/`). It prints frames, whether the game quit, and how many sound samples it produced. Each run uses a fresh browser profile and gets the game from the dev folder (`--game DIR`, default `OpenSamurai-data`). `--picker` uses the page's folder picker instead. The game starts at Career Choices (frame ~60). `--intro` shows the credits first, and `--title` adds the title sequence before them. Examples:
 
 ```sh
 # melee (Career Choices, 5 × Down). Leave about 400 ms between repeated keys (see "Key collapse")
-node --import tsx test/smoke.ts wait:3000 press:Enter wait:2000 press:ArrowDown wait:400 press:ArrowDown wait:400 \
-  press:ArrowDown wait:400 press:ArrowDown wait:400 press:ArrowDown wait:400 press:Enter wait:5000 press:Enter wait:5000 shot:melee
+node --import tsx test/smoke.ts frames:60 press:ArrowDown wait:400 press:ArrowDown wait:400 press:ArrowDown wait:400 \
+  press:ArrowDown wait:400 press:ArrowDown wait:400 press:Enter wait:5000 press:Enter wait:5000 shot:melee
 node --import tsx test/smoke.ts --sound T --title frames:900 shot:title   # Tandy title music: expect "not silent" > 0
 ```
 

@@ -5,7 +5,8 @@
 // The game runs its own loop and waits inside it (GameHost.sleepUntil). Built with Asyncify, those waits hand the
 // browser its event loop back (emscripten_sleep), so the page draws and takes keys meanwhile.
 //
-// main(argc, argv): /game [/NT] [/AA|/AI|/AT|/AN]
+// main(argc, argv): /game [/NT] [/CAREER] [/AA|/AI|/AT|/AN]
+// /CAREER: straight to Career Choices, without the title, its music and the credits (for development)
 #include <emscripten.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,6 +18,7 @@
 
 #include "asm2c.h"
 #include "game.h"
+#include "shared.h"
 #include "vga.h"
 
 uint8_t *far_ptr(uint16_t seg, uint16_t off);
@@ -80,9 +82,15 @@ static void yield_if_due(double ms)
   lastYield = emscripten_get_now();
   pump();
 }
+// /CAREER: START goes straight to Career Choices when the shared block's word 31C is set, as RP sets it before it
+// runs START again (a new game, Alt+N: start_core.c 1000:013C, 0154, 017B skip the title, its music and the
+// credits). game_run() calls now() first just after game_setup() has made the shared block, before START runs:
+// the word is set there
+static bool careerPending;
 static uint64_t now_us(void *ctx)
 {
   (void)ctx;
+  if (careerPending) shared_set_w(0x31C, 1), careerPending = false;
   yield_if_due(50);
   return (uint64_t)(emscripten_get_now() * 1000.0);
 }
@@ -159,6 +167,7 @@ int main(int argc, char **argv)
                     argv[1], false, NULL, 'A', audio, NULL, NULL, (uint64_t)t, NULL };
   for (int k = 2; k < argc; k++)
     if (!strcasecmp(argv[k], "/NT")) host.noTitle = true;
+    else if (!strcasecmp(argv[k], "/CAREER")) careerPending = true;
     else if (argv[k][0] == '/' && (argv[k][1] == 'A' || argv[k][1] == 'a') && argv[k][2])
       host.sound = (char)(argv[k][2] & ~0x20);
   if (!strchr("ITAN", host.sound)) host.sound = 'A';  // (no MT-32 here: Munt is not in the build)

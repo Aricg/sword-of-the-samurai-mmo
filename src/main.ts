@@ -122,10 +122,11 @@ play.addEventListener("click", async () => {
   // the saved games, which the game writes into its folder: to IndexedDB every few seconds and as the page goes
   setInterval(() => void persistGameFiles(module), 5000);
   addEventListener("pagehide", () => void persistGameFiles(module));
-  module.callMain([gameDir, `/A${sound.value}`, ...(noTitle.checked ? ["/NT"] : [])]);
+  module.callMain([gameDir, `/A${sound.value}`, ...(noTitle.checked ? ["/NT"] : []),
+    ...(params.has("career") ? ["/CAREER"] : [])]);
 });
 
-// ?play: straight into the game (the sound starts at the first key or click, the browser's rule without one)
+// ?play: straight into the game; &career: straight to Career Choices (native/host.c's /CAREER) (the sound starts at the first key or click, the browser's rule without one)
 if (params.has("play") && hasGame(module)) play.click();
 
 // for testing from the console or a driver: the module and the key queue

@@ -5,12 +5,16 @@
 // - Exposure decides when to advance. A badly exposed red block (ahead of its
 //   line or round a flank) within reach is charged by a better supported block,
 //   unless contact would mean fighting on a bank, marsh or slope.
+// - Compare possible support marches on a copy of the field before turning.
 // Contact, melee, shooting, morale and routs stay with BATTLE.EXE. Blocks
 // marching their formation's route are left to it until they stop.
 //
 // Native pixels (320 × 200) and angles (65536 per turn). Deterministic: a
 // function of the snapshot and this object's memory.
 
+import { Field } from "../../TacticalBlocksMk2/sim.ts";
+import { fieldPoint, fieldScale } from "./field.ts";
+import { SupportPlanner, supportStop } from "./support.ts";
 import { isMeleeKind, OrderCode, UnitKind, UnitState } from "./native.ts";
 import { contactPenalty, GroundAdjustment } from "./terrain.ts";
 
@@ -45,7 +49,7 @@ const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => M
 
 // Keep native record order for the field, target ties and order delivery.
 // Both the field and the general use these same Force objects.
-export function observeForces(s: Snapshot) {
+export function observeForces(s: Snapshot, field = new Field(fieldScale)) {
   const present = new Set(s.visible);
   const forces: Force[] = [], blue: Force[] = [], red: Force[] = [];
   for (const u of s.forces) {
@@ -56,9 +60,11 @@ export function observeForces(s: Snapshot) {
     forces.push(u);
   }
   const nearest = (p: { x: number; y: number }) => Math.min(...red.map(r => distance(r, p)));
-  return { ...s, forces, blue, red, nearest };
+  field.units = forces.map(f => ({ id: f.side + f.index, side: f.side, ...fieldPoint(f), hp: 100, nextHit: 0 }));
+  const exposures = new Map(forces.map(f => [f.index, field.exposure(f.side + f.index)]));
+  return { ...s, forces, blue, red, nearest, field, exposures };
 }
-type Observation = ReturnType<typeof observeForces>;
+export type Observation = ReturnType<typeof observeForces>;
 
 function chargeTarget(s: Observation, u: Force, claimed: ReadonlySet<number>, notes: string[]) {
   if (!isMeleeKind(u.kind) || u.morale <= 2) return;
@@ -86,13 +92,15 @@ function faceFront(u: Force, close: number): AiOrder | undefined {
 type Task =
   | { kind: "charging"; since: number; target: number }
   | { kind: "turning"; hold: boolean }
-  | { kind: "shifting"; since: number };
+  | { kind: "shifting"; since: number }
+  | { kind: "supporting"; since: number; ally: number; hold: boolean };
 export type Decision = AiOrder & { tick: number };
 
 export class EnemyGeneral {
   private readonly tasks = new Map<number, Task>();
   private readonly resting = new Map<number, number>(); // index → first tick it may act again
   private readonly ground?: GroundAdjustment;
+  private readonly support = new SupportPlanner();
   readonly log: Decision[] = [];
   readonly notes: string[] = []; // why a block did not act, for debugging
 
@@ -103,10 +111,39 @@ export class EnemyGeneral {
   step(snapshot: Snapshot | Observation): AiOrder[] {
     // Battle has already built the observation to measure the front and exposure.
     const s = "blue" in snapshot ? snapshot : observeForces(snapshot);
-    const { holds, claimed } = this.updateTasks(s);
+    const { orders, claimed, reserved } = this.updateTasks(s);
+    // Commit shifts and charges first, then match available helpers across
+    // the army before spending any of them on individual turns.
+    const free: Force[] = [];
+    for (const u of s.blue) {
+      if (this.tasks.has(u.index) || (this.resting.get(u.index) ?? 0) > s.tick) continue;
+      if (u.kind === UnitKind.General || (u.state !== UnitState.Defending && u.state !== UnitState.Idle)) continue;
+      // Approaching support can make a charge look favourable mid-march.
+      // Let the helper arrive before sending the ally forward.
+      const order = reserved.has(u.index) ? undefined : this.advance(s, u, claimed);
+      if (order) {
+        orders.set(u.index, order);
+        reserved.add(u.index);
+      } else free.push(u);
+    }
+    for (const { helper, ally, to, gain, net } of this.support.plan(s, free, reserved)) {
+      this.tasks.set(helper.index, { kind: "supporting", since: s.tick, ally: ally.index,
+        hold: helper.state === UnitState.Defending });
+      orders.set(helper.index, { index: helper.index, action: OrderCode.MarchKeepingFacing, ...to,
+        reason: `support blue ${ally.index}: exposure −${gain.toFixed(1)}, net gain ${net.toFixed(1)}` });
+    }
+    for (const u of free) {
+      if (orders.has(u.index)) continue;
+      const close = s.nearest(u);
+      if (close > watch) continue;
+      const turn = faceFront(u, close);
+      if (!turn) continue;
+      this.tasks.set(u.index, { kind: "turning", hold: u.state === UnitState.Defending });
+      orders.set(u.index, turn);
+    }
     const out: AiOrder[] = [];
     for (const u of s.blue) {
-      const order = holds.get(u.index) ?? this.choose(s, u, claimed);
+      const order = orders.get(u.index);
       if (!order) continue;
       out.push(order);
       this.log.push({ ...order, tick: s.tick });
@@ -118,7 +155,7 @@ export class EnemyGeneral {
     const active = new Set(s.blue.map(u => u.index));
     for (const index of this.tasks.keys()) if (!active.has(index)) this.tasks.delete(index);
 
-    const claimed = new Set<number>(), holds = new Map<number, AiOrder>();
+    const claimed = new Set<number>(), reserved = new Set<number>(), orders = new Map<number, AiOrder>();
     for (const u of s.blue) {
       if (u.state === UnitState.Charging) claimed.add(u.target);
       const task = this.tasks.get(u.index);
@@ -131,27 +168,27 @@ export class EnemyGeneral {
         if ((u.state === UnitState.Charging || u.state === UnitState.Idle) && s.tick - task.since <= 60) continue;
       } else if (u.state === UnitState.Idle) {
         if (task.kind === "shifting") reason = "arrived";
-        else if (task.hold) reason = "faced the front";
+        else if (task.hold) reason = task.kind === "supporting" ? "support march ended" : "faced the front";
       } else if (u.state === UnitState.Moving) {
         if (task.kind === "turning") continue; // wait for the native turn, however long it takes
-        reason = this.ground?.stopReason(s.tick - task.since, s.nearest(u));
+        if (task.kind === "supporting") {
+          // A turn in place also reports Moving. The ally is still there.
+          const turning = this.tasks.get(task.ally)?.kind === "turning";
+          reason = supportStop(s, u, task.ally, s.tick - task.since, turning);
+          if (!reason) reserved.add(task.ally);
+        } else reason = this.ground?.stopReason(s.tick - task.since, s.nearest(u));
         if (!reason) continue;
       }
 
       // Completed or interrupted by native combat. Deliver holds in unit order.
       this.tasks.delete(u.index);
       this.resting.set(u.index, s.tick + rest);
-      if (reason) holds.set(u.index, { index: u.index, action: OrderCode.Hold, reason });
+      if (reason) orders.set(u.index, { index: u.index, action: OrderCode.Hold, reason });
     }
-    return { holds, claimed };
+    return { orders, claimed, reserved };
   }
 
-  private choose(s: Observation, u: Force, claimed: Set<number>): AiOrder | undefined {
-    if (this.tasks.has(u.index) || (this.resting.get(u.index) ?? 0) > s.tick) return;
-    if (u.state !== UnitState.Defending && u.state !== UnitState.Idle) return;
-    if (u.kind === UnitKind.General) return;
-
-    // Priority: optional defensive shift, then charge, then face the front.
+  private advance(s: Observation, u: Force, claimed: Set<number>): AiOrder | undefined {
     const shift = this.ground?.plan(s, u, s.nearest);
     if (shift) {
       this.tasks.set(u.index, { kind: "shifting", since: s.tick });
@@ -167,9 +204,5 @@ export class EnemyGeneral {
       return { index: u.index, action: OrderCode.Charge, target: target.index,
         reason: `red ${target.index} exposed ${Math.round(target.exposure)} vs own ${Math.round(u.exposure)}` };
     }
-
-    const turn = faceFront(u, close);
-    if (turn) this.tasks.set(u.index, { kind: "turning", hold: u.state === UnitState.Defending });
-    return turn;
   }
 }

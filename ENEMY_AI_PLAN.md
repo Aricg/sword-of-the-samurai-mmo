@@ -79,8 +79,18 @@ ground, a long turn and an interrupted charge. Compare with `&nativeai` to
 distinguish the general's orders from native reactions. Record stalemates
 separately so a future advance rule has a baseline.
 
+## Support isolated allies
+
+- [x] Use isolation and enemy pressure from the private observation to find
+  allies in need. Compare candidate marches on a copy of the field, including
+  any loss of support elsewhere.
+- [x] Reserve one helper per ally and wait for its arrival before ordering
+  the ally to advance. Yield to native combat and release interrupted tasks.
+- [x] Compare the [seeded support scenario](ENEMY_AI_HANDOFF.md#support-regression)
+  with native AI. Run `node --import tsx test/enemy-observe.ts --support`.
+
 ## After the refactor
 
-Use the scenarios to evaluate support for isolated allies, flank protection
-and coordinated advances. Tune one behavior at a time. Keep changes to
-balance separate from structural changes.
+Use the scenarios to evaluate flank protection and coordinated advances.
+Tune one behavior at a time. Keep changes to balance separate from structural
+changes.

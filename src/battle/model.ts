@@ -5,8 +5,9 @@ import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
 import { EnemyGeneral, observeForces, type Force } from "./enemy.ts";
 import { OrderCode, UnitKind, UnitState } from "./native.ts";
+import { fx, fy, fieldPoint, fieldScale } from "./field.ts";
 
-export const fx = width / 320, fy = height / 200;
+export { fx, fy };
 export const formations = ["Ganko", "Koyaku", "Engetsu", "Hoshi", "Kakuyoku", "Katana"];
 export const kinds = ["General", "Infantry", "Cavalry", "Archers", "Musketeers"];
 export const states = ["Gone", "Defending", "Idle", "Selected", "Advancing", "Moving", "", "Wheeling",
@@ -94,8 +95,7 @@ function arrange(s: Scenario, records: Int16Array, terrain: Int8Array) {
 }
 
 export class Battle {
-  // 1.3 gives influence a radius of about 100 game pixels, or two infantry blocks.
-  readonly field = new Field(1.3);
+  readonly field = new Field(fieldScale);
   readonly pixels = new Uint8ClampedArray((columns + 1) * (rows + 1) * 4);
   front: ReturnType<typeof traceFront> = [];
   troops: Troop[] = [];
@@ -113,7 +113,7 @@ export class Battle {
   // Blue's post-deployment decisions (enemy.ts). Absent: the native AI alone.
   readonly general?: EnemyGeneral;
   // The general's own view: all blue and only the red the native grid shows.
-  readonly aiField = new Field(1.3);
+  readonly aiField = new Field(fieldScale);
   aiFront: ReturnType<typeof traceFront> = [];
 
   constructor({ enemyAi = true, scenario }: { enemyAi?: boolean; scenario?: Scenario } = {}) {
@@ -236,14 +236,12 @@ export class Battle {
 
   // Exposure and the angle across the nearest front, from the general's field.
   private observe(forces: Force[]) {
-    const view = observeForces({ tick: this.tick, forces, terrain: this.terrain, visible: this.visible });
-    this.aiField.units = view.forces.map(f => ({ id: f.side + f.index, side: f.side, x: f.x * fx, y: f.y * fy,
-      hp: 100, nextHit: 0 }) as Unit);
+    const view = observeForces({ tick: this.tick, forces, terrain: this.terrain, visible: this.visible }, this.aiField);
     this.aiFront = traceFront(this.aiField);
     for (const f of view.forces) {
-      f.exposure = this.aiField.exposure(f.side + f.index).total;
+      f.exposure = view.exposures.get(f.index)!.total;
       if (!this.aiFront.length) continue;
-      const forward = frontFacing(this.aiFront, { x: f.x * fx, y: f.y * fy }, f.side);
+      const forward = frontFacing(this.aiFront, fieldPoint(f), f.side);
       f.front = Math.round(Math.atan2(forward.y / fy, forward.x / fx) * 32768 / Math.PI) << 16 >> 16;
     }
     return view;

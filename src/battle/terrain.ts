@@ -94,3 +94,20 @@ export class GroundAdjustment {
     if (distance < hurry) return "attacker close";
   }
 }
+
+// A support march keeps its facing, so slide the visible footprint along
+// the whole route. Also check the centre, even for a rank hidden in woods.
+export function supportRouteClear(s: Snapshot, u: Force, to: { x: number; y: number }) {
+  const footprint: number[] = [];
+  s.visible.forEach((id, cell) => { if (id === u.index) footprint.push(cell); });
+  const delta = { x: to.x - u.x, y: to.y - u.y };
+  const steps = Math.ceil(Math.hypot(delta.x, delta.y) / 4);
+  for (let step = 1; step <= steps; step++) {
+    const t = step / steps;
+    const cell = cellOf(u.x + delta.x * t, u.y + delta.y * t);
+    const cells = moved(footprint, s.terrain, delta, t);
+    if (!cells || cell < 0 || s.terrain[cell] === -11 || penalty(s.terrain[cell])) return false;
+    if (cells.some(c => penalty(s.terrain[c]))) return false;
+  }
+  return true;
+}

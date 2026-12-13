@@ -1,24 +1,37 @@
 // node --import tsx test/enemy-observe.ts [--seeds 1,2,3] [--type N] [--scenario file.json] [--large] [--native]
+// --support runs a bounded seed 1 regression with the general and native AI.
 // --type sets the battle type (?battletype=N): 1 or 2 make red attack and blue defend, without a castle.
 // Plays real encounters without player orders (red keeps its native route) and
 // reports what blue's general did and the melee terrain under both sides.
 // Each seed (?seed=N) repeats the same map and deployment: it plays once with
 // the enemy AI and once with &nativeai (only the latter with --native).
 // A scenario (model.ts Scenario) is applied at the first live step of both.
+import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
-import { UnitState } from "../src/battle/native.ts";
+import { OrderCode, UnitState } from "../src/battle/native.ts";
+import type { Scenario } from "../src/battle/model.ts";
 import type { BattleView } from "../src/battle/view.ts";
 
 declare global {
   interface Window { openSamurai: { battle: BattleView; stats: { frames: number; quit: number | null } } }
 }
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
-const seeds = (arg("--seeds") ?? "1,2,3").split(",").map(Number);
-const scenario = arg("--scenario") ? JSON.parse(readFileSync(arg("--scenario")!, "utf8")) : undefined;
-const type = arg("--type");
-const large = process.argv.includes("--large"), nativeOnly = process.argv.includes("--native");
+const support = process.argv.includes("--support");
+const relief: Scenario = {
+  terrain: [{ x: 0, y: 0, w: 320, h: 200, code: 0 }],
+  remove: [2],
+  units: [
+    { index: 1, x: 160, y: 160, facing: -90 },
+    { index: 3, x: 160, y: 108, facing: 90 },
+    { index: 4, x: 160, y: 28, facing: 90 },
+  ],
+};
+const seeds = support ? [1] : (arg("--seeds") ?? "1,2,3").split(",").map(Number);
+const scenario = support ? relief : arg("--scenario") ? JSON.parse(readFileSync(arg("--scenario")!, "utf8")) : undefined;
+const type = support ? "1" : arg("--type");
+const large = !support && process.argv.includes("--large"), nativeOnly = !support && process.argv.includes("--native");
 const plays = seeds.flatMap(seed => (nativeOnly ? [true] : [false, true]).map(native => ({ seed, native })));
 const server = await createServer({ logLevel: "error", server: { port: 5198, hmr: false } });
 await server.listen();
@@ -45,11 +58,29 @@ try {
       mkdirSync("test/generated/shots", { recursive: true });
       await page.screenshot({ path: `test/generated/shots/observe-${run + 1}-no-deployment.png` });
       console.log(`\nRun ${run + 1}: no deployment screen (screenshot saved)`);
+      if (support) assert.fail("No deployment for support scenario");
       await page.close();
       continue;
     }
     await page.click('[data-key="Enter"]');
     await page.waitForFunction(() => window.openSamurai.battle.current!.tick >= 2);
+    if (support) {
+      await page.waitForFunction(() => window.openSamurai.battle.current!.tick >= 32);
+      const result = await page.evaluate(() => {
+        const b = window.openSamurai.battle.current!;
+        const helper = b.forces.find(f => f.index === 4)!;
+        const ally = b.get(3)!;
+        return { y: helper.y, state: helper.state, isolation: b.field.exposure(ally.id).isolation,
+          exposure: ally.exposure, morale: ally.effective, orders: b.general?.log.map(o => [o.index, o.action]) ?? [] };
+      });
+      console.log(native ? "Native" : "Support", result);
+      assert.deepEqual(result.orders, native ? [] : [[4, OrderCode.MarchKeepingFacing], [4, OrderCode.Hold]]);
+      assert.equal(result.state, UnitState.Defending);
+      assert.equal(result.y, native ? 28 : 64);
+      assert.ok(native ? result.isolation > 30 && result.exposure > 40 : result.isolation < 17 && result.exposure < 26);
+      await page.close();
+      continue;
+    }
     const deployed = await page.evaluate(() => window.openSamurai.battle.current!.forces
       .map(f => `${f.side}${f.index}:${f.kind}/${f.state}@${Math.round(f.x)},${Math.round(f.y)}`).join(" "));
     const setup = await page.evaluate(() => window.openSamurai.battle.current!.setup);

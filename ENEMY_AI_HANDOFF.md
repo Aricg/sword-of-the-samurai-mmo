@@ -8,6 +8,7 @@
 
 - **Facing.** If visible red is within 150 px (but not within 40, where the native stance turns by itself), and the block is more than 30° off the angle across its nearest front, it turns in place (action 3). A defender then returns to the defending stance (action 1). An idle block stays idle.
 - **Advance.** Infantry or cavalry with morale above 2 charge (action 12) the nearest visible red block within 90 px that has exposure ≥ 45 and is at least 10 worse than its own. The charger needs two thirds of the target's men. One charger per target. No charge if the cell three quarters of the way there is bank, marsh or slope. A charge is never reissued, including while it passes through idle into melee.
+- **Support.** After choosing advances and before turning, the general matches free infantry and cavalry to isolated allies under visible pressure. It tries each move on a copy of blue's private Fieldwork field. See [support.ts](src/battle/support.ts) and the [seeded regression](#support-regression).
 - A block rests 8 steps after each action. Every order goes to `general.log` with a reason. Skipped charges go to `general.notes`.
 - Blue's view is private (`Battle.observe`). `aiField` and `aiFront` hold all blue plus the red in the native visibility grid, so red in woods is unseen. `Force.front` and `Force.exposure` come from this field, not the displayed one.
 - **Ground adjustment** (the earlier step 1) is kept behind `new EnemyGeneral({ adjustGround: true })` and is off. It moves a defender up to 32 px along its facing, keeping the facing (action 15), to where blue stands dry and the attacker would stand on bank or slope, then holds.
@@ -87,13 +88,24 @@ Casualties permanently reduce base morale. Each step the game rebuilds effective
 4. Watch visibility. `Battle.read` omits fully concealed blue units but includes all red units for the player's UI. For AI decisions, filter red observations through the native visibility grid. The displayed front and exposure can also reflect hidden red positions. Keep any private AI observations separate from the UI.
 5. Avoid repeating orders on every tick. **A blocked charge must pass through idle (2) to enter melee (13).** Reissuing a charge during that transition prevented combat in an earlier build. Allow native reactions time to run. Skip deployment, retreat, routed units, melee and ongoing volleys.
 
-## Later experiment — support isolated attackers
+## Support regression
 
-Watch a blue attack after the opening route. If an idle infantry block falls behind while an ally is under pressure, try one bounded support order. Compare time spent isolated, exposure and whether both ranks reach contact.
+Run `node --import tsx test/enemy-observe.ts --support` to compare the general and `&nativeai` in the same 32-step Skirmish. On seed 1, type 1, red 1 holds at (160, 160) facing blue 3 at (160, 108). Blue 4 starts at (160, 28). The ground is open. Blue 4 advances 36 pixels on tick 2 and resumes defending on tick 21.
+
+| Blue 3 at tick 32 | Isolation | Total exposure | Effective morale |
+|---|---:|---:|---:|
+| Native AI | 31.7 | 40.5 | 57 |
+| With support | 16.2 | 25.0 | 62 |
+
+The general considers stationary allies with isolation ≥ 24 and proximity plus surround ≥ 7, most exposed first. Each gets at most one helper. A potential helper must be free, have morale above 2 and be at least 60 pixels from visible red. A march covers up to 40 pixels toward the ally, leaving 44 pixels of spacing or more. The route must avoid bad ground and castles. The ally must gain at least 6 exposure points, with at least 4 left after subtracting any exposure increases for the helper and other blue units. These thresholds are initial tuning choices.
+
+A supported ally may turn in place. The general waits for help to arrive before ordering it to charge. Native combat can interrupt either block. The helper stops if its ally leaves, pressure subsides, red closes within 48 pixels or the march takes 96 steps. A defender holds on arrival and an idle helper stays idle.
+
+In a sideways variant with blue 4 starting at (80, 108), blue 3 initially charged on tick 44 while help was still on the way. After adding the wait, blue 4 reached (116, 108) and blue 3 charged on tick 88. These scenarios check coordination and exposure. Win rates and frequency in unmodified deployments remain unmeasured.
 
 ## Verification
 
-The last gameplay checkpoint passed 13 project tests, the production build, both Chrome battle encounters and a Skirmish through native melee to victory. Full career play remains unverified.
+The support checkpoint passed 44 project tests, the production build and the paired Chrome support regression. Full career play remains unverified.
 
 ```sh
 npm run wasm       # after native changes or if generated files are missing

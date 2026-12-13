@@ -12,7 +12,7 @@ The reconstructed C game (`OpenSamurai/source`, unchanged) is compiled to WebAss
 
 ## Fieldwork battles
 
-The [enemy AI handoff](ENEMY_AI_HANDOFF.md) describes blue's general (`src/battle/enemy.ts`), which faces the front and charges exposed red blocks. It also covers the test hooks `?seed=N`, `?battletype=N`, `&nativeai` and `openSamurai.battle.scenario`.
+The [enemy AI handoff](ENEMY_AI_HANDOFF.md) describes blue's general (`src/battle/enemy.ts`), which faces the front, charges exposed red blocks and sends support to isolated allies. It also covers the test hooks `?seed=N`, `?battletype=N`, `&nativeai` and `openSamurai.battle.scenario`.
 
 `npm run dev` still opens Career Choices. Choose **Battle Encounter: Skirmish Engagement** or **First Battle of Kawanakajima**, pick difficulty, then press Enter at the briefing. The command panel appears at deployment. Any campaign encounter that launches BATTLE.EXE takes the same path. Add `&classic` to `?play&career` to disable the entire adapter, including its morale changes. V cycles the graphics only.
 

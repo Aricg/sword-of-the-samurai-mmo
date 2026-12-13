@@ -337,3 +337,118 @@ test("default charges avoid banks, marsh and slopes at contact but allow open gr
     }
   }
 });
+
+// An isolated rank faces a visible enemy. A second rank can close the gap
+// without engaging or taking over its ally's fight.
+const supportOrders = (s: Snapshot, g = new EnemyGeneral()) =>
+  g.step(s).filter(o => o.action === OrderCode.MarchKeepingFacing);
+
+test("a support march reduces computed isolation without moving either live field in advance", () => {
+  const r = red(1, 160, 160), ally = blue(2, 160, 108), helper = blue(3, 160, 28);
+  const b = new Battle();
+  const first = snapshot([r, ally, helper]);
+  const words = readOrders(b, first);
+  assert.deepEqual(words.slice(10), [15, 2560, 1024, 0, 1]);
+  assert.match(b.general!.log[0].reason, /support blue 2/);
+  assert.deepEqual(words.slice(0, 10), readOrders(new Battle({ enemyAi: false }), first).slice(0, 10));
+  assert.equal(b.aiField.unit("A3").y, 28 * fy);
+  assert.equal(b.field.unit("A3").y, 28 * fy);
+  const before = b.aiField.exposure("A2");
+  assert.ok(before.isolation > 30);
+  helper.state = UnitState.Moving;
+  helper.y = 48;
+  assert.equal(readOrders(b, snapshot([r, ally, helper]))[10], 0);
+  helper.state = UnitState.Idle;
+  helper.y = 64;
+  assert.equal(readOrders(b, snapshot([r, ally, helper]))[10], 1);
+  assert.ok(before.total - b.aiField.exposure("A2").total > 15);
+  helper.state = UnitState.Defending;
+  for (let i = 0; i < 12; i++) readOrders(b, snapshot([r, ally, helper]));
+  assert.deepEqual(b.general!.log.map(o => o.action), [15, 1]);
+});
+
+test("support needs both isolation and visible pressure and a safe free helper", () => {
+  const ally = blue(3, 160, 108, UnitState.Melee), helper = blue(4, 160, 28), r = red(1, 160, 140);
+  const move = (h: Force, ...others: Force[]) => supportOrders(snapshot([r, ally, h, ...others]));
+  assert.equal(move(helper).length, 1);
+  assert.equal(move({ ...helper, kind: UnitKind.Cavalry, state: UnitState.Idle }).length, 1);
+  const hidden = snapshot([r, ally, helper]);
+  hidden.visible.fill(0);
+  assert.deepEqual(supportOrders(hidden), []);
+  assert.deepEqual(supportOrders(snapshot([ally, helper, red(1, 160, 190)])), []);
+  assert.deepEqual(move(helper, blue(5, 200, 108), red(2, 128, 108)), [], "supported even under crossfire");
+  assert.deepEqual(move(helper, red(2, 200, 28)), [], "helper has its own threat");
+  assert.deepEqual(move({ ...helper, x: 40 }), []);
+  assert.deepEqual(move({ ...helper, morale: 2 }), []);
+  for (const kind of [UnitKind.General, UnitKind.Archers, UnitKind.Musketeers])
+    assert.deepEqual(move({ ...helper, kind }), []);
+  for (const state of [UnitState.FormationRoute, UnitState.Moving, UnitState.Charging, UnitState.Melee,
+    UnitState.Shooting, UnitState.Routed, UnitState.Gone]) assert.deepEqual(move({ ...helper, state }), []);
+  for (const code of [-2, -3, -7, -11])
+    assert.deepEqual(supportOrders(snapshot([r, ally, helper], f => f.band(44, 48, code))), []);
+});
+
+test("the general weighs lost support elsewhere and picks one helper before individual turns", () => {
+  const ally = blue(3, 160, 108), left = blue(4, 80, 108), right = blue(5, 240, 108);
+  const flank = blue(6, 40, 108, UnitState.Shooting, UnitKind.Archers), r = red(1, 160, 160);
+  assert.deepEqual(supportOrders(snapshot([r, ally, left, flank])), [], "leaving the archers costs too much");
+  const g = new EnemyGeneral();
+  const first = g.step(snapshot([r, ally, left, defending(right, east), flank]));
+  assert.deepEqual(first.map(o => [o.index, o.action, o.x, o.y]), [[5, 15, 204, 108]]);
+  // The left rank is now free to move, but help is already on its way.
+  right.state = UnitState.Moving;
+  assert.deepEqual(g.step(snapshot([r, ally, left, right], undefined, 2)), []);
+  right.state = UnitState.Routed;
+  assert.deepEqual(g.step(snapshot([r, ally, left, right], undefined, 3)).map(o => o.index), [4]);
+  right.state = UnitState.Defending;
+  assert.deepEqual(supportOrders(snapshot([r, ally, left, right])).map(o => o.index), [4], "native order breaks ties");
+});
+
+test("one reserve goes to the more exposed ally, even if that ally appears last", () => {
+  const reserve = blue(4, 160, 60), left = blue(3, 80, 60), right = blue(5, 240, 60);
+  const orders = supportOrders(snapshot([red(1, 80, 112), red(2, 240, 88), left, reserve, right]));
+  assert.deepEqual(orders.map(o => [o.index, o.x]), [[4, 196]]);
+  assert.match(orders[0].reason, /support blue 5/);
+});
+
+test("support survives an ally's turn, stops on lost need or timeout, and yields to native combat", () => {
+  const r = red(1, 160, 160);
+  for (const end of ["rout", "hidden", "timeout", "melee", "idle"]) {
+    const ally = defending(blue(3, 160, 108), east);
+    const helper = blue(4, 160, 28, end === "idle" ? UnitState.Idle : UnitState.Defending);
+    const g = new EnemyGeneral();
+    assert.deepEqual(g.step(snapshot([r, ally, helper])).map(o => o.action), [3, 15]);
+    ally.state = helper.state = UnitState.Moving;
+    assert.deepEqual(g.step(snapshot([r, ally, helper], undefined, 2)), []);
+    if (end === "rout") ally.state = UnitState.Routed;
+    if (end === "melee") helper.state = UnitState.Melee;
+    if (end === "idle") helper.state = UnitState.Idle;
+    const final = snapshot([r, ally, helper], undefined, end === "timeout" ? 97 : 3);
+    if (end === "hidden") final.visible.fill(0);
+    const orders = g.step(final);
+    assert.deepEqual(orders.map(o => [o.index, o.action]), end === "melee" || end === "idle" ? [] : [[4, 1]], end);
+  }
+});
+
+test("an ally waits for committed support before charging on the strength of it", () => {
+  const b = new Battle();
+  const r = red(1, 160, 160), ally = blue(2, 160, 108), helper = blue(3, 80, 108);
+  const step = () => readOrders(b, snapshot([r, ally, helper]));
+  assert.equal(step()[10], 15);
+  helper.x = 95;
+  helper.state = UnitState.Moving;
+  const halfway = step();
+  assert.ok(b.forces[0].exposure >= 45 && b.forces[0].exposure - b.forces[1].exposure >= 10);
+  assert.equal(halfway[5], 0);
+  helper.x = 116;
+  helper.state = UnitState.Idle;
+  const arrived = step();
+  assert.deepEqual([arrived[5], arrived[10]], [12, 1]);
+});
+
+test("two distant fights can each get support, delivered in native order", () => {
+  const units = [red(1, 72, 160), red(2, 248, 144), blue(3, 72, 108), blue(4, 72, 28),
+    blue(5, 248, 108), blue(6, 248, 28)];
+  const orders = supportOrders(snapshot(units));
+  assert.deepEqual(orders.map(o => [o.index, o.x, o.y]), [[4, 72, 64], [6, 248, 64]]);
+});

@@ -121,6 +121,22 @@ export class BattleView {
       }
       return false; // clear the game's keyboard selection too
     }
+    // 1-9 select that red unit, 0 the red unit nearest the pointer, as the original's keys do
+    // (1000:3920). Kept in the overlay, like a click: the game's own selection halts the unit.
+    const digit = /^Digit(\d)$/.exec(e.code);
+    if (digit && b.live) {
+      if (!down || e.repeat) return true;
+      const n = Number(digit[1]);
+      const red = b.troops.filter(u => u.side === "B" && u.state !== UnitState.Routed);
+      const u = n ? red.find(v => v.index === n) : this.pointer && red.reduce<Troop | undefined>((best, v) =>
+        !best || Math.hypot(v.x - this.pointer!.x, v.y - this.pointer!.y) <
+          Math.hypot(best.x - this.pointer!.x, best.y - this.pointer!.y) ? v : best, undefined);
+      if (u) b.select([u], e.shiftKey, true);
+      this.feedback = u ? "" : "No unit " + (n || "near the pointer");
+      if (!u) this.feedbackUntil = b.tick + 10;
+      this.render();
+      return true;
+    }
     if (e.code !== "KeyV" &&
         !(b.live && (e.code === "KeyF" || e.code === "KeyS"))) return false;
     if (!down || e.repeat) return true;
@@ -203,7 +219,7 @@ export class BattleView {
     label("red-strength", strength ? strength.B.toFixed(2) : "You");
     label("blue-strength", strength ? strength.A.toFixed(2) : "Enemy");
     label("layers", ["Influence + front", "Front only", "Original view"][this.layer] + "  V");
-    label("help", b.live ? "Drag to select · Shift adds. Right-click to move or attack. Double-click a group. Esc clears. R retreats."
+    label("help", b.live ? "Drag to select · Shift adds. Right-click to move or attack. 1-9 pick a unit, 0 the nearest. Double-click a group. Esc clears. R retreats."
       : "↑ ↓ cycle · ← → mirror. Enter starts. Point at a rank to inspect it.");
   }
 

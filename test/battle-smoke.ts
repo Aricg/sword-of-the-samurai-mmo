@@ -68,6 +68,20 @@ try {
   await shot("face");
   await press("Escape");
   assert.equal(await page.locator('#roster [aria-pressed="true"]').count(), 0);
+  // 1-9 pick that red unit (Shift adds), 0 the one nearest the pointer, without the game's halt
+  const [first, second] = await page.evaluate(() => window.openSamurai.battle.current!.troops
+    .filter(u => u.side === "B" && u.index <= 9).map(u => u.index));
+  const picked = () => page.evaluate(() => [...window.openSamurai.battle.current!.selected].sort((a, b) => a - b));
+  await press("Digit" + first);
+  assert.deepEqual(await picked(), [first]);
+  await press("Shift+Digit" + second);
+  assert.deepEqual(await picked(), [first, second]);
+  const near = await page.evaluate(i => window.openSamurai.battle.current!.get(i)!, second);
+  await move(near.x, near.y);
+  await press("Digit0");
+  assert.deepEqual(await picked(), [second]);
+  assert.notEqual((await page.evaluate(i => window.openSamurai.battle.current!.get(i)!, second)).state, UnitState.Selected);
+  await press("Escape");
   await page.locator("#roster button").first().dblclick();
   assert.ok(await page.locator('#roster [aria-pressed="true"]').count() >= 2);
   await page.waitForFunction(() => window.openSamurai.battle.current!.troops.some(u => u.side === "A"));

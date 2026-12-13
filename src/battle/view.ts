@@ -1,7 +1,7 @@
 import "./style.css";
 import { columns, rows } from "../../TacticalBlocksMk2/front.ts";
 import { width, height, type Point } from "../../TacticalBlocksMk2/sim.ts";
-import { Battle, formations, fx, fy, kinds, states, type Troop } from "./model.ts";
+import { Battle, formations, fx, fy, kinds, states, type Scenario, type Troop } from "./model.ts";
 
 const el = (id: string) => document.getElementById(id)!;
 const label = (id: string, value: string | number) => {
@@ -21,6 +21,8 @@ const limits = (a: Point, b: Point) => ({
 
 export class BattleView {
   current?: Battle;
+  // Set from the console or a test driver before a battle starts: openSamurai.battle.scenario = { ... }
+  scenario?: Scenario;
   private canvas = el("orders") as HTMLCanvasElement;
   private ctx = this.canvas.getContext("2d")!;
   private map = document.createElement("canvas");
@@ -133,7 +135,7 @@ export class BattleView {
   }
 
   update(...args: Parameters<Battle["read"]>) {
-    const b = this.current ??= new Battle();
+    const b = this.current ??= new Battle({ enemyAi: !new URLSearchParams(location.search).has("nativeai"), scenario: this.scenario });
     b.read(...args);
     if (b.tick >= this.feedbackUntil) this.feedback = "";
     this.canvas.hidden = el("command").hidden = false;

@@ -23,6 +23,7 @@
 #include "vga.h"
 
 void fieldwork_trace(uint32_t addr);
+extern int fieldwork_battle_type;
 uint8_t *far_ptr(uint16_t seg, uint16_t off);
 
 // the page's side (src/wasm-bridge.ts sets these on the module)
@@ -171,6 +172,8 @@ int main(int argc, char **argv)
     if (!strcasecmp(argv[k], "/FIELDWORK")) battle_trace = fieldwork_trace;
     else if (!strcasecmp(argv[k], "/NT")) host.noTitle = true;
     else if (!strcasecmp(argv[k], "/CAREER")) careerPending = true;
+    else if (!strncasecmp(argv[k], "/SEED=", 6)) host.seed = strtoull(argv[k] + 6, NULL, 0); // repeat a run (?seed=N)
+    else if (!strncasecmp(argv[k], "/BATTLETYPE=", 12)) fieldwork_battle_type = atoi(argv[k] + 12) % 10; // ?battletype=N
     else if (argv[k][0] == '/' && (argv[k][1] == 'A' || argv[k][1] == 'a') && argv[k][2])
       host.sound = (char)(argv[k][2] & ~0x20);
   if (!strchr("ITAN", host.sound)) host.sound = 'A';  // (no MT-32 here: Munt is not in the build)

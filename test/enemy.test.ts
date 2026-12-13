@@ -1,0 +1,192 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EnemyGeneral, bestShift, type Force, type Snapshot } from "../src/battle/enemy.ts";
+import { Battle, fx, fy } from "../src/battle/model.ts";
+
+// Native pixels. Blue (A) faces south (+y) towards red coming from below.
+const W = 84, down = 0x4000;
+const cell = (x: number, y: number) => (Math.floor(y / 4) + 2) * W + Math.floor(x / 4) + 2;
+function field() {
+  const terrain = new Int8Array(W * 54), visible = new Uint8Array(W * 54);
+  const band = (y0: number, y1: number, code: number) => {
+    for (let y = y0; y < y1; y += 4) for (let x = 0; x < 320; x += 4) terrain[cell(x, y)] = code;
+  };
+  // A 24 × 8 block centred on (x, y), as the native footprint grid records it.
+  const place = (f: Force) => { for (let y = f.y - 4; y < f.y + 4; y += 4) for (let x = f.x - 12; x < f.x + 12; x += 4) visible[cell(x, y)] = f.index; };
+  return { terrain, visible, band, place };
+}
+const blue = (index: number, x: number, y: number, state = 1, kind = 1): Force =>
+  ({ index, side: "A", kind, state, men: 60, x, y, facing: down, target: 0, morale: 50, exposure: 20, terrainMod: 0 });
+const red = (index: number, x: number, y: number, state = 4): Force =>
+  ({ index, side: "B", kind: 1, state, men: 60, x, y, facing: -down, target: 0, morale: 50, exposure: 20, terrainMod: 0 });
+function snapshot(forces: Force[], setup: (f: ReturnType<typeof field>) => void = () => {}, tick = 1): Snapshot {
+  const f = field();
+  setup(f);
+  for (const u of forces) f.place(u);
+  return { tick, forces, terrain: f.terrain, visible: f.visible };
+}
+
+test("a block standing on a bank steps back to dry ground, leaving the bank to the attacker", () => {
+  const units = [blue(3, 160, 60), red(1, 160, 180)];
+  const s = snapshot(units, f => f.band(52, 72, -2));
+  const best = bestShift(s, units[0])!;
+  assert.ok(best.d < 0, "moves back, away from the attacker");
+  assert.equal(best.ours, 0);
+  assert.ok(best.theirs > best.here.theirs);
+  const orders = new EnemyGeneral({ adjustGround: true }).step(s);
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].action, 15);
+  assert.equal(orders[0].x, 160);
+  assert.ok(orders[0].y! < 60);
+});
+
+test("a block behind a bank moves forward only as far as keeps the bank in front", () => {
+  const units = [blue(3, 160, 40), red(1, 160, 180)];
+  const s = snapshot(units, f => f.band(68, 80, -2)); // the bank is too far ahead to matter
+  const best = bestShift(s, units[0])!;
+  assert.ok(best.d > 0);
+  assert.equal(best.ours, 0);
+  assert.equal(best.theirs, 16);
+});
+
+test("open ground, slight gains, an attacker in reach and non-defenders give no orders", () => {
+  assert.deepEqual(new EnemyGeneral({ adjustGround: true }).step(snapshot([blue(3, 160, 60), red(1, 160, 180)])), []);
+  // A slope beyond the furthest adjustment offers nothing.
+  assert.deepEqual(new EnemyGeneral({ adjustGround: true }).step(snapshot([blue(3, 160, 40), red(1, 160, 180)], f => f.band(100, 120, -3))), []);
+  const bank = (f: ReturnType<typeof field>) => f.band(52, 72, -2);
+  assert.deepEqual(new EnemyGeneral({ adjustGround: true }).step(snapshot([blue(3, 160, 60), red(1, 160, 140)], bank)), []);
+  assert.deepEqual(new EnemyGeneral({ adjustGround: true }).step(snapshot([blue(3, 160, 60, 2), red(1, 160, 180)], bank)), []);
+  assert.deepEqual(new EnemyGeneral({ adjustGround: true }).step(snapshot([blue(3, 160, 60, 1, 3), red(1, 160, 180)], bank)), []);
+  // An attacking army's blocks follow their route (4), never the defending stance.
+  assert.deepEqual(new EnemyGeneral({ adjustGround: true }).step(snapshot([blue(3, 160, 60, 4), red(1, 160, 180)], bank)), []);
+});
+
+test("an attacker hidden in woods does not stop the move; the march ends in the defending stance", () => {
+  const bank = (f: ReturnType<typeof field>) => f.band(52, 72, -2);
+  const g = new EnemyGeneral({ adjustGround: true });
+  const hidden = snapshot([blue(3, 160, 60), red(1, 160, 140)], bank);
+  hidden.visible.forEach((id, k) => { if (id === 1) hidden.visible[k] = 0; });
+  assert.equal(g.step(hidden)[0].action, 15);
+  // Marching: no repeated order.
+  assert.deepEqual(g.step(snapshot([blue(3, 160, 56, 5), red(1, 160, 170)], bank, 2)), []);
+  // Arrived and idle: hold once, then leave the block to the native AI.
+  const held = g.step(snapshot([blue(3, 160, 48, 2), red(1, 160, 160)], bank, 3));
+  assert.deepEqual(held.map(o => [o.index, o.action, o.reason]), [[3, 1, "arrived"]]);
+  assert.deepEqual(g.step(snapshot([blue(3, 160, 48, 2), red(1, 160, 150)], bank, 4)), []);
+  assert.deepEqual(g.log.map(d => [d.tick, d.action]), [[1, 15], [3, 1]]);
+});
+
+test("a march holds where it stands when an attacker closes, and never overrides melee", () => {
+  const bank = (f: ReturnType<typeof field>) => f.band(52, 72, -2);
+  const g = new EnemyGeneral({ adjustGround: true });
+  g.step(snapshot([blue(3, 160, 60), blue(4, 220, 60), red(1, 160, 180), red(2, 220, 180)], bank));
+  const orders = g.step(snapshot([blue(3, 160, 56, 5), blue(4, 220, 56, 13), red(1, 160, 100), red(2, 220, 68, 13)], bank, 2));
+  assert.deepEqual(orders.map(o => [o.index, o.action, o.reason]), [[3, 1, "attacker close"]]);
+  assert.deepEqual(g.step(snapshot([blue(3, 160, 56, 2), blue(4, 220, 56, 2), red(1, 160, 100)], bank, 3)), []);
+});
+
+test("the battle adapter turns blue across its own front, writes blue records only, and nativeai writes none", () => {
+  for (const enemyAi of [true, false]) {
+    const b = new Battle({ enemyAi });
+    const info = Int16Array.of(8, 2, 0, 0, 106, 93, 64, 39, 4, 1, 1, 0, 0, 3);
+    const records = new Int16Array(32 * 2);
+    const { terrain, visible, place } = field();
+    for (const u of [red(1, 160, 180), { ...blue(2, 160, 60), facing: 0 }]) {
+      records.set([u.index, u.state, u.side === "A" ? 9 : 1, 60, u.facing, u.x * 16, u.y * 16], (u.index - 1) * 32);
+      records[(u.index - 1) * 32 + 26] = 60;
+      place(u);
+    }
+    const out = new Int16Array(10);
+    b.read(1, info, records, terrain, visible, out);
+    assert.deepEqual([...out.subarray(0, 4)], [0, 0, 0, 0]);
+    assert.equal(out[5], enemyAi ? 3 : 0);
+    if (enemyAi) assert.ok(Math.abs(out[8] - down) < 0x200, "faces south across the front");
+    if (enemyAi) assert.ok(b.forces.every(f => f.front !== undefined && f.exposure > 0));
+  }
+});
+
+test("a scenario paints terrain and places units in the native records at the first live step only", () => {
+  const b = new Battle({ enemyAi: false, scenario: {
+    terrain: [{ x: 0, y: 52, w: 320, h: 20, code: -2 }],
+    units: [{ index: 1, x: 160, y: 180, state: 4, to: { x: 160, y: 60 } }, { index: 2, x: 100, y: 40, facing: 90, men: 80 }],
+  } });
+  const info = Int16Array.of(8, 2, 0, 0, 106, 93, 64, 39, 4, 1, 1, 0, 0, 3);
+  const records = new Int16Array(32 * 3), terrain = new Int8Array(84 * 54), visible = new Uint8Array(84 * 54);
+  records.set([1, 4, 1, 60, 0, 10 * 16, 10 * 16], 0);
+  records.set([2, 1, 9, 60, 0, 20 * 16, 20 * 16], 32);
+  records.set([3, 1, 9, 60, 0, 30 * 16, 30 * 16], 64);
+  const out = new Int16Array(15);
+  b.read(0, info, records, terrain, visible, out); // deployment: untouched
+  assert.equal(records[5], 160);
+  b.read(1, info, records, terrain, visible, out);
+  assert.deepEqual([...records.subarray(0, 10)], [1, 4, 1, 60, -16384, 2560, 2880, 2560, 960, -16384]);
+  assert.deepEqual([records[29], records[30]], [2560, 960]);
+  assert.deepEqual([...records.subarray(32 + 1, 32 + 10)], [1, 9, 80, 16384, 1600, 640, 1600, 640, 16384]);
+  assert.deepEqual([records[32 + 26], records[32 + 27]], [80, 75]);
+  assert.equal(records[64 + 5], 30 * 16);
+  assert.equal(b.at({ x: 160 * fx, y: 60 * fy }), "Stream bank");
+  assert.equal(b.at({ x: 160 * fx, y: 80 * fy }), "Open ground");
+  records[5] = 0;
+  b.read(1, info, records, terrain, visible, out);
+  assert.equal(records[5], 0);
+});
+
+// Front and exposure as model.ts computes them, set directly here.
+const east = 0, defending = (f: Force, front: number) => ({ ...f, front });
+
+test("a free block turns across the front when red is in reach, then returns to its stance", () => {
+  const g = new EnemyGeneral();
+  const u = { ...blue(3, 160, 60), facing: east };
+  const first = g.step(snapshot([defending(u, down), red(1, 160, 160)]));
+  assert.deepEqual(first.map(o => [o.index, o.action, o.turn]), [[3, 3, down]]);
+  assert.deepEqual(g.step(snapshot([defending({ ...u, state: 5 }, down), red(1, 160, 150)], undefined, 2)), []);
+  const done = g.step(snapshot([defending({ ...u, state: 2, facing: down }, down), red(1, 160, 140)], undefined, 3));
+  assert.deepEqual(done.map(o => [o.action, o.reason]), [[1, "faced the front"]]);
+  // Rest before acting again, even if the front swings.
+  assert.deepEqual(g.step(snapshot([defending({ ...u, facing: down }, east), red(1, 160, 140)], undefined, 4)), []);
+  assert.equal(g.step(snapshot([defending({ ...u, facing: down }, east), red(1, 160, 140)], undefined, 11))[0].action, 3);
+});
+
+test("no turn when red is far, already in contact range, the front is close to the facing, or the block is busy", () => {
+  const u = blue(3, 160, 60);
+  const turn = (f: Force, front: number, r: Force) => new EnemyGeneral().step(snapshot([defending(f, front), r]));
+  assert.deepEqual(turn({ ...u, facing: east }, down, red(1, 160, 220)), []);
+  assert.deepEqual(turn({ ...u, facing: east }, down, red(1, 160, 90)), []);
+  assert.deepEqual(turn(u, down + 0x1000, red(1, 160, 160)), []);
+  for (const state of [4, 5, 12, 13, 14]) assert.deepEqual(turn({ ...u, facing: east, state }, down, red(1, 160, 160)), []);
+  assert.deepEqual(turn({ ...u, facing: east, kind: 0 }, down, red(1, 160, 160)), []);
+  // An idle block turns but stays idle.
+  const g = new EnemyGeneral();
+  g.step(snapshot([defending({ ...u, facing: east, state: 2 }, down), red(1, 160, 160)]));
+  assert.deepEqual(g.step(snapshot([defending({ ...u, state: 2 }, down), red(1, 160, 160)], undefined, 2)), []);
+});
+
+test("an exposed red block in reach is charged once, by one better supported block", () => {
+  const g = new EnemyGeneral();
+  const flanker = { ...red(1, 230, 70), exposure: 60 };
+  const orders = g.step(snapshot([blue(3, 160, 60), blue(4, 180, 60), flanker]));
+  assert.deepEqual(orders.map(o => [o.index, o.action, o.target]), [[3, 12, 1]]);
+  // While charging (and passing through idle on the way into melee) nothing is reissued.
+  assert.deepEqual(g.step(snapshot([{ ...blue(3, 190, 62, 12), target: 1 }, blue(4, 180, 60), flanker], undefined, 2)), []);
+  assert.deepEqual(g.step(snapshot([blue(3, 220, 66, 2), blue(4, 180, 60), flanker], undefined, 3)), []);
+});
+
+test("no charge at a supported, distant, hidden or stronger block, by archers, or across a bank", () => {
+  const charge = (forces: Force[], setup?: (f: ReturnType<typeof field>) => void) =>
+    new EnemyGeneral().step(snapshot(forces, setup)).filter(o => o.action === 12);
+  const u = blue(3, 160, 60), r = { ...red(1, 230, 70), exposure: 60 };
+  assert.equal(charge([u, r]).length, 1);
+  assert.deepEqual(charge([u, { ...r, exposure: 40 }]), []);
+  assert.deepEqual(charge([{ ...u, exposure: 55 }, r]), []);
+  assert.deepEqual(charge([u, { ...r, x: 260 }]), []);
+  assert.deepEqual(charge([u, { ...r, men: 100 }]), []);
+  assert.deepEqual(charge([{ ...u, kind: 3 }, r]), []);
+  assert.deepEqual(charge([{ ...u, morale: 0 }, r]), []);
+  const g = new EnemyGeneral(), hidden = snapshot([u, r]);
+  hidden.visible.forEach((id, k) => { if (id === 1) hidden.visible[k] = 0; });
+  assert.deepEqual(g.step(hidden), []);
+  const bank = new EnemyGeneral();
+  const across = snapshot([u, r], f => { for (let y = 40; y < 100; y += 4) for (let x = 200; x < 224; x += 4) f.terrain[cell(x, y)] = -2; });
+  assert.deepEqual(bank.step(across), []);
+  assert.match(bank.notes[0], /not charging red 1 across bad ground/);
+});

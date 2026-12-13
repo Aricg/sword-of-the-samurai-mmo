@@ -138,7 +138,9 @@ play.addEventListener("click", async () => {
   addEventListener("pagehide", () => void persistGameFiles(module));
   module.callMain([gameDir, `/A${sound.value}`, ...(noTitle.checked ? ["/NT"] : []),
     ...(params.has("classic") ? [] : ["/FIELDWORK"]),
-    ...(params.has("career") ? ["/CAREER"] : [])]);
+    ...(params.has("career") ? ["/CAREER"] : []),
+    ...(params.get("seed")?.match(/^\d+$/) ? ["/SEED=" + params.get("seed")] : []),
+    ...(params.get("battletype")?.match(/^\d$/) ? ["/BATTLETYPE=" + params.get("battletype")] : [])]);
 });
 
 // ?play: straight into the game; &career: straight to Career Choices (native/host.c's /CAREER) (the sound starts at the first key or click, the browser's rule without one)

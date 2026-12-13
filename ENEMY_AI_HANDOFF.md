@@ -1,8 +1,36 @@
-# Next session — enemy AI for Fieldwork battles
+# Enemy AI for Fieldwork battles
 
-**Start with terrain-aware defense.** The user wants the blue army to hold favorable ground and draw red into melee on a slope or riverbank. Keep the original aesthetic, battle setup, combat, career outcomes and modern player controls. No new enemy controller has been implemented yet.
+**Direction (user, 2026-12-13): the Fieldwork field is blue's main input.** A defending blue army should not stand frozen. When red goes round a flank, the white front bends, and blue should face it (its own F) or advance. Stopping on favourable terrain comes later. Keep the original aesthetic, battle setup, combat, career outcomes and modern player controls.
 
-Start from `main` at gameplay checkpoint `839ea17` (F turns in place), following `be35a41` (Fieldwork integration). Read the Fieldwork section in [HANDOFF.md](HANDOFF.md) for controls and build details. Keep changes in the browser project. `OpenSamurai/`, `OpenSamurai-data/` and `TacticalBlocksMk2/` are local, ignored references. Commit a local checkpoint when finished.
+## Current state
+
+`src/battle/enemy.ts` (`EnemyGeneral`) runs once per live step for blue blocks in the defending stance (1) or idle (2). It never touches the general's block, routed units or units marching, charging, turning, in melee or shooting.
+
+- **Facing.** If visible red is within 150 px (but not within 40, where the native stance turns by itself), and the block is more than 30° off the angle across its nearest front, it turns in place (action 3). A defender then returns to the defending stance (action 1). An idle block stays idle.
+- **Advance.** Infantry or cavalry with morale above 2 charge (action 12) the nearest visible red block within 90 px that has exposure ≥ 45 and is at least 10 worse than its own. The charger needs two thirds of the target's men. One charger per target. No charge if the cell three quarters of the way there is bank, marsh or slope. A charge is never reissued, including while it passes through idle into melee.
+- A block rests 8 steps after each action. Every order goes to `general.log` with a reason. Skipped charges go to `general.notes`.
+- Blue's view is private (`Battle.observe`). `aiField` and `aiFront` hold all blue plus the red in the native visibility grid, so red in woods is unseen. `Force.front` and `Force.exposure` come from this field, not the displayed one.
+- **Ground adjustment** (the earlier step 1) is kept behind `new EnemyGeneral({ adjustGround: true })` and is off. It moves a defender up to 32 px along its facing, keeping the facing (action 15), to where blue stands dry and the attacker would stand on bank or slope, then holds.
+- **Native side (`native/fieldwork.c`).** Red takes 2, 3, 5 and 12. Blue takes 1 (hold, with the defender's tolerance of first losses), 3, 12 (red targets only) and 15. Each side's orders are refused for the other.
+
+### First results (seeds 1–2, `--type 1`, Skirmish)
+
+On seed 1 the native game stalls: the last blue block holds in state 1, red goes idle out of reach, and the run times out at tick 1238. With the AI, blue turns to the front and the battle ends at tick 199 (blue lost). Seed 2 ends the same either way (blue wins with 32 men), with two AI turns. The AI has not yet been seen to charge in a real battle. Exposure thresholds are untuned. In large seed 1 (Kawanakajima) the armies deploy close, archers shoot from the first step, and the AI made no decisions. Blue lost by tick 104. The paired native run failed with a page navigation error in the observer, which is not yet understood.
+
+## Test hooks
+
+- `?seed=N` (`/SEED=N`) fixes the game's one random seed. The same seed repeats the map, deployment and a battle with no player input exactly. Verified twice on seed 11.
+- `?battletype=N` (`/BATTLETYPE=N`, 0–9) overrides the campaign's battle type for the battle only. 4, 7 and 9: red defends and blue attacks. Others: blue defends. 0, 4, 5 and 6 have castles. 1 or 2 give red attacking on its native route without a castle. The campaign's value is restored at the result.
+- `&nativeai` disables the general but keeps the Fieldwork morale. `&classic` disables the whole adapter.
+- `openSamurai.battle.scenario = { terrain, units, remove }` (`Scenario` in `model.ts`) is set before a battle and applied at its first live step. It paints terrain rectangles and places units (native pixels, degrees, states 1, 2, 4 or 5 with `to`). Painted terrain changes the rules but not the drawn background.
+- `node --import tsx test/enemy-observe.ts --seeds 1,2 --type 1 [--large] [--scenario file.json] [--native]` plays each seed with and without the AI, giving red no orders. It prints the deployment, the decisions, the mean melee terrain modifier per side and the men left.
+
+## Next
+
+1. Write flanking scenarios: a red block sent round a blue flank in state 5, then check that blue turns or charges. Tune `exposed`, `margin` and `reach` from the logged exposures.
+2. Compare more seeds, Skirmish and `--large`.
+3. Decide what blue does when red holds back. The native seed 1 stall shows a defender never advancing. A slow advance along the front once red stops approaching is the obvious candidate.
+4. Bring terrain back as a modifier on these decisions: where to stop when advancing, and whether to wait.
 
 ## Run and observe
 
@@ -29,7 +57,7 @@ Start from `main` at gameplay checkpoint `839ea17` (F turns in place), following
 - The browser executes `battleexe_core.c`. Use the existing trace adapter in `native/fieldwork.c`. At 0x3D68 it reports deployment. At 0x24EE it calls TypeScript once per live step after drawing and visibility, about four times a second. Native handlers then run. At 0x2424 the adapter adds the field modifier once before rout checks. Keep native morale, damage, collision, shooting and results intact.
 - `src/battle/model.ts` builds the snapshot in `Battle.read`. It samples influence and exposure for both sides, then flushes player orders. Keep the prototype's independent `Field.step()` loop off. `src/battle/view.ts` handles UI and discards the battle on exit.
 
-## Step 1 — hold the crest or the dry side of a crossing
+## Reference: terrain (the earlier step 1, now `adjustGround`)
 
 Start with blue defending (`setup.enemyFormation < 3`). The original general already scores deployment terrain in `battle_setup.c`. The new decision is where to hold **after deployment**. Preserve the native terrain rules in `battle.c` (`terrain_divisor`, `unit_pass`, `damage`).
 

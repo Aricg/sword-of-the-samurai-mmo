@@ -22,9 +22,11 @@ EM_JS(void, web_battle, (int live, const int16_t *info, const BattleUnit *units,
 });
 EM_JS(void, web_end_battle, (void), { Module.onBattleEnd(); });
 
+// The page orders red for the player and blue for the enemy AI (src/battle/enemy.ts).
+// Never interrupt melee, turning to an attacker, falling back or a rout.
 static int commandable(const BattleUnit *u)
 {
-  return !(u->flags & 8) && u->men > 0 &&
+  return u->men > 0 &&
     (u->state == 1 || u->state == 2 || u->state == 3 || u->state == 4 ||
      u->state == 5 || u->state == 12 || u->state == 14);
 }
@@ -34,11 +36,35 @@ static void issue(BattleUnit *units, int count, int i)
   Order o = orders[i];
   BattleUnit *u = &units[i];
   if (!o.action || !commandable(u)) return;
+  int enemy = u->flags & 8;
+  // Red (the player): stop, turn, march, charge. Blue (the AI): hold, turn, charge, march keeping its facing.
+  if (enemy ? o.action != 1 && o.action != 3 && o.action != 12 && o.action != 15
+            : o.action != 2 && o.action != 3 && o.action != 5 && o.action != 12) return;
+  if (o.action == 1) // hold: the defender's stance from battle_setup.c, facing unchanged
+  {
+    u->state = 1;
+    u->target = u->counter = u->blocker = u->pendingTurn = 0;
+    u->reactMen = (int16_t)(u->men - (u->men >> 4));
+    u->destX = u->x;
+    u->destY = u->y;
+    u->destFacing = u->facing;
+    return;
+  }
+  if (o.action == 15) // march without turning (sideways or backwards at the native slow pace)
+  {
+    u->state = 5;
+    u->target = u->counter = u->blocker = u->pendingTurn = 0;
+    u->reactMen = u->men;
+    u->destX = o.x;
+    u->destY = o.y;
+    u->destFacing = u->facing;
+    return;
+  }
   if (o.action == 12)
   {
     if (o.target < 1 || o.target > count) return;
     BattleUnit *t = &units[o.target];
-    if (!(t->flags & 8) || !t->state || !memchr(DSP(0x68A2), o.target, BATTLE_MAP_W * BATTLE_MAP_H)) return;
+    if ((t->flags & 8) == enemy || !t->state || !memchr(DSP(0x68A2), o.target, BATTLE_MAP_W * BATTLE_MAP_H)) return;
     o.x = t->x;
     o.y = t->y;
     // A march lets ranged units acquire and shoot. A charge would force melee.
@@ -64,14 +90,26 @@ static void issue(BattleUnit *units, int count, int i)
   if (*P16(0x169A) == 0x5E2A + 64 * i) *P16(0x169A) = 0;
 }
 
+// Testing only (?battletype=N, native/host.c): the battle type BATTLE.EXE reads
+// from the shared block (battle_setup.c: 4, 7 and 9 the player defends, the rest
+// the enemy; 0, 4, 5 and 6 castles). The campaign's value returns at the result.
+int fieldwork_battle_type = -1;
+
 void fieldwork_trace(uint32_t addr)
 {
-  static int setup = -1, pendingMorale;
+  static int setup = -1, pendingMorale, savedType = -1;
+  if (fieldwork_battle_type >= 0 && savedType == -1) // the program's first call, before it reads its parameters
+  {
+    savedType = shared_w(0x5A);
+    shared_set_w(0x5A, (uint16_t)fieldwork_battle_type);
+  }
   if (addr == 0x1000708E || addr == 0x1000486A) // exit or result
   {
     if (setup != -1) web_end_battle();
     setup = -1;
     pendingMorale = 0;
+    if (savedType != -1) shared_set_w(0x5A, (uint16_t)savedType);
+    savedType = -1;
     return;
   }
   if (addr != 0x10003D68 && addr != 0x100024EE && addr != 0x10002424) return;

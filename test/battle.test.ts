@@ -5,7 +5,7 @@ import { Battle, fx, fy, fieldMorale } from "../src/battle/model.ts";
 // Fixture in BATTLE.EXE's native word layout. The actual browser test uses
 // the campaign's real armies and renderer (test/battle-smoke.ts).
 function encounter(playerCount = 2) {
-  const b = new Battle();
+  const b = new Battle({ enemyAi: false }); // enemy.test.ts covers the AI
   const info = Int16Array.of(8, 2, 0, 0, 106, 93, 64, 39, 4, 1, 1, 0, 0, 3);
   const records = new Int16Array(32 * 4);
   const terrain = new Int8Array(84 * 54);

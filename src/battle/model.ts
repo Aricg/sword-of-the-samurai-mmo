@@ -3,6 +3,7 @@
 import { Field, width, height, influenceRadius, type Point, type Unit } from "../../TacticalBlocksMk2/sim.ts";
 import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
+import { EnemyGeneral, type Force } from "./enemy.ts";
 
 export const fx = width / 320, fy = height / 200;
 export const formations = ["Ganko", "Koyaku", "Engetsu", "Hoshi", "Kakuyoku", "Katana"];
@@ -40,6 +41,45 @@ function routShock(u: Troop, previous: number, breaks: Troop[], radius: number) 
   return Math.max(-24, shock);
 }
 
+// A test arrangement applied at the first live step, in native pixels
+// (320 × 200) and degrees (0 east, 90 south). Writes the game's own unit
+// records and terrain grid. Painted terrain changes the rules (speed, melee
+// penalty) but not the drawn background: the panel's terrain readout shows it.
+export type Scenario = {
+  terrain?: { x: number; y: number; w: number; h: number; code: number }[];
+  // 1 defending, 2 idle, 4 the formation's route to `to` then seek, 5 march to `to`.
+  units?: { index: number; x: number; y: number; facing?: number; state?: 1 | 2 | 4 | 5; to?: Point; men?: number }[];
+  remove?: number[];
+};
+
+function arrange(s: Scenario, records: Int16Array, terrain: Int8Array) {
+  const angle = (degrees: number) => Math.round(degrees * 65536 / 360) << 16 >> 16;
+  for (const t of s.terrain ?? [])
+    for (let y = Math.max(0, t.y); y < Math.min(200, t.y + t.h); y += 4)
+      for (let x = Math.max(0, t.x); x < Math.min(320, t.x + t.w); x += 4)
+        terrain[(Math.floor(y / 4) + 2) * 84 + Math.floor(x / 4) + 2] = t.code;
+  for (const index of s.remove ?? []) {
+    const r = records.subarray((index - 1) * 32, index * 32);
+    if (r.length) r[1] = r[3] = r[5] = r[6] = r[7] = r[8] = 0;
+  }
+  for (const u of s.units ?? []) {
+    const r = records.subarray((u.index - 1) * 32, u.index * 32);
+    if (!r.length || !r[1]) continue;
+    const state = u.state ?? 1, to = state === 4 || state === 5 ? u.to ?? u : u;
+    const facing = u.facing !== undefined ? angle(u.facing)
+      : to !== u ? angle(Math.atan2(to.y - u.y, to.x - u.x) * 180 / Math.PI) : r[4];
+    if (u.men) r[3] = r[26] = u.men;
+    r[1] = state;
+    r[4] = r[9] = facing;
+    r[5] = Math.round(u.x * 16); r[6] = Math.round(u.y * 16);
+    r[7] = r[29] = Math.round(to.x * 16); r[8] = r[30] = Math.round(to.y * 16);
+    r[31] = facing;
+    r[12] = r[15] = r[18] = r[19] = 0; // blocker, target, pending turn, counter
+    // Defenders tolerate their first losses (battle_setup.c), others react at once.
+    r[27] = state === 1 ? r[3] - (r[3] >> 4) : r[3];
+  }
+}
+
 export class Battle {
   // 1.3 gives influence a radius of about 100 game pixels, or two infantry blocks.
   readonly field = new Field(1.3);
@@ -50,15 +90,25 @@ export class Battle {
   visible = new Uint8Array(84 * 54);
   selected = new Set<number>();
   orders = new Map<number, Order>();
+  forces: Force[] = []; // every unit, hidden blue included: for the AI and diagnostics, never the UI
   tick = 0;
   live = false;
   retreat = false;
   setup = { type: 0, rank: 0, difficulty: 0, castle: 0, playerSize: 0, enemySize: 0,
     generalship: 0, enemyGeneralship: 0, formation: 0, enemyFormation: 0, mirror: 0, enemyMirror: 0, season: 0 };
 
-  constructor() {
-    this.field.units = []; // discard the prototype's demonstration armies
+  // Blue's post-deployment decisions (enemy.ts). Absent: the native AI alone.
+  readonly general?: EnemyGeneral;
+  // The general's own view: all blue and only the red the native grid shows.
+  readonly aiField = new Field(1.3);
+  aiFront: ReturnType<typeof traceFront> = [];
+
+  constructor({ enemyAi = true, scenario }: { enemyAi?: boolean; scenario?: Scenario } = {}) {
+    this.field.units = this.aiField.units = []; // discard the prototype's demonstration armies
+    if (enemyAi) this.general = new EnemyGeneral();
+    this.scenario = scenario;
   }
+  private scenario?: Scenario;
 
   cell(p: Point) {
     return (Math.floor(p.y / (4 * fy)) + 2) * 84 + Math.floor(p.x / (4 * fx)) + 2;
@@ -110,13 +160,16 @@ export class Battle {
       this.orders.clear();
     }
     if (live) this.tick++;
+    if (live && this.tick === 1 && this.scenario) arrange(this.scenario, records, terrain);
     this.terrain.set(terrain);
     this.visible.set(visible);
-    const troops: Troop[] = [];
+    const troops: Troop[] = [], forces: Force[] = [];
     for (let k = 0; k < records.length; k += 32) {
       const r = records.subarray(k, k + 32); // BattleUnit (battle.h), in words
       const [index, state, flags, men, facing, x, y, destX, destY] = r;
       const side = flags & 8 ? "A" : "B"; // blue enemy, red player
+      if (state && men) forces.push({ index, side, kind: flags & 7, state, men, x: x / 16, y: y / 16, facing,
+        target: r[15], morale: r[24], exposure: 0, terrainMod: r[13] });
       if (!state || !men || (side === "A" && !visible.includes(index))) continue;
       troops.push({ index, id: side + index, side, state, kind: flags & 7, men, initial: r[26],
         group: live ? this.get(index)?.group : undefined, hp: 100 * men / r[26], nextHit: 0,
@@ -138,6 +191,7 @@ export class Battle {
       }
     }
     this.troops = troops;
+    this.forces = forces;
     for (const i of this.selected) if (!this.get(i)) this.selected.delete(i);
     for (const i of this.orders.keys()) if (!this.get(i)) this.orders.delete(i);
     // Routed formations no longer hold territory.
@@ -149,7 +203,37 @@ export class Battle {
       u.modifier = retreat ? 0 : fieldMorale(u.exposure);
       if (live) output[(u.index - 1) * 5 + 4] = u.modifier + u.shock;
     }
-    if (live) this.flush(output);
+    if (!live) return;
+    this.flush(output);
+    if (retreat || !this.general) return;
+    this.observe(forces);
+    const decisions = this.general.step({ tick: this.tick, forces,
+      terrain: this.terrain, visible: this.visible });
+    for (const o of decisions) {
+      if (forces.find(f => f.index === o.index)?.side !== "A") continue; // never command red
+      const offset = (o.index - 1) * 5;
+      output[offset] = o.action;
+      if (o.x !== undefined && o.y !== undefined) {
+        output[offset + 1] = Math.round(clamp(o.x, 8, 314) * 16);
+        output[offset + 2] = Math.round(clamp(o.y, 3, 191) * 16);
+      }
+      output[offset + 3] = o.turn ?? o.target ?? 0;
+    }
+  }
+
+  // Exposure and the angle across the nearest front, from the general's field.
+  private observe(forces: Force[]) {
+    const present = new Set(this.visible);
+    const known = forces.filter(f => f.state !== 11 && (f.side === "A" || present.has(f.index)));
+    this.aiField.units = known.map(f => ({ id: f.side + f.index, side: f.side, x: f.x * fx, y: f.y * fy,
+      hp: 100, nextHit: 0 }) as Unit);
+    this.aiFront = traceFront(this.aiField);
+    for (const f of known) {
+      f.exposure = this.aiField.exposure(f.side + f.index).total;
+      if (!this.aiFront.length) continue;
+      const forward = frontFacing(this.aiFront, { x: f.x * fx, y: f.y * fy }, f.side);
+      f.front = Math.round(Math.atan2(forward.y / fy, forward.x / fx) * 32768 / Math.PI) << 16 >> 16;
+    }
   }
 
   command(kind: "move" | "attack" | "stop" | "reform", p?: Point, enemy?: Troop) {

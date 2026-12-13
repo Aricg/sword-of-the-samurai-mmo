@@ -4,14 +4,14 @@ import { Battle, fx, fy, fieldMorale } from "../src/battle/model.ts";
 
 // Fixture in BATTLE.EXE's native word layout. The actual browser test uses
 // the campaign's real armies and renderer (test/battle-smoke.ts).
-function encounter() {
+function encounter(playerCount = 2) {
   const b = new Battle();
   const info = Int16Array.of(8, 2, 0, 0, 106, 93, 64, 39, 4, 1, 1, 0, 0, 3);
   const records = new Int16Array(32 * 4);
   const terrain = new Int8Array(84 * 54);
   const visible = new Uint8Array(84 * 54);
   const put = (i: number, x: number, y: number, state = 1) => {
-    records.set([i, state, i > 2 ? 9 : 1, 30, 0, x * 16, y * 16], (i - 1) * 32);
+    records.set([i, state, i > playerCount ? 9 : 1, 30, 0, x * 16, y * 16], (i - 1) * 32);
     records[(i - 1) * 32 + 26] = 30;
     visible[b.cell({ x: x * fx, y: y * fy })] = i;
   };
@@ -62,6 +62,76 @@ test("exposure rewards support, penalizes encirclement, and resets every tick", 
   assert.ok(encircled[4] < 0);
   assert.ok(b.get(1)!.exposure > 60);
   assert.equal(b.get(1)!.modifier, encircled[4]);
+});
+
+test("a rout can spread one rank per native check beyond the first break's radius", () => {
+  const { b, put, step } = encounter(3);
+  put(1, 60, 130, 13);
+  put(2, 120, 130, 13);
+  put(3, 180, 130, 13);
+  put(4, 60, 110, 13);
+  step();
+  put(1, 60, 130, 11);
+  const first = step();
+  assert.deepEqual(b.troops.map(u => u.shock), [0, -7, 0, 0]);
+  const middle = b.get(2)!;
+  assert.equal(first[9], middle.modifier - 7);
+  // A rank with one point left after field support crosses the native threshold.
+  const beforeField = 1 - middle.modifier;
+  assert.ok(beforeField + first[9] < 0);
+  assert.equal(middle.state, 13);
+  // Only propagate further when the native game reports the second break.
+  put(2, 120, 130, 11);
+  const second = step();
+  assert.deepEqual(b.troops.map(u => u.shock), [0, 0, -7, 0]);
+  assert.equal(second[14], b.get(3)!.modifier - 7);
+  assert.equal(second[9], 0);
+});
+
+test("blue ranks take a single distance-based shock and recover while the ally flees", () => {
+  const { b, put, step } = encounter(1);
+  put(2, 100, 40);
+  step();
+  put(3, 130, 40, 11);
+  step();
+  assert.deepEqual(b.troops.map(u => u.shock), [0, -13, 0, -7]);
+  for (let i = 1; i <= 13; i++) {
+    const out = step();
+    assert.equal(b.get(2)!.shock, -13 + i);
+    assert.equal(out[9], b.get(2)!.modifier - 13 + i);
+  }
+  assert.ok(b.troops.every(u => u.shock === 0));
+});
+
+test("simultaneous breaks are capped and a general retreat clears all penalties", () => {
+  const { b, put, step, info } = encounter(3);
+  put(1, 110, 160);
+  put(2, 130, 160);
+  put(3, 150, 160);
+  step();
+  put(1, 110, 160, 11);
+  put(3, 150, 160, 11);
+  step();
+  assert.equal(b.get(2)!.shock, -24);
+  info[12] = 1;
+  assert.ok(step().every(n => !n));
+  assert.equal(b.get(2)!.shock, 0);
+});
+
+test("deployment, lost ranks and already routed enemies emerging from cover cause no shock", () => {
+  const { b, put, step, visible } = encounter();
+  step(0);
+  put(1, 130, 160, 11);
+  step(0);
+  assert.equal(b.get(2)!.shock, 0);
+  visible[b.cell(b.get(3)!)] = 0;
+  put(1, 130, 160, 0);
+  step();
+  assert.equal(b.get(3), undefined);
+  assert.ok(b.troops.every(u => u.shock === 0));
+  put(3, 130, 40, 11);
+  step();
+  assert.equal(b.get(4)!.shock, 0);
 });
 
 test("multi-select filters enemies, translates the group once and stops", () => {

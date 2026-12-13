@@ -83,8 +83,23 @@ try {
       .some(u => u.side === "B" && u.state === 13), undefined, { timeout: 150000 });
     await shot("contact");
     console.log("Native melee reached.");
+    // Record each observed rout and the strongest rout shock per side.
+    await page.evaluate(() => {
+      const log: { routs: string[]; worst: Record<string, number> } = { routs: [], worst: { A: 0, B: 0 } };
+      const routed = new Set<number>();
+      (window as any).routLog = log;
+      const timer = setInterval(() => {
+        const b = window.openSamurai.battle.current;
+        if (!b) return clearInterval(timer);
+        for (const u of b.troops) {
+          if (u.state === 11 && !routed.has(u.index)) { routed.add(u.index); log.routs.push(u.side + u.index + "@" + b.tick); }
+          log.worst[u.side] = Math.min(log.worst[u.side], u.shock);
+        }
+      }, 100);
+    });
   } else await press("r");
   await page.locator("#command").waitFor({ state: "hidden", timeout: fight ? 240000 : 60000 });
+  if (fight) console.log("Routs and worst shock", JSON.stringify(await page.evaluate(() => (window as any).routLog)));
   await page.waitForTimeout(3000);
   await shot("result");
   assert.equal(await page.evaluate(() => window.openSamurai.stats.quit), null);

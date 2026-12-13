@@ -1,6 +1,6 @@
 // Fieldwork coordinates are 900 × 600. BATTLE.EXE stores sixteenths of a
 // 320 × 200 pixel. Keep one Fieldwork unit per independently ordered block.
-import { Field, width, height, type Point, type Unit } from "../../TacticalBlocksMk2/sim.ts";
+import { Field, width, height, influenceRadius, type Point, type Unit } from "../../TacticalBlocksMk2/sim.ts";
 import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
 
@@ -15,7 +15,7 @@ export const ground: Record<number, string> = {
 };
 export type Troop = Unit & {
   index: number; kind: number; state: number; men: number; initial: number;
-  morale: number; effective: number; exposure: number; modifier: number;
+  morale: number; effective: number; exposure: number; modifier: number; shock: number;
   destination: Point; targetId: number; speed: number; facing: number;
 };
 type Order = { action: 2 | 3 | 5 | 12; point?: Point; target?: number; sector?: Sector; turn?: number; sent?: boolean };
@@ -26,6 +26,18 @@ const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(ma
 // pressure and encirclement can cost up to 20. Never accumulate across ticks.
 export function fieldMorale(exposure: number) {
   return clamp(Math.round((35 - exposure) * 0.32), -20, 10);
+}
+
+// A break costs nearby allies up to 18 morale, tapering to zero at the
+// influence radius. Multiple breaks cap at 24. Recover one point per tick.
+function routShock(u: Troop, previous: number, breaks: Troop[], radius: number) {
+  let shock = Math.min(0, previous + 1);
+  for (const ally of breaks) {
+    if (ally.side !== u.side) continue;
+    const distance = Math.hypot(ally.x - u.x, ally.y - u.y);
+    shock -= Math.round(18 * Math.max(0, 1 - distance / radius));
+  }
+  return Math.max(-24, shock);
 }
 
 export class Battle {
@@ -110,7 +122,20 @@ export class Battle {
         group: live ? this.get(index)?.group : undefined, hp: 100 * men / r[26], nextHit: 0,
         x: x * fx / 16, y: y * fy / 16, facing: facing * Math.PI / 32768, speed: r[16] / 16,
         destination: { x: destX * fx / 16, y: destY * fy / 16 }, targetId: r[15],
-        morale: r[23], effective: this.tick > 1 ? r[24] : r[23], exposure: 0, modifier: 0 });
+        morale: r[23], effective: this.tick > 1 ? r[24] : r[23], exposure: 0, modifier: 0, shock: 0 });
+    }
+    if (live && !retreat) {
+      // Compare consecutive snapshots before replacing this.troops. Only an
+      // observed transition into rout counts, never a lost or reappearing rank.
+      // Native rout checks decide which units break on the next step.
+      const breaks = troops.filter(u => {
+        const before = this.get(u.index);
+        return u.state === 11 && before && before.state !== 11;
+      });
+      for (const u of troops) {
+        if (u.state === 11) continue;
+        u.shock = routShock(u, this.get(u.index)?.shock ?? 0, breaks, influenceRadius * this.field.scale);
+      }
     }
     this.troops = troops;
     for (const i of this.selected) if (!this.get(i)) this.selected.delete(i);
@@ -122,7 +147,7 @@ export class Battle {
       if (u.state === 11) continue;
       u.exposure = this.field.exposure(u.id).total;
       u.modifier = retreat ? 0 : fieldMorale(u.exposure);
-      if (live) output[(u.index - 1) * 5 + 4] = u.modifier;
+      if (live) output[(u.index - 1) * 5 + 4] = u.modifier + u.shock;
     }
     if (live) this.flush(output);
   }

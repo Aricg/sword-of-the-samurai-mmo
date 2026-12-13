@@ -174,8 +174,10 @@ export class BattleView {
       const row = roster.children[i] as HTMLButtonElement;
       row.dataset.id = String(u.index);
       row.setAttribute("aria-pressed", String(b.selected.has(u.index)));
-      row.title = activity(u) + " · Morale " + u.effective + " · Field " + signed(u.modifier);
-      const name = u.index + " " + kinds[u.kind] + (u.group ? " · " + u.group : "") + (u.state === 11 ? " ↓" : "");
+      row.title = activity(u) + " · Morale " + u.effective + " · Field " + signed(u.modifier) +
+        (u.shock ? " · Rout shock " + u.shock : "");
+      const status = u.state === 11 ? " ↓" : u.shock ? " ⚠ " + u.shock : "";
+      const name = u.index + " " + kinds[u.kind] + (u.group ? " · " + u.group : "") + status;
       if (row.firstElementChild?.textContent !== name || row.lastElementChild?.textContent !== String(u.men)) {
         const title = document.createElement("span"), count = document.createElement("span");
         title.textContent = name;
@@ -189,7 +191,8 @@ export class BattleView {
       : this.layer === 2 ? "Field morale" : "White line · front");
     label("details", u ? "Men " + u.men + "/" + u.initial + "   Base " + u.morale +
       "\nExposure " + Math.round(u.exposure) + "   Field " + signed(u.modifier) +
-      (b.tick > 1 ? "\nLast morale " + u.effective : "\nOpening morale " + (u.morale + u.modifier)) :
+      (b.tick > 1 ? "\nLast morale " + u.effective : "\nOpening morale " + (u.morale + u.modifier)) +
+      (u.shock ? "\nRout shock " + u.shock : "") :
       "Allies raise morale.\nEnemies on both flanks\ncan break a unit.");
     const location = this.pointer ?? u;
     label("land", location ? b.at(location) + (effects[b.terrain[b.cell(location)]] ?? "") : "Point to inspect terrain");

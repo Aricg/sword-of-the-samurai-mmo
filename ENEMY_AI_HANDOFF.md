@@ -49,7 +49,7 @@ The game averages the penalty over the cells sampled under each figure in the at
 
 ### Morale when evaluating a defensive position
 
-Casualties permanently reduce base morale. Each step the game rebuilds effective morale from that base, applies situational effects and then adds Fieldwork's −20 to +10 adjustment. Flank and rear penalties can overwhelm a terrain advantage. A routed block stops contributing influence, so neighbors may become more exposed. See `damage_apply`, `morale_mods` and `rout_check` in `battle.c` and `fieldMorale` in `src/battle/model.ts`. The panel's last morale is from the preceding check.
+Casualties permanently reduce base morale. Each step the game rebuilds effective morale from that base, applies situational effects and then adds Fieldwork's −20 to +10 adjustment plus any rout shock (down to −24 near an ally that just broke, recovering one point per step; untuned and unverified in play). Flank and rear penalties can overwhelm a terrain advantage. A routed block stops contributing influence, so neighbors may become more exposed. See `damage_apply`, `morale_mods` and `rout_check` in `battle.c` and `fieldMorale` in `src/battle/model.ts`. The panel's last morale is from the preceding check.
 
 ### Implementation notes
 

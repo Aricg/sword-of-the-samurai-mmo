@@ -54,7 +54,7 @@ The local `TacticalBlocksMk2/` reference is now required at build time alongside
 
 - **Kenjutsu:** **Space** swings, either **Shift** (or Backspace) parries, and **Enter** pauses or resumes.
 - **Melee:** Once the fight starts, **Space** attacks or interacts and **Enter** pauses or resumes.
-  After the first wound, the player leaves blood drops while moving. The most recent 24 marks stay on the current floor until the player dies, recovers, changes floors or leaves melee. `native/host.c` reads the player's position, wounds and scroll offset. `src/melee-trail.ts` draws on the browser's frame copy, leaving the game state and video memory untouched.
+  After the first wound, the player and each visible enemy leave blood drops while moving. Each fighter keeps up to 24 marks until death, recovery or departure. Hidden enemies leave no new drops. Changing floors or leaving melee clears all trails. `native/host.c` reads positions, visibility, wounds and the scroll offset. `src/melee-trail.ts` draws on the browser's frame copy, leaving the game state and video memory untouched.
 
 Arrow keys and menu controls are unchanged.
 

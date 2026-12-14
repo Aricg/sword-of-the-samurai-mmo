@@ -27,9 +27,20 @@ void fieldwork_trace(uint32_t addr);
 extern int fieldwork_battle_type;
 uint8_t *far_ptr(uint16_t seg, uint16_t off);
 
-// the page's side (src/wasm-bridge.ts sets these on the module)
-EM_JS(void, web_present, (const uint8_t *rgba, int floor, int x, int y, int scroll, int wounds, int paused), {
-  Module.onPresent(HEAPU8.subarray(rgba, rgba + 256000), floor < 0 ? null : { floor, x, y, scroll, wounds, paused: !!paused });
+// The page's side (src/main.ts sets these on the module). Keep the original
+// seven slot indices even when some guards have left the floor.
+EM_JS(void, web_present, (const uint8_t *rgba, int floor, int scroll, int paused, int active, int visible,
+                          const uint8_t *xs, const uint8_t *ys, const uint8_t *wounds), {
+  const frame = HEAPU8.subarray(rgba, rgba + 256000);
+  if (!active) return Module.onPresent(frame, null);
+  const actors = [];
+  for (let i = 0; i < 7; i++) {
+    actors.push(active & (1 << i) ? {
+      x: HEAPU16[(xs >> 1) + i], y: HEAPU16[(ys >> 1) + i],
+      wounds: HEAPU8[wounds + i], visible: !!(visible & (1 << i))
+    } : null);
+  }
+  Module.onPresent(frame, { floor, scroll, paused: !!paused, actors });
 });
 EM_JS(int, web_next_event, (void), { return Module.nextEvent(); });
 EM_JS(void, web_audio, (const int16_t *samples, int n), { Module.onAudio(HEAP16.subarray(samples >> 1, (samples >> 1) + n)); });
@@ -165,9 +176,16 @@ static uint16_t read_key(void *ctx)
   return k;
 }
 
-static int melee_word(const uint8_t *ds, int offset)
+// MELEE.EXE A2F2: don't give away enemies in unexplored cells (221C) or
+// concealed ninja. The renderer handles viewport clipping separately.
+static bool melee_visible(const uint8_t *ds, int i)
 {
-  return ds[offset] | ds[offset + 1] << 8;
+  int floor = ds[0x3558], cell = ds[0xAE64 + i];
+  if (!ds[0x9EFC + (floor * 180 + cell) * 7]) return false;
+  if (!ds[0x9E24 + i] || ds[0x9B8D + i]) return true;
+  if (ds[0x9D86 + i] >= 2 && ds[0x8B36 + i] == 4) return true;
+  // 2696: special revealed cells on the top floor of a castle.
+  return ds[0x353A] == 1 && floor == 2 && memchr(ds + 0x33CA, cell, ds[0x33CD]);
 }
 
 // a frame: VRAM (or the EGA's planes) through the DAC, as RGBA for the canvas's ImageData
@@ -193,11 +211,18 @@ static void present(void *ctx)
   const uint8_t *ds = vga.planar && in_melee() ? far_ptr(MELEE_DS, 0) : NULL;
   if (ds && ds[0xAE6B] && !ds[0x8B32])
   {
-    // MELEE.EXE entity 0: interpolated pixel position (8824), vertical scroll (0834), wounds (A7CC).
-    web_present(rgba, ds[0x3558], melee_word(ds, 0x72D8), melee_word(ds, 0x730C),
-                melee_word(ds, 0x50), ds[0x9E18], !ds[0x57]);
+    int active = 1, visible = 1; // slot zero is the player
+    for (int i = 1; i < 7; i++)
+    {
+      if (!ds[0xAE6B + i] || !ds[0x734C + i] || ds[0x734C + i] == 4) continue;
+      active |= 1 << i;
+      if (melee_visible(ds, i)) visible |= 1 << i;
+    }
+    // Vertical scroll (0834), interpolated pixel positions (8824), wounds (A7CC).
+    web_present(rgba, ds[0x3558], ds[0x50] | ds[0x51] << 8, !ds[0x57], active, visible,
+                ds + 0x72D8, ds + 0x730C, ds + 0x9E18);
   }
-  else web_present(rgba, -1, 0, 0, 0, 0, 0);
+  else web_present(rgba, 0, 0, 0, 0, 0, NULL, NULL, NULL);
   pump();
 }
 

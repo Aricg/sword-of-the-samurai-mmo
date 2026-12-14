@@ -1,7 +1,7 @@
 import type { MeleeFrame } from "./generated/opensamurai.mjs";
 
 // Small, irregular clusters in the original 320x200 pixel grid. The offsets are
-// relative to the player's feet and never consume the game's random numbers.
+// relative to each fighter's feet and never consume the game's random numbers.
 const drops = [
   { dx: -2, dy: 2, gap: 6, pixels: [[0, 0], [1, 0], [0, 1], [3, 1]] },
   { dx: 1, dy: -1, gap: 8, pixels: [[0, 0], [0, 1]] },
@@ -11,37 +11,45 @@ const drops = [
   { dx: 0, dy: -1, gap: 8, pixels: [[0, 0], [1, 0]] },
 ];
 
+type Mark = { x: number; y: number; shape: number };
+
 export class MeleeTrail {
   private floor = -1;
-  private marks: { x: number; y: number; shape: number }[] = [];
+  private readonly trails: Mark[][] = [];
 
-  draw(frame: Uint8ClampedArray, player: MeleeFrame | null) {
-    if (!player || player.wounds !== 1) {
-      this.marks.length = 0;
-      return;
+  draw(frame: Uint8ClampedArray, melee: MeleeFrame | null) {
+    if (!melee || melee.floor !== this.floor) {
+      this.trails.length = 0;
+      this.floor = melee?.floor ?? -1;
     }
-    if (player.floor !== this.floor) {
-      this.marks.length = 0;
-      this.floor = player.floor;
-    }
-    if (player.paused) return;
+    if (!melee || melee.paused) return;
 
-    const last = this.marks.at(-1);
-    if (!last || Math.hypot(player.x - last.x, player.y - last.y) >= drops[last.shape].gap) {
-      this.marks.push({ x: player.x, y: player.y, shape: last ? (last.shape + 1) % drops.length : 0 });
-      if (this.marks.length > 24) this.marks.shift();
+    for (const [slot, actor] of melee.actors.entries()) {
+      const marks = this.trails[slot] ??= [];
+      if (!actor || actor.wounds !== 1) {
+        marks.length = 0;
+        continue;
+      }
+      const last = marks.at(-1);
+      if (actor.visible && (!last || Math.hypot(actor.x - last.x, actor.y - last.y) >= drops[last.shape].gap)) {
+        marks.push({ x: actor.x, y: actor.y, shape: last ? (last.shape + 1) % drops.length : 0 });
+        if (marks.length > 24) marks.shift();
+      }
+      this.drawMarks(frame, melee, marks);
     }
+  }
 
-    for (const [i, mark] of this.marks.entries()) {
+  private drawMarks(frame: Uint8ClampedArray, melee: MeleeFrame, marks: Mark[]) {
+    for (const [i, mark] of marks.entries()) {
       const drop = drops[mark.shape];
-      const age = this.marks.length - i - 1;
+      const age = marks.length - i - 1;
       for (const [dx, dy] of drop.pixels) {
         const x = mark.x + 3 + drop.dx + dx;
         const y = mark.y + 8 + drop.dy + dy;
-        const row = y - player.scroll;
+        const row = y - melee.scroll;
         if (x < 0 || x >= 320 || row < 0 || row >= 200) continue;
-        // Keep the player's sprite in front of the trail when doubling back.
-        if (Math.abs(x - player.x - 3) <= 5 && y >= player.y - 3 && y <= player.y + 9) continue;
+        // Any visible fighter can walk across someone else's trail.
+        if (melee.actors.some(a => a?.visible && Math.abs(x - a.x - 3) <= 5 && y >= a.y - 3 && y <= a.y + 9)) continue;
         const k = 4 * (row * 320 + x);
         frame[k] = age < 4 && !dx && !dy ? 255 : age < 14 ? 170 : 119;
         frame[k + 1] = 0;

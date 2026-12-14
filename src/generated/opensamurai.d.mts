@@ -18,13 +18,19 @@ export interface OpenSamuraiModule {
   callMain(args: string[]): number;
 }
 
-export interface MeleeFrame {
-  floor: number;
+export interface MeleeActor {
   x: number;
   y: number;
-  scroll: number;
   wounds: number;
+  visible: boolean;
+}
+
+export interface MeleeFrame {
+  floor: number;
+  scroll: number;
   paused: boolean;
+  /** Slot 0 is the player. Empty enemy slots stay null until reused. */
+  actors: (MeleeActor | null)[];
 }
 
 export interface OpenSamuraiOptions {

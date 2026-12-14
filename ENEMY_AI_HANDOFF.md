@@ -1,5 +1,7 @@
 # Enemy AI for Fieldwork battles
 
+This covers the army battles only. For enemies in the one-samurai melee encounters, see [MELEE_AI_HANDOFF.md](MELEE_AI_HANDOFF.md).
+
 **Direction (user, 2026-12-13): the Fieldwork field is blue's main input.** A defending blue army should not stand frozen. When red goes round a flank, the white front bends, and blue should face it (its own F) or advance. Stopping on favourable terrain comes later. Keep the original aesthetic, battle setup, combat, career outcomes and modern player controls.
 
 ## Current state

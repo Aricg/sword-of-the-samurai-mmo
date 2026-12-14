@@ -51,7 +51,7 @@ The main loop (`1000:006A–00A7`) runs about 21 passes per tick. Each pass decr
 | 0 | `f_aaae` | inactive |
 | 1 | `f_aa36` | rounds (unaware) |
 | 2 | `f_b11a` | **hunting** — all the interesting behaviour |
-| 3 | `f_b5ec` | runs a countdown (`f_1c66`). When it expires, the guard switches to state 2 facing a random direction. Purpose not identified |
+| 3 | `f_b5ec` | **fleeing** (see [Running away](#running-away)). Runs a countdown (`f_1c66`); when it expires the guard returns to state 2 facing a random direction |
 | 4 | `f_aaac` | does nothing |
 
 The only setters are `f_aa12` and `f_aa24` (the latter for spawns). 1 → 2 transitions happen in `f_ba00`, `f_ba4c` (the guard shares the player's cell), `f_ba90` (the guard sees the player, `f_6ac8` = same room or `[9D90+e]`), and the alarm. `f_1fce` handles two guards bumping into each other. An unaware guard (1) can drag an alert one (2) back to 1, and an alert one can raise an unaware one.
@@ -91,6 +91,30 @@ Its inputs:
 
 The death count is read for the cell containing the tile directly ahead of the guard. Mid-cell that is the guard's own cell; at the cell boundary it is the next cell.
 
+## Running away
+
+State 3 is a panic state. A guard enters it only through `f_1ce4` (`melee_core.c:2566`), which sets state 3, sets its destination `[774F+e]` to 3, starts its timer `0x74 + 2e` at 40 ticks and sets a countdown `[AE45+e]` in seconds.
+
+**Trigger 1: someone dies.** `f_13b8` (the death handler) calls `f_1ca2` (`melee_core.c:2547`) for **every other active guard on the level**, whatever its distance, unless the dead entity's `[8947+e]` is set. `f_1ca2` requires that the guard knows the player's position (`[9D90+e]`), or that the location type `[353A]` is not 1. It also requires that `[34AE + [3450]]` is 0 (a per-mission switch). It then rolls `f_19a0(skill)`:
+
+```c
+i = min(7, rand(8) + DS:40F4[skill]);          // 40F4 = {0,1,2,3}
+outcome = DS:40E4[(kills > 0) * 8 + i];        // no kills: {3,3,0,0,0,0,0,0}; kills: {3,3,3,0,0,0,0,0}
+if (outcome == 3) flee;
+```
+
+`[7340]` counts deaths and is incremented before the loop, so the second row always applies. The flee chance per death is 3/8, 2/8, 1/8 or 0 for skill `[7353+e]` 0–3. Higher skill makes a guard braver.
+
+**Trigger 2: panic spreads.** In `f_1fce` (two guards bump), if exactly one of the pair is fleeing, the other one starts fleeing too. In mission `[3450] == 6`, bumping into entity 6 also makes a guard flee (`f_7108`).
+
+**Duration** (`f_19f8`): `3 * DS:40F8[max(0, rand(8) - DS:4100[skill])]` seconds. `40F8 = {2,4,5,8,10,12,14,16}` and `4100 = {0,2,4,0}`, so 6–48 s, and shorter for skills 1 and 2.
+
+**Where it goes** (`f_b5ec` → `f_add4`): outside location type 1, a guard on an edge cell steps off the edge (`f_ad2c`/`f_ad7a`). In location type 3 it heads directly away from the player (`f_8986(0, e)`), turning when blocked. Otherwise it follows the path map toward destination 3 (`f_ac9a`). Once it is in the destination cell (`f_c74c`), `f_8580` heads for an exit: stairs in type 1 (`f_83ce`), the map edge elsewhere. Whether leaving the map removes the guard has not been traced. All steps still go through `f_ab12`, so the corner hold can apply, but only in state 2. A fleeing guard never holds.
+
+**Afterwards.** When the countdown ends, the guard returns to state 2 (hunting) facing a random direction. For the first 40 ticks after a flee starts, `f_b334` gives the guard a 75% chance of backing off when the player faces it, instead of 25%.
+
+The tables were read from the unpacked data segment (MELEE.EXE is EXEPACKed; Ghidra's DS `20BA` = image offset `0x10BA0`). As a sanity check, `DS:4104` reads `{-11, 1, 11, -1}`, the cell deltas for an 11-wide floor.
+
 ### Other reasons a guard stands still
 
 Not all waiting comes from `f_5b78`:
@@ -124,6 +148,6 @@ Small, safe override points found so far:
 ## Caveats and next steps
 
 - All addresses are hex. Code addresses are in segment `1000`. All of the above was read from `melee_core.c`. None of it has been confirmed by a live trace in the browser yet. Before relying on a field, log it through `meleeexe_trace` during a real fight. Ishiyama outpost is reachable from Career Choices; see HANDOFF.md.
-- Not yet traced: state 3, state 4, the exact meanings of `[8B36+e]` modes 2–4, `f_b084`, `f_c74c`'s timer, `f_6ac8`'s room test, and the projectile path.
+- Not yet traced: state 4, what destination 3 is per map, whether a fleeing guard that leaves the map is gone for good, the exact meanings of `[8B36+e]` modes 2–4, `f_b084`, `f_c74c`'s timer, `f_6ac8`'s room test, and the projectile path.
 - The recompiled code keeps the original's stack and random-number order. Any override that calls `rand` (`f_170e`) changes every later roll. Replays and seeded comparisons will then diverge from the native run. That is expected, but compare like with like.
 - Pacing comes from the 60 Hz timers. A "smarter" guard that acts every pass instead of on its timer will be much faster than intended.

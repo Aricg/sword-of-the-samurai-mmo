@@ -42,7 +42,7 @@ report() {
 }
 
 usage() {
-  echo "Usage: ./app.sh {start [dev options]|stop|status}" >&2
+  echo "Usage: ./app.sh {start [--no-sound] [dev options]|stop|status}" >&2
   exit 2
 }
 
@@ -50,8 +50,43 @@ case "${1:-status}" in
   status) [[ $# -le 1 ]] || usage; find_servers; report ;;
   start)
     shift
+    quiet=false
+    open_game=true
+    game_query='play&career&'
+    dev_args=()
+    while (( $# )); do
+      case "$1" in
+        --no-sound) quiet=true; shift; continue ;;
+        --no-open) open_game=false ;;
+        --no-game) game_query='' ;;
+        --game)
+          game_query='play&career&'
+          [[ "${2:-}" != none ]] || game_query='' ;;
+      esac
+      dev_args+=("$1")
+      if [[ "$1" == --game || "$1" == --port ]] && (( $# > 1 )); then
+        dev_args+=("$2")
+        shift
+      fi
+      shift
+    done
+
+    report_start() {
+      report
+      if $quiet; then
+        local port url
+        port=$(server_port "${servers[0]}")
+        [[ -n "$port" ]] || { echo "Try again once the server is listening." >&2; return 1; }
+        url="http://localhost:$port/?${game_query}sound=N"
+        echo "Sound off: $url"
+        if $open_game; then open "$url"; fi
+      fi
+    }
+
     find_servers
-    if (( ${#servers[@]} )); then report; exit 0; fi
+    if (( ${#servers[@]} )); then report_start; exit 0; fi
+    # For a quiet launch, open the same URL whether the server is new or reused.
+    if $quiet; then dev_args+=(--no-open); fi
     command -v node >/dev/null || { echo "Node.js is required." >&2; exit 1; }
     [[ -d node_modules/tsx && -d node_modules/vite ]] || { echo "Run npm ci first." >&2; exit 1; }
     pid=$(node -e '
@@ -63,12 +98,12 @@ case "${1:-status}" in
       fs.closeSync(log);
       child.once("error", error => { console.error(error.message); process.exitCode = 1; });
       child.once("spawn", () => { child.unref(); console.log(child.pid); });
-    ' -- "$log" "$@")
+    ' -- "$log" ${dev_args[@]+"${dev_args[@]}"})
     for ((i=0; i<100; i++)); do
       kill -0 "$pid" 2>/dev/null || break
       if [[ -n "$(server_port "$pid")" ]]; then
         servers=("$pid")
-        report
+        report_start
         exit 0
       fi
       sleep 0.1

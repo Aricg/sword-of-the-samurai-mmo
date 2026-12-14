@@ -134,12 +134,14 @@ picker.addEventListener("change", async () => {
 // (Tandy first: the AdLib driver of some copies, ASOUND.SAM, is not the version the game was rebuilt from)
 // ?sound=T|I|A|N and ?title / ?notitle over the last choice (for ?play)
 const params = new URLSearchParams(location.search);
-sound.value = params.get("sound")?.toUpperCase() ?? localStorage.getItem("opensamurai.sound") ?? "T";
+const launchSound = params.get("sound")?.toUpperCase();
+sound.value = launchSound ?? localStorage.getItem("opensamurai.sound") ?? "T";
 if (!sound.value) sound.value = "T";
 noTitle.checked = params.has("title") ? false : params.has("notitle") ? true : localStorage.getItem("opensamurai.noTitle") === "1";
 
 play.addEventListener("click", async () => {
-  localStorage.setItem("opensamurai.sound", sound.value);
+  // A sound override is for this launch only; keep the saved choice unless changed in setup.
+  if (sound.value !== launchSound) localStorage.setItem("opensamurai.sound", sound.value);
   localStorage.setItem("opensamurai.noTitle", noTitle.checked ? "1" : "0");
   if (sound.value !== "N") {
     try {

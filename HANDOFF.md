@@ -62,7 +62,7 @@ Arrow keys and menu controls are unchanged.
 
 ## Commands
 
-Use `./app.sh start` to open the game and leave the dev server running in the background. `./app.sh status` shows its URL. `./app.sh stop` stops this checkout’s dev server, including one launched with `npm run dev`. Pass dev options after `start`, e.g. `./app.sh start --no-open`.
+Use `./app.sh start` to open the game and leave the dev server running in the background. `./app.sh status` shows its URL. `./app.sh stop` stops this checkout’s dev server, including one launched with `npm run dev`. Use `./app.sh start --no-sound` to open the game without sound for this launch only, even if the server is already running. Add `--no-open` to print the quiet link without opening a tab.
 
 ```sh
 npm ci                    # once

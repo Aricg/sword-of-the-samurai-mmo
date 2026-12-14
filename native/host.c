@@ -57,11 +57,13 @@ static bool keyboard_at(const char vector[4])
   return game_keyboard_hooked() && memcmp(far_ptr(0, 0x24), vector, 4) == 0;
 }
 
-// In a duel, Tab is the second joystick button (parry), and either Shift is the first (swing).
+// In a duel, Space is the first joystick button (swing), either Shift or Backspace the second (parry), and
+// Enter pauses (DUEL's own pause key is Space's BIOS key).
 static uint8_t duel_button(uint8_t scan, bool extended)
 {
-  uint8_t button = scan == 0x1C || (!extended && (scan == 0x2A || scan == 0x36)) ? 0x1C
-                 : !extended && (scan == 0x0E || scan == 0x0F) ? 0x0E : 0;
+  uint8_t button = scan == 0x39 && !extended ? 0x1C
+                 : scan == 0x1C ? 0x39
+                 : !extended && (scan == 0x0E || scan == 0x2A || scan == 0x36) ? 0x0E : 0;
   return button && keyboard_at("\x80\x00\xB2\x2D") ? button : 0;
 }
 
@@ -82,10 +84,11 @@ static void game_key_event(uint8_t scan, bool extended, bool pressed, uint8_t du
 {
   if (!pressed && !gameDown[extended][scan & 0x7F]) return;
   gameDown[extended][scan & 0x7F] = pressed;
-  if (duel == 0x1C)
-    game_key(duel, false, gameDown[0][0x1C] || gameDown[1][0x1C] || gameDown[0][0x2A] || gameDown[0][0x36]);
-  else if (duel == 0x0E)
-    game_key(duel, false, gameDown[0][0x0E] || gameDown[0][0x0F]);
+  if (duel == 0x0E)
+    game_key(duel, false, gameDown[0][0x0E] || gameDown[0][0x2A] || gameDown[0][0x36]);
+  else if (duel == 0x39)
+    game_key(duel, false, gameDown[0][0x1C] || gameDown[1][0x1C]);
+  else if (duel) game_key(duel, false, pressed);
   else if (melee) game_key(melee, false, pressed);
   else game_key(scan, extended, pressed);
   key_collapse();
@@ -101,10 +104,10 @@ static void pump(void)
     uint8_t scan = (uint8_t)(e >> 16 & 0xFF);
     bool extended = e >> 24 & 1, pressed = e >> 25 & 1, repeat = e >> 26 & 1;
     uint8_t duel = duel_button(scan, extended), melee = melee_button(scan, extended);
-    if (melee == 0x39 && repeat) continue; // one pause or resume per press, even if Enter is held
+    if ((melee == 0x39 || duel == 0x39) && repeat) continue; // one pause or resume per press, even if Enter is held
     if (scan && !repeat) game_key_event(scan, extended, pressed, duel, melee);
     else if (scan) key_collapse();  // (a repeat: the keyboard sends the press again)
-    if (pressed && duel && scan != duel) bios = duel == 0x1C ? 0x1C0D : 0x0E08;
+    if (pressed && duel) bios = duel == 0x1C ? 0x1C0D : duel == 0x0E ? 0x0E08 : 0x3920;
     if (pressed && melee) bios = melee == 0x1C ? 0x1C0D : 0x3920;
     if (pressed && bios) key_push(bios);
   }

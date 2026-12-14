@@ -50,9 +50,12 @@ The local `TacticalBlocksMk2/` reference is now required at build time alongside
 | `test/keyboard.test.ts` | Unit tests (`npm test`). |
 | `test/smoke.ts` | Headless Chrome (playwright-core, uses installed Google Chrome) driving the real page. |
 
-## Kenjutsu controls
+## Encounter controls
 
-In a duel, either **Shift** swings and **Tab** parries. Enter and Backspace still work. Arrow keys and the controls outside duels are unchanged.
+- **Kenjutsu:** Either **Shift** swings and **Tab** parries. Enter and Backspace still work.
+- **Melee:** Once the fight starts, **Space** attacks or interacts and **Enter** pauses or resumes.
+
+Arrow keys and menu controls are unchanged.
 
 ## Commands
 

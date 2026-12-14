@@ -18,9 +18,18 @@ export interface OpenSamuraiModule {
   callMain(args: string[]): number;
 }
 
+export interface MeleeFrame {
+  floor: number;
+  x: number;
+  y: number;
+  scroll: number;
+  wounds: number;
+  paused: boolean;
+}
+
 export interface OpenSamuraiOptions {
   /** A frame: 320x200 RGBA (a view of the module's memory: copy it before returning). */
-  onPresent(rgba: Uint8Array): void;
+  onPresent(rgba: Uint8Array, melee: MeleeFrame | null): void;
   /** The next key event (keyboard.ts's packKey), -1 for none. */
   nextEvent(): number;
   /** One rendered placement or battle step. Only orders may be written, synchronously. */

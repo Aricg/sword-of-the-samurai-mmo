@@ -19,6 +19,7 @@
 #include "asm2c.h"
 #include "battleexe.h"
 #include "game.h"
+#include "meleeexe.h"
 #include "shared.h"
 #include "vga.h"
 
@@ -27,7 +28,9 @@ extern int fieldwork_battle_type;
 uint8_t *far_ptr(uint16_t seg, uint16_t off);
 
 // the page's side (src/wasm-bridge.ts sets these on the module)
-EM_JS(void, web_present, (const uint8_t *rgba), { Module.onPresent(HEAPU8.subarray(rgba, rgba + 256000)); });
+EM_JS(void, web_present, (const uint8_t *rgba, int floor, int x, int y, int scroll, int wounds, int paused), {
+  Module.onPresent(HEAPU8.subarray(rgba, rgba + 256000), floor < 0 ? null : { floor, x, y, scroll, wounds, paused: !!paused });
+});
 EM_JS(int, web_next_event, (void), { return Module.nextEvent(); });
 EM_JS(void, web_audio, (const int16_t *samples, int n), { Module.onAudio(HEAP16.subarray(samples >> 1, (samples >> 1) + n)); });
 EM_JS(void, web_quit, (int code), { Module.onQuit(code); });
@@ -62,11 +65,13 @@ static uint8_t duel_button(uint8_t scan, bool extended)
   return button && keyboard_at("\x80\x00\xB2\x2D") ? button : 0;
 }
 
+static bool in_melee(void) { return keyboard_at("\xFA\x00\xB3\x37"); }
+
 // In melee, swap Space and Enter after the fight's keyboard handler takes over.
 // Space needs the attack scan code; Enter needs the pause BIOS key in both directions.
 static uint8_t melee_button(uint8_t scan, bool extended)
 {
-  if ((scan == 0x1C || (scan == 0x39 && !extended)) && keyboard_at("\xFA\x00\xB3\x37"))
+  if ((scan == 0x1C || (scan == 0x39 && !extended)) && in_melee())
     return scan == 0x1C ? 0x39 : 0x1C;
   return 0;
 }
@@ -157,6 +162,11 @@ static uint16_t read_key(void *ctx)
   return k;
 }
 
+static int melee_word(const uint8_t *ds, int offset)
+{
+  return ds[offset] | ds[offset + 1] << 8;
+}
+
 // a frame: VRAM (or the EGA's planes) through the DAC, as RGBA for the canvas's ImageData
 static void present(void *ctx)
 {
@@ -177,7 +187,14 @@ static void present(void *ctx)
     rgba[4 * k + 2] = (uint8_t)(c[2] << 2 | c[2] >> 4);
     rgba[4 * k + 3] = 0xFF;
   }
-  web_present(rgba);
+  const uint8_t *ds = vga.planar && in_melee() ? far_ptr(MELEE_DS, 0) : NULL;
+  if (ds && ds[0xAE6B] && !ds[0x8B32])
+  {
+    // MELEE.EXE entity 0: interpolated pixel position (8824), vertical scroll (0834), wounds (A7CC).
+    web_present(rgba, ds[0x3558], melee_word(ds, 0x72D8), melee_word(ds, 0x730C),
+                melee_word(ds, 0x50), ds[0x9E18], !ds[0x57]);
+  }
+  else web_present(rgba, -1, 0, 0, 0, 0, 0);
   pump();
 }
 

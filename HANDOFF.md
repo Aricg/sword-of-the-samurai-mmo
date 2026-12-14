@@ -54,6 +54,7 @@ The local `TacticalBlocksMk2/` reference is now required at build time alongside
 
 - **Kenjutsu:** Either **Shift** swings and **Tab** parries. Enter and Backspace still work.
 - **Melee:** Once the fight starts, **Space** attacks or interacts and **Enter** pauses or resumes.
+  After the first wound, the player leaves blood drops while moving. The most recent 24 marks stay on the current floor until the player dies, recovers, changes floors or leaves melee. `native/host.c` reads the player's position, wounds and scroll offset. `src/melee-trail.ts` draws on the browser's frame copy, leaving the game state and video memory untouched.
 
 Arrow keys and menu controls are unchanged.
 

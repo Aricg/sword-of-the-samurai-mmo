@@ -2,6 +2,7 @@
 // keyboard and the sound.
 import createOpenSamurai from "./generated/opensamurai.mjs";
 import { BattleView } from "./battle/view.ts";
+import { MeleeTrail } from "./melee-trail.ts";
 import { packKey } from "./keyboard.ts";
 import { startAudio, type GameAudio } from "./audio.ts";
 import { devGameFolder, gameDir, hasGame, importGameFiles, listGameFiles, mountGameFiles, persistGameFiles,
@@ -15,6 +16,7 @@ const setup = $("setup"), status = $("status"), play = $<HTMLButtonElement>("pla
 // the screen: the VGA's 320x200, stretched by CSS to 4:3
 const ctx = screen.getContext("2d", { alpha: false })!;
 const frame = new ImageData(320, 200);
+const meleeTrail = new MeleeTrail();
 
 // the key events, for native/host.c's pump()
 const events: number[] = [];
@@ -52,9 +54,10 @@ let audio: GameAudio | null = null;
 const stats = { frames: 0, quit: null as number | null, samples: 0, loudSamples: 0 };
 const module = await createOpenSamurai({
   noInitialRun: true,
-  onPresent(rgba) {
+  onPresent(rgba, melee) {
     stats.frames++;
     frame.data.set(rgba);
+    meleeTrail.draw(frame.data, melee);
     ctx.putImageData(frame, 0, 0);
   },
   onBattle: (...args) => battle.update(...args),

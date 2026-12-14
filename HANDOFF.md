@@ -51,6 +51,8 @@ The local `TacticalBlocksMk2/` reference is now required at build time alongside
 
 ## Commands
 
+Use `./app.sh start` to open the game and leave the dev server running in the background. `./app.sh status` shows its URL. `./app.sh stop` stops this checkout’s dev server, including one launched with `npm run dev`. Pass dev options after `start`, e.g. `./app.sh start --no-open`.
+
 ```sh
 npm ci                    # once
 npm run wasm              # emcc (brew install emscripten; 7.0.5 used)

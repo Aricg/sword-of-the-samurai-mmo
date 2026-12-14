@@ -61,8 +61,12 @@ const module = await createOpenSamurai({
     meleeTrail.draw(frame.data, melee);
     ctx.putImageData(frame, 0, 0);
   },
-  // the player fell in a duel or melee (native/host.c): go on as if the fight was won, or let the game take its course
-  onFell: () => new Promise<boolean>((resolve) => {
+  // the player fell in a duel or melee (1), or lost (2) or retreated from (3) a battle (native/host.c): go on as if
+  // the fight was won, or let the game take its course
+  onFell: (kind) => new Promise<boolean>((resolve) => {
+    fell.querySelector("p")!.innerHTML = kind === 2 ? "<b>Your army has been defeated.</b> Continue as if you had won the battle?"
+      : kind === 3 ? "<b>Your army has retreated.</b> Continue as if you had won the battle?"
+      : "<b>You have fallen.</b> Continue as if you had won the fight?";
     const yes = $<HTMLButtonElement>("fell-continue"), no = $<HTMLButtonElement>("fell-accept");
     const answer = (v: boolean) => {
       fell.hidden = true;

@@ -42,8 +42,8 @@ export interface OpenSamuraiOptions {
   onBattle(live: number, info: Int16Array, units: Int16Array, terrain: Int8Array,
     visible: Uint8Array, orders: Int16Array): void;
   onBattleEnd(): void;
-  /** The player fell in a duel or melee: true to go on as if the fight was won. */
-  onFell?(): Promise<boolean>;
+  /** The player fell in a duel or melee (1), or lost (2) or retreated from (3) a battle: true to go on as if won. */
+  onFell?(kind: number): Promise<boolean>;
   /** The sound of a frame: mono, 44100 Hz (a view of the module's memory). */
   onAudio(samples: Int16Array): void;
   /** The game has ended (game_run's code: below 0 when the game's files are not all there). */

@@ -45,11 +45,12 @@ EM_JS(void, web_present, (const uint8_t *rgba, int floor, int scroll, int paused
 EM_JS(int, web_next_event, (void), { return Module.nextEvent(); });
 EM_JS(void, web_audio, (const int16_t *samples, int n), { Module.onAudio(HEAP16.subarray(samples >> 1, (samples >> 1) + n)); });
 EM_JS(void, web_quit, (int code), { Module.onQuit(code); });
-// The player fell in a duel or melee: the page asks whether to go on as if the fight was won (1) or not (0).
-EM_JS(void, web_fell_ask, (void), {
+// The player fell in a duel or melee (kind 1), or lost (2) or retreated from (3) a battle: the page asks whether to
+// go on as if the fight was won (1) or not (0).
+EM_JS(void, web_fell_ask, (int kind), {
   Module.fellAnswer = -1;
   if (!Module.onFell) { Module.fellAnswer = 0; return; }
-  Promise.resolve(Module.onFell()).then(c => { Module.fellAnswer = c ? 1 : 0; }, () => { Module.fellAnswer = 0; });
+  Promise.resolve(Module.onFell(kind)).then(c => { Module.fellAnswer = c ? 1 : 0; }, () => { Module.fellAnswer = 0; });
 });
 EM_JS(int, web_fell_answer, (void), { return Module.fellAnswer; });
 
@@ -183,23 +184,35 @@ static uint16_t read_key(void *ctx)
   return k;
 }
 
-// Continue after death (a testing aid). RP hands every action game to 23BB:0222, which hibernates and exits;
-// after the duel or melee RP runs again and resumes there, then reads the results (shared+4C won, +4E fell, +62
-// ran away). On RP's first function entry after a duel or melee in which the player fell, the page is asked;
-// "continue" makes the result a win before RP reads it. Battles (no duel or melee keyboard) are left alone.
+// Continue after death or defeat (a testing aid). RP hands every action game to 23BB:0222, which hibernates and
+// exits; after it RP runs again and resumes there, then reads the results (shared+4C won, +4E fell or defeated,
+// +62 ran away or retreated: BATTLE.EXE writes them at 1000:0446). On RP's first function entry after a duel or
+// melee the player fell in, or a battle lost or retreated from, the page is asked; "continue" makes the result a
+// win before RP reads it. A duel or melee is told by its keyboard handler, a battle by BATTLE.EXE's trace hook.
 extern void (*rp_trace)(uint32_t addr);
-static bool fightArmed, fightSeen;
+enum { FIGHT_NONE, FIGHT_DUEL_OR_MELEE, FIGHT_BATTLE };
+static bool fightArmed;
+static int fightSeen;
+static bool fieldwork;
+static void continue_battle_trace(uint32_t addr)
+{
+  if (fightArmed) fightSeen = FIGHT_BATTLE;
+  if (fieldwork) fieldwork_trace(addr);
+}
 static void continue_trace(uint32_t addr)
 {
   if (addr == 0x23BB0222)
   {
-    fightArmed = true, fightSeen = false;
+    fightArmed = true, fightSeen = FIGHT_NONE;
     return;
   }
   if (!fightArmed || !fightSeen) return;
   fightArmed = false;
-  if (!shared_w(SH_DUEL_PLAYER_FELL)) return;
-  web_fell_ask();
+  int kind = 0;  // 1 fell, 2 battle lost, 3 battle retreated
+  if (fightSeen == FIGHT_DUEL_OR_MELEE) kind = shared_w(SH_DUEL_PLAYER_FELL) ? 1 : 0;
+  else kind = shared_w(SH_DUEL_PLAYER_FELL) ? 2 : shared_w(SH_DUEL_RETREATED) ? 3 : 0;
+  if (!kind) return;
+  web_fell_ask(kind);
   int answer;
   while ((answer = web_fell_answer()) < 0) emscripten_sleep(30);
   lastYield = emscripten_get_now();
@@ -225,7 +238,7 @@ static bool melee_visible(const uint8_t *ds, int i)
 static void present(void *ctx)
 {
   (void)ctx;
-  if (fightArmed && (in_melee() || keyboard_at("\x80\x00\xB2\x2D"))) fightSeen = true;
+  if (fightArmed && (in_melee() || keyboard_at("\x80\x00\xB2\x2D"))) fightSeen = FIGHT_DUEL_OR_MELEE;
   static uint8_t rgba[64000 * 4];
   static uint8_t planar[64000];
   const uint8_t *vram = far_ptr(0xA000, 0);
@@ -280,7 +293,7 @@ int main(int argc, char **argv)
                     { tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, 0 },
                     argv[1], false, NULL, 'A', audio, NULL, NULL, (uint64_t)t, NULL };
   for (int k = 2; k < argc; k++)
-    if (!strcasecmp(argv[k], "/FIELDWORK")) battle_trace = fieldwork_trace;
+    if (!strcasecmp(argv[k], "/FIELDWORK")) fieldwork = true;
     else if (!strcasecmp(argv[k], "/NT")) host.noTitle = true;
     else if (!strcasecmp(argv[k], "/CAREER")) careerPending = true;
     else if (!strncasecmp(argv[k], "/SEED=", 6)) host.seed = strtoull(argv[k] + 6, NULL, 0); // repeat a run (?seed=N)
@@ -292,6 +305,7 @@ int main(int argc, char **argv)
   fprintf(stderr, "opensamurai: sound /A%c, random seed %llu\n", host.sound, (unsigned long long)host.seed);
   lastYield = emscripten_get_now();
   rp_trace = continue_trace;
+  battle_trace = continue_battle_trace;
   int code = game_run(&host);
   web_quit(code);
   return code < 0 ? 1 : 0;

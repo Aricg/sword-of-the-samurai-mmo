@@ -73,6 +73,20 @@
     image-rendering: pixelated;
     outline: none;
   }
+  #fell {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(440px, 92vw);
+    display: grid;
+    gap: 14px;
+    padding: 18px;
+    background: #111;
+    border: 1px solid #555;
+    border-radius: 8px;
+    box-shadow: 0 8px 40px #000;
+  }
   #game:has(#screen[hidden]), [hidden] {
     display: none !important;
   }
@@ -164,6 +178,14 @@
     </footer>
   </aside>
 </main>
+
+<div id="fell" role="dialog" aria-label="You have fallen" hidden>
+  <p><b>You have fallen.</b> Continue as if you had won the fight?</p>
+  <div class="row">
+    <button id="fell-continue" class="primary">Continue as if you won</button>
+    <button id="fell-accept">Accept fate</button>
+  </div>
+</div>
 
 <div id="ended" hidden>
   <p></p>

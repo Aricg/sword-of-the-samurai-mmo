@@ -45,6 +45,13 @@ EM_JS(void, web_present, (const uint8_t *rgba, int floor, int scroll, int paused
 EM_JS(int, web_next_event, (void), { return Module.nextEvent(); });
 EM_JS(void, web_audio, (const int16_t *samples, int n), { Module.onAudio(HEAP16.subarray(samples >> 1, (samples >> 1) + n)); });
 EM_JS(void, web_quit, (int code), { Module.onQuit(code); });
+// The player fell in a duel or melee: the page asks whether to go on as if the fight was won (1) or not (0).
+EM_JS(void, web_fell_ask, (void), {
+  Module.fellAnswer = -1;
+  if (!Module.onFell) { Module.fellAnswer = 0; return; }
+  Promise.resolve(Module.onFell()).then(c => { Module.fellAnswer = c ? 1 : 0; }, () => { Module.fellAnswer = 0; });
+});
+EM_JS(int, web_fell_answer, (void), { return Module.fellAnswer; });
 
 // the BIOS's keyboard buffer: 15 keys (its ring of 16 words); a key typed into a full one is lost
 static uint16_t keys[64];
@@ -176,6 +183,32 @@ static uint16_t read_key(void *ctx)
   return k;
 }
 
+// Continue after death (a testing aid). RP hands every action game to 23BB:0222, which hibernates and exits;
+// after the duel or melee RP runs again and resumes there, then reads the results (shared+4C won, +4E fell, +62
+// ran away). On RP's first function entry after a duel or melee in which the player fell, the page is asked;
+// "continue" makes the result a win before RP reads it. Battles (no duel or melee keyboard) are left alone.
+extern void (*rp_trace)(uint32_t addr);
+static bool fightArmed, fightSeen;
+static void continue_trace(uint32_t addr)
+{
+  if (addr == 0x23BB0222)
+  {
+    fightArmed = true, fightSeen = false;
+    return;
+  }
+  if (!fightArmed || !fightSeen) return;
+  fightArmed = false;
+  if (!shared_w(SH_DUEL_PLAYER_FELL)) return;
+  web_fell_ask();
+  int answer;
+  while ((answer = web_fell_answer()) < 0) emscripten_sleep(30);
+  lastYield = emscripten_get_now();
+  if (!answer) return;
+  shared_set_w(SH_DUEL_PLAYER_WON, 1);
+  shared_set_w(SH_DUEL_PLAYER_FELL, 0);
+  shared_set_w(SH_DUEL_RETREATED, 0);
+}
+
 // MELEE.EXE A2F2: don't give away enemies in unexplored cells (221C) or
 // concealed ninja. The renderer handles viewport clipping separately.
 static bool melee_visible(const uint8_t *ds, int i)
@@ -192,6 +225,7 @@ static bool melee_visible(const uint8_t *ds, int i)
 static void present(void *ctx)
 {
   (void)ctx;
+  if (fightArmed && (in_melee() || keyboard_at("\x80\x00\xB2\x2D"))) fightSeen = true;
   static uint8_t rgba[64000 * 4];
   static uint8_t planar[64000];
   const uint8_t *vram = far_ptr(0xA000, 0);
@@ -257,6 +291,7 @@ int main(int argc, char **argv)
   if (host.sound == 'N') host.audio = NULL;
   fprintf(stderr, "opensamurai: sound /A%c, random seed %llu\n", host.sound, (unsigned long long)host.seed);
   lastYield = emscripten_get_now();
+  rp_trace = continue_trace;
   int code = game_run(&host);
   web_quit(code);
   return code < 0 ? 1 : 0;

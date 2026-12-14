@@ -56,6 +56,8 @@ The local `TacticalBlocksMk2/` reference is now required at build time alongside
 - **Melee:** Once the fight starts, **Space** attacks or interacts and **Enter** pauses or resumes.
   After the first wound, the player and each visible enemy leave blood drops while moving. Each trail holds up to 24 marks. When an enemy dies or leaves, its trail stays on the floor even if a new guard takes its place. Hidden enemies leave no new drops. Changing floors or leaving melee clears all trails. `native/host.c` reads positions, visibility, wounds and the scroll offset. `src/melee-trail.ts` draws on the browser's frame copy, leaving the game state and video memory untouched.
 
+- **Continue after death (testing aid):** when the player falls in a duel or melee during the campaign, a dialog offers **Continue as if you won** or **Accept fate**. Continue rewrites the fight's result in the shared block (+4C won = 1, +4E fell = 0, +62 ran away = 0) before RP reads it. `native/host.c` does this from RP's `rp_trace` hook: it arms at 23BB:0222 (the hand-off to an action game) and checks on RP's first function entry after a duel or melee. Battles are not affected.
+
 Arrow keys and menu controls are unchanged.
 
 ## Commands

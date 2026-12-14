@@ -21,8 +21,9 @@ const meleeTrail = new MeleeTrail();
 // the key events, for native/host.c's pump()
 const events: number[] = [];
 let running = false;
+const fell = $("fell");
 const keyEvent = (e: KeyboardEvent, pressed: boolean) => {
-  if (!running) return;
+  if (!running || !fell.hidden) return;
   if (battle.current?.general && e.code === "Tab") return; // reach the tuning controls
   if (battle.key(e, pressed)) {
     e.preventDefault();
@@ -60,6 +61,20 @@ const module = await createOpenSamurai({
     meleeTrail.draw(frame.data, melee);
     ctx.putImageData(frame, 0, 0);
   },
+  // the player fell in a duel or melee (native/host.c): go on as if the fight was won, or let the game take its course
+  onFell: () => new Promise<boolean>((resolve) => {
+    const yes = $<HTMLButtonElement>("fell-continue"), no = $<HTMLButtonElement>("fell-accept");
+    const answer = (v: boolean) => {
+      fell.hidden = true;
+      yes.onclick = no.onclick = null;
+      screen.focus();
+      resolve(v);
+    };
+    yes.onclick = () => answer(true);
+    no.onclick = () => answer(false);
+    fell.hidden = false;
+    yes.focus();
+  }),
   onBattle: (...args) => battle.update(...args),
   onBattleEnd: () => battle.end(),
   nextEvent: () => events.shift() ?? -1,

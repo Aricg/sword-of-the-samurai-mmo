@@ -37,9 +37,9 @@ static void issue(BattleUnit *units, int count, int i)
   BattleUnit *u = &units[i];
   if (!o.action || !commandable(u)) return;
   int enemy = u->flags & 8;
-  // Red (the player): stop, turn, march, charge. Blue (the AI): hold, turn, charge, march keeping its facing.
+  // Both sides can turn, charge or strafe. Red can also stop or march, blue can hold.
   if (enemy ? o.action != 1 && o.action != 3 && o.action != 12 && o.action != 15
-            : o.action != 2 && o.action != 3 && o.action != 5 && o.action != 12) return;
+            : o.action != 2 && o.action != 3 && o.action != 5 && o.action != 12 && o.action != 15) return;
   if (o.action == 1) // hold: the defender's stance from battle_setup.c, facing unchanged
   {
     u->state = 1;
@@ -50,17 +50,8 @@ static void issue(BattleUnit *units, int count, int i)
     u->destFacing = u->facing;
     return;
   }
-  if (o.action == 15) // march without turning (sideways or backwards at the native slow pace)
-  {
-    u->state = 5;
-    u->target = u->counter = u->blocker = u->pendingTurn = 0;
-    u->reactMen = u->men;
-    u->destX = o.x;
-    u->destY = o.y;
-    u->destFacing = u->facing;
-    return;
-  }
-  if (o.action == 12)
+  if (o.action == 15) o.action = 5; // march without turning (1000:3B21)
+  else if (o.action == 12)
   {
     if (o.target < 1 || o.target > count) return;
     BattleUnit *t = &units[o.target];
@@ -85,8 +76,9 @@ static void issue(BattleUnit *units, int count, int i)
   u->reactMen = u->men;
   u->destX = o.x;
   u->destY = o.y;
-  u->destFacing = o.x == u->x && o.y == u->y ? u->facing : battle_atan2(o.x - u->x, o.y - u->y);
   if (orders[i].action == 3) u->destFacing = orders[i].target;
+  else if (orders[i].action == 15 || (o.x == u->x && o.y == u->y)) u->destFacing = u->facing;
+  else u->destFacing = battle_atan2(o.x - u->x, o.y - u->y);
   if (*P16(0x169A) == 0x5E2A + 64 * i) *P16(0x169A) = 0;
 }
 

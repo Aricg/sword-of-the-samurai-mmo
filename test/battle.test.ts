@@ -152,6 +152,28 @@ test("multi-select filters enemies, translates the group once and stops", () => 
   assert.deepEqual([...stopped.slice(5, 10)], [2, 0, 0, 0, 5]);
 });
 
+test("strafe replaces a line attack with one facing-preserving march per free rank", () => {
+  const { b, step, put } = encounter();
+  step();
+  b.select(b.troops);
+  b.command("attack", undefined, b.get(3));
+  step();
+  const goal = { x: 160 * fx, y: 120 * fy };
+  assert.ok(b.command("strafe", goal));
+  const out = step();
+  assert.deepEqual([...out.slice(0, 4)], [15, 130 * 16, 120 * 16, 0]);
+  assert.deepEqual([...out.slice(5, 9)], [15, 190 * 16, 120 * 16, 0]);
+  assert.equal(b.orders.size, 0);
+  assert.deepEqual([...b.selected], [1, 2]);
+
+  put(2, 190, 160, 13); // committed to melee
+  step();
+  assert.ok(b.command("strafe", goal));
+  const single = step();
+  assert.deepEqual([...single.slice(0, 4)], [15, 160 * 16, 120 * 16, 0]);
+  assert.equal(single[5], 0);
+});
+
 test("line attack uses individual sectors, single attack uses the clicked target", () => {
   const { b, step } = encounter();
   step();

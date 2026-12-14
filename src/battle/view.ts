@@ -140,11 +140,15 @@ export class BattleView {
       this.render();
       return true;
     }
+    const strafe = e.code === "Minus" || e.code === "NumpadSubtract";
     if (e.code !== "KeyV" &&
-        !(b.live && (e.code === "KeyF" || e.code === "KeyS"))) return false;
+        !(b.live && (strafe || e.code === "KeyF" || e.code === "KeyS"))) return false;
     if (!down || e.repeat) return true;
     if (e.code === "KeyV") this.layer = (this.layer + 1) % 3;
-    else {
+    else if (strafe) {
+      if (!this.pointer) this.report("Point at a destination");
+      else this.report(b.command("strafe", this.pointer) ? "Strafe ordered" : "Select a free unit");
+    } else {
       const stop = e.code === "KeyS";
       const ok = b.command(stop ? "stop" : "reform");
       const message = stop ? "Stop ordered" : b.front.length ? "Facing the front" : "Stopped · no front";
@@ -225,7 +229,7 @@ export class BattleView {
     label("red-strength", strength ? strength.B.toFixed(2) : "You");
     label("blue-strength", strength ? strength.A.toFixed(2) : "Enemy");
     label("layers", ["Influence + front", "Front only", "Original view"][this.layer] + "  V");
-    label("help", b.live ? "Drag to select · Shift adds. Right-click to move or attack. 1-9 pick a unit, 0 the nearest. Double-click a group. Esc clears. R retreats."
+    label("help", b.live ? "Drag to select · Shift adds. Right-click to move or attack. Press − to strafe to the pointer. 1-9 pick a unit, 0 the nearest. Double-click a group. Esc clears. R retreats."
       : "↑ ↓ cycle · ← → mirror. Enter starts. Point at a rank to inspect it.");
   }
 

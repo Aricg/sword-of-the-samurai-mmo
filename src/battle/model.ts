@@ -23,7 +23,7 @@ export type Troop = Unit & {
   destination: Point; targetId: number; speed: number; facing: number;
 };
 type Order = {
-  action: OrderCode.Stop | OrderCode.Turn | OrderCode.March | OrderCode.Charge;
+  action: OrderCode.Stop | OrderCode.Turn | OrderCode.March | OrderCode.MarchKeepingFacing | OrderCode.Charge;
   point?: Point; target?: number; sector?: Sector; turn?: number; sent?: boolean;
 };
 // Match commandable() in native/fieldwork.c for live player troops.
@@ -248,7 +248,7 @@ export class Battle {
     return view;
   }
 
-  command(kind: "move" | "attack" | "stop" | "reform", p?: Point, enemy?: Troop) {
+  command(kind: "move" | "strafe" | "attack" | "stop" | "reform", p?: Point, enemy?: Troop) {
     const group = this.members().filter(canOrder);
     if (!this.live || this.retreat || !group.length) return false;
     const ids = group.map(u => u.id);
@@ -260,9 +260,10 @@ export class Battle {
         const target = line ? this.troops.find(v => v.id === u.enemy)?.index : enemy.index;
         this.orders.set(u.index, { action: OrderCode.Charge, target, sector, point: target ? undefined : sector?.front });
       }
-    } else if (kind === "move" && p) {
+    } else if ((kind === "move" || kind === "strafe") && p) {
       this.field.moveGroup(ids, clamp(p.x, 0, width), clamp(p.y, 0, height));
-      for (const u of group) this.orders.set(u.index, { action: OrderCode.March, point: u.target });
+      const action = kind === "strafe" ? OrderCode.MarchKeepingFacing : OrderCode.March;
+      for (const u of group) this.orders.set(u.index, { action, point: u.target });
     } else if (kind === "reform") {
       // Keep double-click recall for a multi-selection without relocating anyone.
       const sameGroup = group.every(u => u.group === group[0].group) && this.group(group[0]).length === group.length;

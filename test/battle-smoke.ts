@@ -61,6 +61,21 @@ try {
   await page.mouse.up();
   assert.ok(await page.locator('#roster [aria-pressed="true"]').count() >= 2);
   await press("s");
+  // Both minus keys should move ranks sideways without turning them.
+  for (const [key, x] of [["Minus", 730], ["NumpadSubtract", 170]] as const) {
+    await move(x, 410);
+    const before = await page.evaluate(() => window.openSamurai.battle.current!.members());
+    await page.keyboard.press(key);
+    assert.equal(await page.locator("#feedback").textContent(), "Strafe ordered");
+    const tick = await page.evaluate(() => window.openSamurai.battle.current!.tick);
+    await page.waitForFunction(t => window.openSamurai.battle.current!.tick >= t + 3, tick);
+    const after = await page.evaluate(() => window.openSamurai.battle.current!.members());
+    assert.ok(after.some(u => {
+      const start = before.find(v => v.index === u.index)!;
+      return u.state === UnitState.Moving && u.facing === start.facing && (u.x - start.x) * (x - 450) > 0;
+    }), key + " moved a rank without turning");
+  }
+  await press("s");
   await move(460, 345);
   await page.mouse.click(bounds.x + bounds.width * .51, bounds.y + bounds.height * .575, { button: "right" });
   await page.waitForFunction(moving => window.openSamurai.battle.current!.members().some(u => u.state === moving), UnitState.Moving);

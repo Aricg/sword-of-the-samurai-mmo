@@ -48,13 +48,26 @@ static void key_collapse(void)
   uint16_t k = keys[keyHead];
   for (int n = (keyHead + 1) % 64; n != keyTail && keys[n] == k; n = (n + 1) % 64) keyHead = n;
 }
-// the keys the game saw pressed: it gets no release of a key it did not see pressed
+// In a duel, Tab is the second joystick button (parry), and either Shift is the first (swing).
+// Match DUEL's INT 9 vector from game.c's duelKeys, not the hook shared with the campaign and melee.
+static uint8_t duel_button(uint8_t scan, bool extended)
+{
+  uint8_t button = scan == 0x1C || (!extended && (scan == 0x2A || scan == 0x36)) ? 0x1C
+                 : !extended && (scan == 0x0E || scan == 0x0F) ? 0x0E : 0;
+  return button && game_keyboard_hooked() && memcmp(far_ptr(0, 0x24), "\x80\x00\xB2\x2D", 4) == 0 ? button : 0;
+}
+
+// Keep physical key states so releasing one alias does not release the button while another is held.
 static bool gameDown[2][128];
-static void game_key_event(uint8_t scan, bool extended, bool pressed)
+static void game_key_event(uint8_t scan, bool extended, bool pressed, uint8_t duel)
 {
   if (!pressed && !gameDown[extended][scan & 0x7F]) return;
   gameDown[extended][scan & 0x7F] = pressed;
-  game_key(scan, extended, pressed);
+  if (duel == 0x1C)
+    game_key(duel, false, gameDown[0][0x1C] || gameDown[1][0x1C] || gameDown[0][0x2A] || gameDown[0][0x36]);
+  else if (duel == 0x0E)
+    game_key(duel, false, gameDown[0][0x0E] || gameDown[0][0x0F]);
+  else game_key(scan, extended, pressed);
   key_collapse();
 }
 
@@ -67,8 +80,10 @@ static void pump(void)
     uint16_t bios = (uint16_t)(e & 0xFFFF);
     uint8_t scan = (uint8_t)(e >> 16 & 0xFF);
     bool extended = e >> 24 & 1, pressed = e >> 25 & 1, repeat = e >> 26 & 1;
-    if (scan && !repeat) game_key_event(scan, extended, pressed);
+    uint8_t duel = duel_button(scan, extended);
+    if (scan && !repeat) game_key_event(scan, extended, pressed, duel);
     else if (scan) key_collapse();  // (a repeat: the keyboard sends the press again)
+    if (pressed && duel && scan != duel) bios = duel == 0x1C ? 0x1C0D : 0x0E08;
     if (pressed && bios) key_push(bios);
   }
 }

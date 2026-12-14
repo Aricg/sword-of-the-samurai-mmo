@@ -39,7 +39,7 @@ addEventListener("keyup", (e) => keyEvent(e, false));
 // (a key held as the page loses focus: released, so the game does not see it held)
 addEventListener("blur", () => {
   for (const code of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "AltLeft", "ShiftLeft", "ShiftRight",
-    "ControlLeft", "Enter", "Space", "Backspace"])
+    "ControlLeft", "Enter", "NumpadEnter", "Space", "Backspace", "Tab"])
     keyEvent(new KeyboardEvent("keyup", { code }), false);
 });
 

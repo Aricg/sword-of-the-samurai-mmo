@@ -50,6 +50,10 @@ The local `TacticalBlocksMk2/` reference is now required at build time alongside
 | `test/keyboard.test.ts` | Unit tests (`npm test`). |
 | `test/smoke.ts` | Headless Chrome (playwright-core, uses installed Google Chrome) driving the real page. |
 
+## Kenjutsu controls
+
+In a duel, either **Shift** swings and **Tab** parries. Enter and Backspace still work. Arrow keys and the controls outside duels are unchanged.
+
 ## Commands
 
 Use `./app.sh start` to open the game and leave the dev server running in the background. `./app.sh status` shows its URL. `./app.sh stop` stops this checkout’s dev server, including one launched with `npm run dev`. Pass dev options after `start`, e.g. `./app.sh start --no-open`.

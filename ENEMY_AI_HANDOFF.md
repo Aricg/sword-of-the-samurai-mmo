@@ -14,6 +14,14 @@
 - **Ground adjustment** (the earlier step 1) is kept behind `new EnemyGeneral({ adjustGround: true })` and is off. It moves a defender up to 32 px along its facing, keeping the facing (action 15), to where blue stands dry and the attacker would stand on bank or slope, then holds.
 - **Native side (`native/fieldwork.c`).** Red takes 2, 3, 5 and 12. Blue takes 1 (hold, with the defender's tolerance of first losses), 3, 12 (red targets only) and 15. Each side's orders are refused for the other.
 
+### Live tuning
+
+The **Enemy AI** panel is visible from deployment through combat. Six sliders control when blue calls for support, how far a helper moves and how much exposure the move must save. Three control the target exposure, advantage and reach required for a charge. Hover a slider for its meaning. Distances use native pixels.
+
+The general reads [these values](src/battle/tuning.ts) on each step. Changing a slider preserves reservations and cooldowns. March destinations stay fixed once issued, though raising the pressure threshold can stop a march if the ally no longer needs it. March timeouts scale up for moves longer than 40 pixels.
+
+The tab keeps settings in session storage across reloads so you can replay the same seed. Changed values appear in yellow. Use **Reset defaults** before a baseline run or **Export JSON** to save the current values. The thresholds and seeded results below assume the defaults.
+
 ### First results (seeds 1–2, `--type 1`, Skirmish)
 
 On seed 1 the native game stalls: the last blue block holds in state 1, red goes idle out of reach, and the run times out at tick 1238. With the AI, blue turns to the front and the battle ends at tick 199 (blue lost). Seed 2 ends the same either way (blue wins with 32 men), with two AI turns. The AI has not yet been seen to charge in a real battle. Exposure thresholds are untuned. In large seed 1 (Kawanakajima) the armies deploy close, archers shoot from the first step, and the AI made no decisions. Blue lost by tick 104. The paired native run failed with a page navigation error in the observer, which is not yet understood.

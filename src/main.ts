@@ -21,6 +21,7 @@ const events: number[] = [];
 let running = false;
 const keyEvent = (e: KeyboardEvent, pressed: boolean) => {
   if (!running) return;
+  if (battle.current?.general && e.code === "Tab") return; // reach the tuning controls
   if (battle.key(e, pressed)) {
     e.preventDefault();
     return;

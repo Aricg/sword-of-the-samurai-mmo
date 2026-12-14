@@ -17,6 +17,7 @@ import { fieldPoint, fieldScale } from "./field.ts";
 import { SupportPlanner, supportStop } from "./support.ts";
 import { isMeleeKind, OrderCode, UnitKind, UnitState } from "./native.ts";
 import { contactPenalty, GroundAdjustment } from "./terrain.ts";
+import { defaults, type EnemyTuning } from "./tuning.ts";
 
 export type Force = {
   index: number; side: "A" | "B"; kind: UnitKind; state: UnitState; men: number;
@@ -39,9 +40,6 @@ export type AiOrder = {
 const watch = 150;     // react only with visible red this close (px)
 const near = 40;       // closer than this the native stance already turns to face
 const turnBy = 0x1555; // re-face when more than 30° off the front
-const exposed = 45;    // a red block this exposed invites a charge (35 is isolated at peace)
-const margin = 10;     // ... by a blue block at least this much better supported
-const reach = 90;      // ... within this distance (px)
 const rest = 8;        // live steps between a block's actions
 
 const apart = (a: number, b: number) => Math.abs((a - b) << 16 >> 16);
@@ -66,7 +64,8 @@ export function observeForces(s: Snapshot, field = new Field(fieldScale)) {
 }
 export type Observation = ReturnType<typeof observeForces>;
 
-function chargeTarget(s: Observation, u: Force, claimed: ReadonlySet<number>, notes: string[]) {
+function chargeTarget(s: Observation, u: Force, claimed: ReadonlySet<number>, notes: string[],
+                      { exposed, margin, reach }: EnemyTuning) {
   if (!isMeleeKind(u.kind) || u.morale <= 2) return;
   let pick: Force | undefined;
   for (const r of s.red) {
@@ -93,7 +92,7 @@ type Task =
   | { kind: "charging"; since: number; target: number }
   | { kind: "turning"; hold: boolean }
   | { kind: "shifting"; since: number }
-  | { kind: "supporting"; since: number; ally: number; hold: boolean };
+  | { kind: "supporting"; ally: number; hold: boolean; deadline: number };
 export type Decision = AiOrder & { tick: number };
 
 export class EnemyGeneral {
@@ -101,10 +100,12 @@ export class EnemyGeneral {
   private readonly resting = new Map<number, number>(); // index → first tick it may act again
   private readonly ground?: GroundAdjustment;
   private readonly support = new SupportPlanner();
+  readonly tuning: EnemyTuning;
   readonly log: Decision[] = [];
   readonly notes: string[] = []; // why a block did not act, for debugging
 
-  constructor({ adjustGround = false }: { adjustGround?: boolean } = {}) {
+  constructor({ adjustGround = false, tuning = { ...defaults } }: { adjustGround?: boolean; tuning?: EnemyTuning } = {}) {
+    this.tuning = tuning;
     if (adjustGround) this.ground = new GroundAdjustment();
   }
 
@@ -126,9 +127,11 @@ export class EnemyGeneral {
         reserved.add(u.index);
       } else free.push(u);
     }
-    for (const { helper, ally, to, gain, net } of this.support.plan(s, free, reserved)) {
-      this.tasks.set(helper.index, { kind: "supporting", since: s.tick, ally: ally.index,
-        hold: helper.state === UnitState.Defending });
+    for (const { helper, ally, to, gain, net } of this.support.plan(s, free, reserved, this.tuning)) {
+      this.tasks.set(helper.index, { kind: "supporting", ally: ally.index,
+        hold: helper.state === UnitState.Defending,
+        // Sideways infantry cover half a pixel per step. Allow longer tuned marches.
+        deadline: s.tick + Math.max(96, Math.ceil(distance(helper, to) * 2.4)) });
       orders.set(helper.index, { index: helper.index, action: OrderCode.MarchKeepingFacing, ...to,
         reason: `support blue ${ally.index}: exposure −${gain.toFixed(1)}, net gain ${net.toFixed(1)}` });
     }
@@ -174,7 +177,7 @@ export class EnemyGeneral {
         if (task.kind === "supporting") {
           // A turn in place also reports Moving. The ally is still there.
           const turning = this.tasks.get(task.ally)?.kind === "turning";
-          reason = supportStop(s, u, task.ally, s.tick - task.since, turning);
+          reason = supportStop(s, u, task, turning, this.tuning);
           if (!reason) reserved.add(task.ally);
         } else reason = this.ground?.stopReason(s.tick - task.since, s.nearest(u));
         if (!reason) continue;
@@ -197,7 +200,7 @@ export class EnemyGeneral {
     const close = s.nearest(u);
     if (close > watch) return;
 
-    const target = chargeTarget(s, u, claimed, this.notes);
+    const target = chargeTarget(s, u, claimed, this.notes, this.tuning);
     if (target) {
       claimed.add(target.index);
       this.tasks.set(u.index, { kind: "charging", since: s.tick, target: target.index });

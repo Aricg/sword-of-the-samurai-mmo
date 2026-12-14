@@ -4,6 +4,7 @@ import { Field, width, height, influenceRadius, type Point, type Unit } from "..
 import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
 import { EnemyGeneral, observeForces, type Force } from "./enemy.ts";
+import type { EnemyTuning } from "./tuning.ts";
 import { OrderCode, UnitKind, UnitState } from "./native.ts";
 import { fx, fy, fieldPoint, fieldScale } from "./field.ts";
 
@@ -116,9 +117,9 @@ export class Battle {
   readonly aiField = new Field(fieldScale);
   aiFront: ReturnType<typeof traceFront> = [];
 
-  constructor({ enemyAi = true, scenario }: { enemyAi?: boolean; scenario?: Scenario } = {}) {
+  constructor({ enemyAi = true, scenario, tuning }: { enemyAi?: boolean; scenario?: Scenario; tuning?: EnemyTuning } = {}) {
     this.field.units = this.aiField.units = []; // discard the prototype's demonstration armies
-    if (enemyAi) this.general = new EnemyGeneral();
+    if (enemyAi) this.general = new EnemyGeneral({ tuning });
     this.scenario = scenario;
   }
   private scenario?: Scenario;

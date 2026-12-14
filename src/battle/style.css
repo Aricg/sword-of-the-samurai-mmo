@@ -5,9 +5,11 @@
   align-items: center;
   gap: 12px;
   --panel: clamp(238px, 21vw, 300px);
+  --extra: 0px;
 }
-#game:has(#command:not([hidden])) #screen { width: min(calc(100vw - var(--panel) - 24px), 133.3333vh); }
-#command {
+#game:has(#command:not([hidden])) #screen { width: min(calc(100vw - var(--panel) - var(--extra) - 24px), 133.3333vh); }
+#game:has(#tuning:not([hidden])) { --panel: clamp(238px, 19vw, 300px); --extra: calc(var(--panel) + 12px); }
+.panel {
   width: var(--panel);
   max-height: 98vh;
   overflow: auto;
@@ -18,16 +20,16 @@
   padding: 0 12px;
   user-select: none;
 }
-#command header, #command section, #command footer { padding: 10px 0; }
-#command header { text-align: center; color: #ffe56c; font-size: 1.3em; letter-spacing: .05em; text-transform: uppercase; }
-#command small { display: block; font-size: .68em; letter-spacing: .04em; color: #d7c6aa; }
-#command section, #command footer { border-top: 1px solid #624623; }
+.panel header, .panel section, .panel footer { padding: 10px 0; }
+.panel header { text-align: center; color: #ffe56c; font-size: 1.3em; letter-spacing: .05em; text-transform: uppercase; }
+.panel small { display: block; font-size: .68em; letter-spacing: .04em; color: #d7c6aa; }
+.panel section, .panel footer { border-top: 1px solid #624623; }
 .armies > div { display: grid; grid-template-columns: 1.35fr 1fr 1fr; text-align: right; }
 .armies > div > :first-child { text-align: left; }
 .red { color: #ff8970; }
 .blue { color: #78bcff; }
 .armies b, .roster-head { text-transform: uppercase; color: #c5ad80; font-size: .87em; }
-#command button {
+.panel button {
   border-radius: 0;
   border: 1px solid #876432;
   box-shadow: inset 0 0 0 2px #0d0b0b;
@@ -37,7 +39,7 @@
   width: 100%;
 }
 #command .begin { background: #851919; border-color: #f86851; margin-top: 6px; }
-#command button:hover, #command button:focus-visible { background: #644128; color: white; }
+.panel button:hover, .panel button:focus-visible { background: #644128; color: white; }
 .actions { display: flex; gap: 6px; }
 #formation { margin-bottom: 6px; }
 .roster-head, #roster button { display: flex; justify-content: space-between; }
@@ -50,13 +52,66 @@
 #strength, #land, #enemy-formation { font-size: .92em; }
 #enemy-formation { margin-top: 4px; }
 #strength { display: flex; justify-content: space-between; }
-#help { margin-top: 8px; font-weight: normal; color: #d7c6aa; font-size: .92em; }
-@media (max-height: 740px) {
-  #command header, #command section, #command footer { padding: 6px 0; }
-  #command { font-size: 13px; }
+#help, #tuning p { margin-top: 8px; font-weight: normal; color: #d7c6aa; font-size: .92em; }
+#tuning header { color: #78bcff; }
+#tuning h2 { color: #c5ad80; font: inherit; font-size: .9em; text-transform: uppercase; letter-spacing: .06em; margin: 0; }
+#tuning section > div { display: grid; grid-template-columns: 1fr auto; margin-top: 6px; }
+#tuning label { cursor: pointer; }
+#tuning output { color: #78bcff; }
+#tuning output.changed { color: #ffe56c; }
+#tuning input {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: linear-gradient(to right, #629dd2 var(--fill), #53422f var(--fill)) center / 100% 4px no-repeat;
+  cursor: pointer;
 }
-@media (max-width: 800px) and (orientation: portrait) {
+#tuning input::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 14px;
+  border: 1px solid #cee8ff;
+  background: #78bcff;
+  box-shadow: 0 0 0 1px #0d0b0b;
+}
+#tuning input::-moz-range-thumb {
+  width: 9px;
+  height: 13px;
+  border-radius: 0;
+  border: 1px solid #cee8ff;
+  background: #78bcff;
+}
+#tuning input:focus-visible { outline: 1px solid #ffe56c; }
+#tuning .actions, #battle-actions .actions { display: grid; grid-template-columns: 1.2fr 1fr; }
+#tuning button { font-size: .87em; }
+@media (max-height: 740px) {
+  .panel header, .panel section, .panel footer { padding: 6px 0; }
+  .panel { font-size: 13px; }
+}
+@media (max-width: 1120px) {
+  #game:has(#tuning:not([hidden])) { flex-wrap: wrap; justify-content: center; --extra: 0px; }
+  #tuning { order: 1; width: min(98vw, 920px); max-height: none; display: grid; grid-template-columns: 2fr 1fr; gap: 0 18px; }
+  #tuning header, #tuning footer { grid-column: 1 / -1; }
+  #tuning header small { display: inline; margin-left: 1em; }
+  #support { display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 18px; }
+  #support h2 { grid-column: 1 / -1; }
+  #tuning footer { display: flex; align-items: center; gap: 12px; }
+  #tuning .actions { min-width: 230px; }
+  #tuning p { margin: 0; }
+}
+@media (max-width: 800px) and (orientation: portrait), (max-width: 640px) {
   #game:has(#command:not([hidden])) { flex-direction: column; gap: 6px; }
   #game:has(#command:not([hidden])) #screen { width: 100vw; }
   #command { width: 100vw; max-height: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; }
+}
+@media (max-width: 740px) {
+  #tuning { grid-template-columns: 1fr; }
+  #support, #charge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
+  #charge h2 { grid-column: 1 / -1; }
+  #tuning footer { flex-wrap: wrap; }
+}
+@media (max-width: 465px) {
+  #support, #charge { display: block; }
 }

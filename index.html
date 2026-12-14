@@ -111,11 +111,23 @@
 </div>
 
 <main id="game">
+  <aside id="tuning" class="panel" hidden aria-label="Enemy AI tuning">
+    <header>Enemy AI<small>Live tuning</small></header>
+    <section id="support"><h2>Support</h2></section>
+    <section id="charge"><h2>Charge</h2></section>
+    <footer>
+      <div class="actions">
+        <button id="reset-tuning">Reset defaults</button>
+        <button id="export-tuning">Export JSON</button>
+      </div>
+      <p>Changes apply on the next step and stay in this tab.</p>
+    </footer>
+  </aside>
   <div id="board">
     <canvas id="screen" width="320" height="200" tabindex="0" hidden></canvas>
     <canvas id="orders" width="1350" height="900" aria-label="Battlefield orders" hidden></canvas>
   </div>
-  <aside id="command" hidden aria-label="Battle command">
+  <aside id="command" class="panel" hidden aria-label="Battle command">
     <header><span id="phase"></span><small id="rank"></small></header>
     <section class="armies">
       <div><b>Army</b><b>Men</b><b title="Generalship">Gen.</b></div>

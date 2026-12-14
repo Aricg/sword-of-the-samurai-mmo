@@ -452,3 +452,36 @@ test("two distant fights can each get support, delivered in native order", () =>
   const orders = supportOrders(snapshot(units));
   assert.deepEqual(orders.map(o => [o.index, o.x, o.y]), [[4, 72, 64], [6, 248, 64]]);
 });
+
+test("support thresholds and distance controls apply to the next decision", () => {
+  const s = snapshot([red(1, 160, 160), blue(2, 160, 108), blue(3, 160, 28)]);
+  const general = new EnemyGeneral();
+  const original = { ...general.tuning };
+  for (const limit of [{ minIsolation: 35 }, { minPressure: 10 }, { minGain: 16 }, { minNet: 16 }]) {
+    Object.assign(general.tuning, original, limit);
+    assert.deepEqual(supportOrders(s, general), []);
+  }
+  Object.assign(general.tuning, original, { maxMarch: 24 });
+  assert.equal(supportOrders(s, general)[0].y, 52);
+  const close = new EnemyGeneral();
+  Object.assign(close.tuning, { spacing: 20, maxMarch: 80 });
+  assert.equal(supportOrders(s, close)[0].y, 88);
+  assert.equal(supportOrders(s)[0].y, 64, "other generals retain defaults");
+  close.tuning.minPressure = 0;
+  assert.deepEqual(supportOrders(snapshot(s.forces.slice(1)), new EnemyGeneral({ tuning: close.tuning })), []);
+});
+
+test("charge tuning changes target eligibility without replacing the general", () => {
+  const g = new EnemyGeneral();
+  const s = snapshot([blue(3, 160, 60), { ...red(1, 160, 160), exposure: 40 }]);
+  g.tuning.reach = 100;
+  assert.deepEqual(g.step(s), [], "target exposure is too low");
+  g.tuning.exposed = 40;
+  g.tuning.margin = 21;
+  assert.deepEqual(g.step(s), [], "advantage is too small");
+  g.tuning.margin = 20;
+  g.tuning.reach = 99;
+  assert.deepEqual(g.step(s), [], "out of reach");
+  g.tuning.reach = 100;
+  assert.deepEqual(g.step(s).map(o => o.action), [OrderCode.Charge]);
+});

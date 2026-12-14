@@ -2,6 +2,7 @@ import "./style.css";
 import { columns, rows } from "../../TacticalBlocksMk2/front.ts";
 import { width, height, type Point } from "../../TacticalBlocksMk2/sim.ts";
 import { Battle, formations, fx, fy, kinds, states, type Scenario, type Troop } from "./model.ts";
+import { tuningPanel } from "./tuning-panel.ts";
 import { UnitState } from "./native.ts";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -24,6 +25,7 @@ export class BattleView {
   current?: Battle;
   // Set from the console or a test driver before a battle starts: openSamurai.battle.scenario = { ... }
   scenario?: Scenario;
+  private tuning = tuningPanel(el("tuning"));
   private canvas = el("orders") as HTMLCanvasElement;
   private ctx = this.canvas.getContext("2d")!;
   private map = document.createElement("canvas");
@@ -50,6 +52,7 @@ export class BattleView {
     c.oncontextmenu = e => e.preventDefault();
     c.onpointerdown = e => {
       e.preventDefault();
+      el("screen").focus({ preventScroll: true });
       const b = this.current;
       if (!b) return;
       this.pointer = point(e);
@@ -152,7 +155,10 @@ export class BattleView {
   }
 
   update(...args: Parameters<Battle["read"]>) {
-    const b = this.current ??= new Battle({ enemyAi: !new URLSearchParams(location.search).has("nativeai"), scenario: this.scenario });
+    const b = this.current ??= new Battle({
+      enemyAi: !new URLSearchParams(location.search).has("nativeai"), scenario: this.scenario, tuning: this.tuning,
+    });
+    el("tuning").hidden = !b.general;
     b.read(...args);
     if (b.tick >= this.feedbackUntil) this.feedback = "";
     this.canvas.hidden = el("command").hidden = false;
@@ -163,7 +169,7 @@ export class BattleView {
   end() {
     this.current = this.pointer = this.start = undefined;
     this.feedback = "";
-    this.canvas.hidden = el("command").hidden = true;
+    this.canvas.hidden = el("command").hidden = el("tuning").hidden = true;
   }
 
   private render() {

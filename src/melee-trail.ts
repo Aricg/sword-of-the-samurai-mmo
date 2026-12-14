@@ -16,10 +16,12 @@ type Mark = { x: number; y: number; shape: number };
 export class MeleeTrail {
   private floor = -1;
   private readonly trails: Mark[][] = [];
+  private readonly finishedTrails: Mark[][] = [];
 
   draw(frame: Uint8ClampedArray, melee: MeleeFrame | null) {
     if (!melee || melee.floor !== this.floor) {
       this.trails.length = 0;
+      this.finishedTrails.length = 0;
       this.floor = melee?.floor ?? -1;
     }
     if (!melee || melee.paused) return;
@@ -27,7 +29,12 @@ export class MeleeTrail {
     for (const [slot, actor] of melee.actors.entries()) {
       const marks = this.trails[slot] ??= [];
       if (!actor || actor.wounds !== 1) {
-        marks.length = 0;
+        // MELEE can remove a dead guard before the next frame and reuse its slot.
+        // Keep the old trail intact, independent of the next occupant.
+        if (marks.length) {
+          if (slot !== 0) this.finishedTrails.push(marks);
+          this.trails[slot] = [];
+        }
         continue;
       }
       const last = marks.at(-1);
@@ -35,8 +42,9 @@ export class MeleeTrail {
         marks.push({ x: actor.x, y: actor.y, shape: last ? (last.shape + 1) % drops.length : 0 });
         if (marks.length > 24) marks.shift();
       }
-      this.drawMarks(frame, melee, marks);
     }
+    for (const marks of this.finishedTrails) this.drawMarks(frame, melee, marks);
+    for (const marks of this.trails) this.drawMarks(frame, melee, marks);
   }
 
   private drawMarks(frame: Uint8ClampedArray, melee: MeleeFrame, marks: Mark[]) {

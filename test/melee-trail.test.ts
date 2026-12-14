@@ -31,7 +31,7 @@ test("the first wound leaves a mark, movement adds drops and camera scroll only 
   assert.ok(moved.length > first.length);
 });
 
-test("death, recovery, leaving melee and changing floors clear old marks", () => {
+test("player death, recovery, leaving melee and changing floors clear the player's marks", () => {
   const next = scene({ ...wounded, x: 160 });
   for (const end of [scene({ ...wounded, wounds: 2 }), scene(healthy), null]) {
     const trail = new MeleeTrail();
@@ -67,10 +67,28 @@ test("wounded enemies and player leave independent trails, even when guard slots
   assert.ok(guardOnly.length && otherOnly.length);
   assert.deepEqual(render(trail, scene(wounded, guard, other)),
     [...playerOnly, ...guardOnly, ...otherOnly].sort((a, b) => a - b));
-  assert.deepEqual(render(trail, scene(healthy, { ...guard, wounds: 2 }, other)), otherOnly);
-  assert.deepEqual(render(trail, scene(healthy, null, null)), []);
+  const both = [...guardOnly, ...otherOnly].sort((a, b) => a - b);
+  assert.deepEqual(render(trail, scene(healthy, { ...guard, wounds: 2 }, other)), both);
+  assert.deepEqual(render(trail, scene(healthy, null, null)), both);
   const replacement = scene(healthy, { ...guard, x: 200 }, { ...other, x: 280 });
-  assert.deepEqual(render(trail, replacement), render(new MeleeTrail(), replacement));
+  assert.deepEqual(render(trail, replacement),
+    [...both, ...render(new MeleeTrail(), replacement)].sort((a, b) => a - b));
+});
+
+test("a guard removed directly on death leaves the full trail on this floor until melee ends", () => {
+  for (const exit of [null, { ...scene(healthy, null), floor: 1 }]) {
+    const trail = new MeleeTrail();
+    const first = render(trail, scene(healthy, { ...wounded, x: 160 }));
+    for (const x of [168, 176]) render(trail, scene(healthy, { ...wounded, x }));
+    const empty = scene(healthy, null);
+    const marks = render(trail, empty);
+    assert.ok(marks.length > first.length && first.every(p => marks.includes(p)));
+    assert.deepEqual(render(trail, { ...empty, paused: true }), []);
+    assert.deepEqual(render(trail, { ...empty, scroll: 114 }), marks.map(p => p - 3200));
+    assert.deepEqual(render(trail, scene(healthy, { ...healthy, x: 240 })), marks);
+    assert.deepEqual(render(trail, exit), []);
+    assert.deepEqual(render(trail, empty), []);
+  }
 });
 
 test("concealed enemies leave no new drops and visible fighters cover dots underfoot", () => {

@@ -8,6 +8,10 @@ import createOpenSamurai from "../src/generated/opensamurai.mjs";
 import { Battle, formations, type Side } from "../src/battle/model.ts";
 import { colors, opposite, socketPath, encodeState, type SkirmishInput, type SkirmishState } from "../src/battle/skirmish.ts";
 
+// 1 is the original pace: 17 ticks of the 70 Hz timer a step. Speed up everything
+// together, as the 640 × 400 field takes twice as long to cross.
+const speed = 1.5;
+
 function army(side: Side) {
   return { model: new Battle({ commander: side }), formation: 0, mirror: 0, ready: false };
 }
@@ -113,7 +117,7 @@ export async function attachSkirmish(server: Server, lan?: LanOptions) {
       if (result) finish(result === 1 ? "B" : result === 2 ? "A" : "draw");
       publish();
     };
-    timer = setInterval(step, 1000 * 17 / 70.086);
+    timer = setInterval(step, 1000 * 17 / 70.086 / speed);
     step();
   }
 

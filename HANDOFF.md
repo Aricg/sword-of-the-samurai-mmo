@@ -36,7 +36,7 @@ Run `./app.sh start --skirmish` or open [Multiplayer skirmish](http://localhost:
 
 ### Implementation and checks
 
-`scripts/skirmish-server.ts` runs one WASM simulation per listening server. It steps at the native battle pace, applies orders from the socket assigned to each army and runs Fieldwork for each commander's visible ranks. It sends separate snapshots and draw lists over `/skirmish`. Both armies have 175 men, generalship 64 and no difficulty bonus. The enemy general is off. Native reactions, ranged fire, morale, routs and combat remain active. Skirmishes skip the campaign and audio.
+`scripts/skirmish-server.ts` runs one WASM simulation per listening server. It steps at 1.5× the native battle pace (`speed` in that file), applies orders from the socket assigned to each army and runs Fieldwork for each commander's visible ranks. It sends separate snapshots and draw lists over `/skirmish`. Both armies have 175 men, generalship 64 and no difficulty bonus. The enemy general is off. Native reactions, ranged fire, morale, routs and combat remain active. Skirmishes skip the campaign and audio.
 
 `scripts/lan.ts` serves a dedicated browser client from `src/lan.ts`. The host reads MGRAPHIC.EXE and ICONS.PIC locally and sends the battlefield sprite rows after a successful join. The LAN listener serves no game directory, saves or development routes. Keep the development server on localhost.
 

@@ -38,9 +38,11 @@ export interface OpenSamuraiOptions {
   onPresent(rgba: Uint8Array, melee: MeleeFrame | null): void;
   /** The next key event (keyboard.ts's packKey), -1 for none. */
   nextEvent(): number;
+  /** Decoded ICONS.PIC before deployment. Copy the 320×200 RGBA view synchronously. */
+  onBattleIcons(rgba: Uint8ClampedArray<ArrayBuffer>): void;
   /** One rendered placement or battle step. Only orders may be written, synchronously. */
   onBattle(live: number, info: Int16Array, units: Int16Array, terrain: Int8Array,
-    visible: Uint8Array, orders: Int16Array): void;
+    visible: Uint8Array, orders: Int16Array, figures: Int16Array): void;
   onBattleEnd(): void;
   /** The player fell in a duel or melee (1), or lost (2) or retreated from (3) a battle: true to go on as if won. */
   onFell?(kind: number): Promise<boolean>;

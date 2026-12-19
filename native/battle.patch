@@ -1,0 +1,227 @@
+--- battle.h
++++ battle.h
+@@ -8,6 +8,8 @@
+ #include <stdint.h>
+ 
+-#define BATTLE_MAP_W 84          // terrain and visibility grids: 4x4-pixel cells with a 2-cell border
+-#define BATTLE_MAP_H 54
++#define FIELD_WIDTH 640
++#define FIELD_HEIGHT 400
++#define BATTLE_MAP_W (FIELD_WIDTH / 4 + 4)
++#define BATTLE_MAP_H (FIELD_HEIGHT / 4 + 4)
+ #define BATTLE_RECORDS 25        // unit records 0..24 (0 unused)
+ #define BATTLE_TABLES_SIZE 0x1B28
+@@ -174,3 +176,7 @@
+ int battle_step(BattleState *b, const BattleKeys *keys);
+ 
++void fieldwork_figure(int x, int y, int sprite);
++void fieldwork_orders(BattleState *b);
++void fieldwork_morale(BattleState *b);
++
+ #endif
+--- battle.c
++++ battle.c
+@@ -271,5 +271,5 @@
+ }
+ 
+-static int on_map(const U *u) { return (uint16_t)u->x < 0x1401 && (uint16_t)u->y < 0xC81; }
++static int on_map(const U *u) { return (uint16_t)u->x < (FIELD_WIDTH * 16 + 1) && (uint16_t)u->y < (FIELD_HEIGHT * 16 + 1); }
+ 
+ // stop where it is (1000:2C86); refused for fleeing units already off the map
+@@ -1048,4 +1048,7 @@
+   int sum = 0, cells = 0;
+   int n = figures(u);
++  // 1000:49F7: round to the nearest of eight drawings, including the turn into contact.
++  uint16_t heading = (uint16_t)(u->facing + (u->state == 8 ? u->pendingTurn : 0) + 0x1000);
++  int sprite = u->spriteBase + (heading >> 13);
+   for (int f = 0; f < n; f++)
+   {
+@@ -1056,6 +1059,6 @@
+     unsigned r0 = (uint16_t)(((int16_t)(py - 5) >> 2) + 2), r1 = (uint16_t)(((int16_t)(py + 4) >> 2) + 2);
+     if (c0 >= BATTLE_MAP_W || r0 >= BATTLE_MAP_H) continue;
+-    if (c1 > 0x53) c1 = 0x53;
+-    if (r1 > 0x35) r1 = 0x35;
++    if (c1 > BATTLE_MAP_W - 1) c1 = BATTLE_MAP_W - 1;
++    if (r1 > BATTLE_MAP_H - 1) r1 = BATTLE_MAP_H - 1;
+     offGrid = 0;
+     int draw = 1;
+@@ -1105,4 +1108,5 @@
+       }
+     }
++    if (draw) fieldwork_figure(px, py, sprite);
+     int dv = terrain_divisor(b, type(u), px, py);
+     if (divisor < dv) divisor = dv;
+@@ -1117,4 +1121,15 @@
+   u->speed = (int16_t)(type_word(type(u), T_SPEED) / divisor);
+   u->open = 0;
++  // 1000:4E3F: the player's number follows its figures in the draw list.
++  if (!side(u) && type(u) < 5)
++  {
++    int x = u->x >> 4, y = u->y >> 4;
++    if (n == 1 || n == 3)
++    {
++      x -= battle_cos_mul(10, u->facing);
++      y -= battle_sin_mul(10, u->facing);
++    }
++    fieldwork_figure(x, y, 96 + u->id);
++  }
+ }
+ 
+@@ -1131,6 +1146,6 @@
+ static void cursor_move(S *b, int dx, int dy)
+ {
+-  b->cursorX = clamp16(b->cursorX + dx * 4, 8, 0x13A);
+-  b->cursorY = clamp16(b->cursorY + dy * 4, 3, 0xBF);
++  b->cursorX = clamp16(b->cursorX + dx * 4, 8, FIELD_WIDTH - 6);
++  b->cursorY = clamp16(b->cursorY + dy * 4, 3, FIELD_HEIGHT - 9);
+   render_logic(b);
+ }
+@@ -1310,4 +1325,5 @@
+     if (b->u[i].state != 0) unit_pass(b, &b->u[i]);
+   render_logic(b);
++  fieldwork_orders(b);
+   // the formation's route units march at the pace of the slowest
+   b->groupSpeed = 0x630;
+@@ -1326,4 +1342,5 @@
+     if (b->u[i].state != 0) morale_mods(b, &b->u[i]);
+   keys_after(b, keys, 3);
++  fieldwork_morale(b);
+   for (int i = 1; i <= b->units; i++)
+     if (b->u[i].state != 0) rout_check(b, &b->u[i]);
+--- battle_setup.c
++++ battle_setup.c
+@@ -273,12 +273,12 @@
+   if ((r & 0x200) == 0)
+   {
+-    p[1] = (int16_t)((int16_t)r % 0x88 + 0x20);
+-    if ((r & 0x100) == 0) { p[0] = 0x13F; p[3] = (int16_t)0x8000; }
++    p[1] = (int16_t)((int16_t)r % (FIELD_HEIGHT - 64) + 0x20);
++    if ((r & 0x100) == 0) { p[0] = FIELD_WIDTH - 1; p[3] = (int16_t)0x8000; }
+     else { p[0] = 0; p[3] = 0; }
+   }
+   else
+   {
+-    p[0] = (int16_t)((int16_t)r % 0x100 + 0x20);
+-    if ((r & 0x100) == 0) { p[1] = 199; p[3] = (int16_t)-0x4000; }
++    p[0] = (int16_t)((int16_t)r % (FIELD_WIDTH - 64) + 0x20);
++    if ((r & 0x100) == 0) { p[1] = FIELD_HEIGHT - 1; p[3] = (int16_t)-0x4000; }
+     else { p[1] = 0; p[3] = 0x4000; }
+   }
+@@ -321,8 +321,8 @@
+ static void fill_gaps(S *b, int8_t code)
+ {
+-  for (int y = 0; y < 200; y += 4)
++  for (int y = 0; y < FIELD_HEIGHT; y += 4)
+   {
+     int last = -99;
+-    for (int x = 0; x < 0x140; x += 4)
++    for (int x = 0; x < FIELD_WIDTH; x += 4)
+     {
+       int8_t c = terr_get(b, x, y);
+@@ -336,8 +336,8 @@
+     }
+   }
+-  for (int x = 0; x < 0x140; x += 4)
++  for (int x = 0; x < FIELD_WIDTH; x += 4)
+   {
+     int last = -99;
+-    for (int y = 0; y < 200; y += 4)
++    for (int y = 0; y < FIELD_HEIGHT; y += 4)
+     {
+       int8_t c = terr_get(b, x, y);
+@@ -355,11 +355,11 @@
+ static void woods(S *b)
+ {
+-  int x = (int16_t)battle_rand(b) % 0x140, y = (int16_t)battle_rand(b) % 200;
++  int x = (int16_t)battle_rand(b) % FIELD_WIDTH, y = (int16_t)battle_rand(b) % FIELD_HEIGHT;
+   b->depth = 0;
+   woods_fill(b, x, y);
+   if (terr_get(b, x, y) == -9)
+   {
+-    x = (int16_t)battle_rand(b) % 0x140;
+-    y = (int16_t)battle_rand(b) % 200;
++    x = (int16_t)battle_rand(b) % FIELD_WIDTH;
++    y = (int16_t)battle_rand(b) % FIELD_HEIGHT;
+     b->depth = 0;
+     woods_fill(b, x, y);
+@@ -416,5 +416,5 @@
+   if (b->castle != 0)
+   {
+-    int x = (battle_rand(b) & 0x800) == 0 ? 0x120 : 0, y = b->castle == 2 ? 0 : 0xB4;
++    int x = (battle_rand(b) & 0x800) == 0 ? FIELD_WIDTH - 32 : 0, y = b->castle == 2 ? 0 : FIELD_HEIGHT - 20;
+     if (x != 0) x -= 4;
+     if (y != 0) y -= 4;
+@@ -424,5 +424,5 @@
+   stream_start(b, b->streamEnd);
+   stream_walk(b, b->streamEnd);
+-  woods(b);
++  for (int i = 0; i < 4; ++i) woods(b);
+   if (b->streamEnd[2] != b->streamEnd[3])
+   {
+@@ -499,9 +499,28 @@
+   }
+   clamp_route(u);
++  // Centre the original formation without spreading its ranks. Leave a
++  // quarter of the extra depth behind each army. Extend the forward
++  // waypoints across the remaining gap before rotating or mirroring.
++  const int inset = (FIELD_HEIGHT - 200) / 4;
++  const int shift = (FIELD_WIDTH - 320) / 2 * 16;
++  u->x += shift;
++  u->destX += shift;
++  u->wp2X += shift;
++  if (attack)
++  {
++    if (u->destY > u->y) u->destY += 2 * inset * 16;
++    if (u->wp2Y > u->y) u->wp2Y += 2 * inset * 16;
++    u->destFacing = angle_to(u->x, u->y, u->destX, u->destY);
++    u->wp2Facing = angle_to(u->destX, u->destY, u->wp2X, u->wp2Y);
++    if (u->wp2Facing == -1) u->wp2Facing = u->destFacing;
++  }
++  u->y += inset * 16;
++  u->destY += inset * 16;
++  u->wp2Y += inset * 16;
+   if (!enemy)  // the tables are written for the army at the top: the player's is turned round
+   {
+-    u->y = (int16_t)(0xC70 - u->y);
+-    u->destY = (int16_t)(0xC70 - u->destY);
+-    u->wp2Y = (int16_t)(0xC70 - u->wp2Y);
++    u->y = (int16_t)((FIELD_HEIGHT - 1) * 16 - u->y);
++    u->destY = (int16_t)((FIELD_HEIGHT - 1) * 16 - u->destY);
++    u->wp2Y = (int16_t)((FIELD_HEIGHT - 1) * 16 - u->wp2Y);
+     u->facing = (int16_t)-u->facing;
+     u->destFacing = (int16_t)-u->destFacing;
+@@ -510,7 +529,7 @@
+   if (mirror)
+   {
+-    u->x = (int16_t)(0x1400 - u->x);
+-    u->destX = (int16_t)(0x1400 - u->destX);
+-    u->wp2X = (int16_t)(0x1400 - u->wp2X);
++    u->x = (int16_t)(FIELD_WIDTH * 16 - u->x);
++    u->destX = (int16_t)(FIELD_WIDTH * 16 - u->destX);
++    u->wp2X = (int16_t)(FIELD_WIDTH * 16 - u->wp2X);
+     u->facing = (int16_t)(-0x8000 - u->facing);
+     u->destFacing = (int16_t)(-0x8000 - u->destFacing);
+--- battleexe_core.c
++++ battleexe_core.c
+@@ -12,2 +12,3 @@
+ // ---- recompiled bodies
++static u16 fieldwork_key(void);
+ static void a_1000_0012(void);
+@@ -305,4 +305,6 @@
+   PUSH(0x0040); a_1000_0c5a();                                 // 003d call 0xc5a
+   PUSH(0x0043); a_1000_48ce();                                 // 0040 call 0x48ce
++  extern int fieldwork_run(u16 (*key)(void));
++  if (fieldwork_run(fieldwork_key)) goto L_0112;
+ L_0043:   PUSH(0x0046); a_1000_51de();                                 // 0043 call 0x51de
+   PUSH(0x0049); a_1000_3e52();                                 // 0046 call 0x3e52
+@@ -3822,3 +3822,10 @@
+ 
++static u16 fieldwork_key(void)
++{
++  PUSH(0);
++  a_1000_1ee0();
++  return R.ax;
++}
++
+ static u16 f_1000_1ee0(void)
+ {

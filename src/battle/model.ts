@@ -1,12 +1,12 @@
 // Fieldwork coordinates are 900 × 600. BATTLE.EXE stores sixteenths of a
-// 320 × 200 pixel. Keep one Fieldwork unit per independently ordered block.
+// 640 × 400 pixel. Keep one Fieldwork unit per independently ordered block.
 import { Field, width, height, influenceRadius, type Point, type Unit } from "../../TacticalBlocksMk2/sim.ts";
 import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
 import { EnemyGeneral, observeForces, type Force } from "./enemy.ts";
 import type { EnemyTuning } from "./tuning.ts";
 import { OrderCode, UnitKind, UnitState } from "./native.ts";
-import { fx, fy, fieldPoint, fieldScale } from "./field.ts";
+import { fx, fy, fieldPoint, fieldScale, fieldWidth, fieldHeight, gridCell, gridSize, cellSize } from "./field.ts";
 
 export { fx, fy };
 export const formations = ["Ganko", "Koyaku", "Engetsu", "Hoshi", "Kakuyoku", "Katana"];
@@ -51,9 +51,8 @@ function routShock(u: Troop, previous: number, breaks: Troop[], radius: number) 
 }
 
 // A test arrangement applied at the first live step, in native pixels
-// (320 × 200) and degrees (0 east, 90 south). Writes the game's own unit
-// records and terrain grid. Painted terrain changes the rules (speed, melee
-// penalty) but not the drawn background: the panel's terrain readout shows it.
+// (640 × 400) and degrees (0 east, 90 south). Writes the game's own unit
+// records and terrain grid. Painted terrain affects both rendering and combat.
 export type Scenario = {
   terrain?: { x: number; y: number; w: number; h: number; code: number }[];
   units?: {
@@ -67,9 +66,9 @@ export type Scenario = {
 function arrange(s: Scenario, records: Int16Array, terrain: Int8Array) {
   const angle = (degrees: number) => Math.round(degrees * 65536 / 360) << 16 >> 16;
   for (const t of s.terrain ?? [])
-    for (let y = Math.max(0, t.y); y < Math.min(200, t.y + t.h); y += 4)
-      for (let x = Math.max(0, t.x); x < Math.min(320, t.x + t.w); x += 4)
-        terrain[(Math.floor(y / 4) + 2) * 84 + Math.floor(x / 4) + 2] = t.code;
+    for (let y = Math.max(0, t.y); y < Math.min(fieldHeight, t.y + t.h); y += cellSize)
+      for (let x = Math.max(0, t.x); x < Math.min(fieldWidth, t.x + t.w); x += cellSize)
+        terrain[gridCell(x, y)] = t.code;
   for (const index of s.remove ?? []) {
     const r = records.subarray((index - 1) * 32, index * 32);
     if (!r.length) continue;
@@ -100,8 +99,9 @@ export class Battle {
   readonly pixels = new Uint8ClampedArray((columns + 1) * (rows + 1) * 4);
   front: ReturnType<typeof traceFront> = [];
   troops: Troop[] = [];
-  terrain = new Int8Array(84 * 54);
-  visible = new Uint8Array(84 * 54);
+  terrain = new Int8Array(gridSize);
+  visible = new Uint8Array(gridSize);
+  figures = new Int16Array(); // draw order, triples of centre x, centre y, ICONS.PIC index
   selected = new Set<number>();
   orders = new Map<number, Order>();
   forces: Force[] = []; // every unit, hidden blue included: for the AI and diagnostics, never the UI
@@ -125,7 +125,7 @@ export class Battle {
   private scenario?: Scenario;
 
   cell(p: Point) {
-    return (Math.floor(p.y / (4 * fy)) + 2) * 84 + Math.floor(p.x / (4 * fx)) + 2;
+    return gridCell(p.x / fx, p.y / fy);
   }
   at(p: Point) {
     return ground[this.terrain[this.cell(p)]] ?? "Field edge";
@@ -137,7 +137,7 @@ export class Battle {
     // The game's footprint grid includes the ends of wide and rotated ranks.
     const direct = this.get(this.visible[this.cell(p)]);
     if (direct) return direct;
-    let nearest: Troop | undefined, distance = 30;
+    let nearest: Troop | undefined, distance = 15;
     for (const u of this.troops) {
       const d = Math.hypot(u.x - p.x, u.y - p.y);
       if (d < distance) nearest = u, distance = d;
@@ -162,7 +162,10 @@ export class Battle {
   // Called synchronously by native/fieldwork.c after the original drawing
   // pass. Copy all retained data because the wasm heap may grow at any time.
   read(live: number, info: Int16Array, records: Int16Array, terrain: Int8Array,
-       visible: Uint8Array, output: Int16Array) {
+       visible: Uint8Array, output: Int16Array, figures?: Int16Array) {
+    if (terrain.length !== gridSize || visible.length !== gridSize)
+      throw new Error("Battle grid size mismatch. Rebuild WebAssembly with npm run wasm.");
+    this.figures = figures?.slice() ?? new Int16Array();
     const [type, rank, difficulty, castle, playerSize, enemySize, generalship, enemyGeneralship,
       formation, enemyFormation, mirror, enemyMirror, retreat, season] = info;
     this.setup = { type, rank, difficulty, castle, playerSize, enemySize, generalship, enemyGeneralship,
@@ -228,8 +231,8 @@ export class Battle {
       const offset = (o.index - 1) * 5;
       output[offset] = o.action;
       if (o.x !== undefined && o.y !== undefined) {
-        output[offset + 1] = Math.round(clamp(o.x, 8, 314) * 16);
-        output[offset + 2] = Math.round(clamp(o.y, 3, 191) * 16);
+        output[offset + 1] = Math.round(clamp(o.x, 8, fieldWidth - 6) * 16);
+        output[offset + 2] = Math.round(clamp(o.y, 3, fieldHeight - 9) * 16);
       }
       output[offset + 3] = o.turn ?? o.target ?? 0;
     }
@@ -319,8 +322,8 @@ export class Battle {
           (u.targetId === target && (u.state === UnitState.Charging || u.state === UnitState.Shooting)))) continue;
       output[offset] = action;
       if (point) {
-        output[offset + 1] = Math.round(clamp(point.x / fx, 8, 314) * 16);
-        output[offset + 2] = Math.round(clamp(point.y / fy, 3, 191) * 16);
+        output[offset + 1] = Math.round(clamp(point.x / fx, 8, fieldWidth - 6) * 16);
+        output[offset + 2] = Math.round(clamp(point.y / fy, 3, fieldHeight - 9) * 16);
       }
       output[offset + 3] = order.turn ?? target ?? 0;
     }

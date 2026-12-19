@@ -1,3 +1,4 @@
+import { gridSize, gridWidth, fieldWidth } from "../src/battle/field.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { OrderCode, UnitKind, UnitState } from "../src/battle/native.ts";
@@ -6,12 +7,12 @@ import { bestShift } from "../src/battle/terrain.ts";
 import { Battle, fx, fy } from "../src/battle/model.ts";
 
 // Native pixels. Blue (A) faces south (+y) towards red coming from below.
-const W = 84, down = 0x4000;
+const W = gridWidth, down = 0x4000;
 const cell = (x: number, y: number) => (Math.floor(y / 4) + 2) * W + Math.floor(x / 4) + 2;
 function field() {
-  const terrain = new Int8Array(W * 54), visible = new Uint8Array(W * 54);
+  const terrain = new Int8Array(gridSize), visible = new Uint8Array(gridSize);
   const band = (y0: number, y1: number, code: number) => {
-    for (let y = y0; y < y1; y += 4) for (let x = 0; x < 320; x += 4) terrain[cell(x, y)] = code;
+    for (let y = y0; y < y1; y += 4) for (let x = 0; x < fieldWidth; x += 4) terrain[cell(x, y)] = code;
   };
   // A 24 × 8 block centred on (x, y), as the native footprint grid records it.
   const place = (f: Force) => { for (let y = f.y - 4; y < f.y + 4; y += 4) for (let x = f.x - 12; x < f.x + 12; x += 4) visible[cell(x, y)] = f.index; };
@@ -184,7 +185,7 @@ test("a scenario paints terrain and places units in the native records at the fi
     ],
   } });
   const info = Int16Array.of(8, 2, 0, 0, 106, 93, 64, 39, 4, 1, 1, 0, 0, 3);
-  const records = new Int16Array(32 * 3), terrain = new Int8Array(84 * 54), visible = new Uint8Array(84 * 54);
+  const records = new Int16Array(32 * 3), terrain = new Int8Array(gridSize), visible = new Uint8Array(gridSize);
   records.set([1, 4, 1, 60, 0, 10 * 16, 10 * 16], 0);
   records.set([2, 1, 9, 60, 0, 20 * 16, 20 * 16], 32);
   records.set([3, 1, 9, 60, 0, 30 * 16, 30 * 16], 64);

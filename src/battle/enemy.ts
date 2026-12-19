@@ -9,7 +9,7 @@
 // Contact, melee, shooting, morale and routs stay with BATTLE.EXE. Blocks
 // marching their formation's route are left to it until they stop.
 //
-// Native pixels (320 × 200) and angles (65536 per turn). Deterministic: a
+// Native pixels (640 × 400) and angles (65536 per turn). Deterministic: a
 // function of the snapshot and this object's memory.
 
 import { Field } from "../../TacticalBlocksMk2/sim.ts";
@@ -29,7 +29,7 @@ export type Force = {
 };
 export type Snapshot = {
   tick: number; forces: Force[];
-  terrain: Int8Array; visible: Uint8Array; // 84 × 54, two border cells
+  terrain: Int8Array; visible: Uint8Array; // 164 × 104, two border cells
 };
 export type AiOrder = {
   index: number;

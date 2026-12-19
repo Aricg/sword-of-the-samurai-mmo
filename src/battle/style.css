@@ -115,3 +115,7 @@
 @media (max-width: 465px) {
   #support, #charge { display: block; }
 }
+
+#command #layers { flex: 2; }
+#command #zoom { flex: 1; }
+#command .camera { margin: 6px 0 0; font-size: .85em; color: #c5ad80; }

@@ -20,7 +20,7 @@ declare global {
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
 const support = process.argv.includes("--support");
 const relief: Scenario = {
-  terrain: [{ x: 0, y: 0, w: 320, h: 200, code: 0 }],
+  terrain: [{ x: 0, y: 0, w: 640, h: 400, code: 0 }],
   remove: [2],
   units: [
     { index: 1, x: 160, y: 160, facing: -90 },

@@ -1,3 +1,4 @@
+import { gridSize } from "../src/battle/field.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Battle, fx, fy, fieldMorale } from "../src/battle/model.ts";
@@ -8,8 +9,8 @@ function encounter(playerCount = 2) {
   const b = new Battle({ enemyAi: false }); // enemy.test.ts covers the AI
   const info = Int16Array.of(8, 2, 0, 0, 106, 93, 64, 39, 4, 1, 1, 0, 0, 3);
   const records = new Int16Array(32 * 4);
-  const terrain = new Int8Array(84 * 54);
-  const visible = new Uint8Array(84 * 54);
+  const terrain = new Int8Array(gridSize);
+  const visible = new Uint8Array(gridSize);
   const put = (i: number, x: number, y: number, state = 1) => {
     records.set([i, state, i > playerCount ? 9 : 1, 30, 0, x * 16, y * 16], (i - 1) * 32);
     records[(i - 1) * 32 + 26] = 30;
@@ -196,7 +197,7 @@ test("F cancels movement and line attacks, turning each unit toward its own near
   b.command("move", { x: 220, y: 240 });
   b.select(b.troops);
   // The first rank faces north across a horizontal section, the second east.
-  b.front = [[[400, 400], [330, 400]], [[600, 520], [600, 450]]];
+  b.front = [[[200, 200], [165, 200]], [[300, 260], [300, 225]]];
   assert.ok(b.command("reform"));
   const out = step();
   assert.deepEqual([...out.slice(0, 5)], [3, 0, 0, -16384, 5]);
@@ -256,4 +257,26 @@ test("a blocked line charge yields to the native idle-to-melee transition", () =
   assert.equal(step()[0], 0);
   b.select([b.get(1)!]);
   assert.equal(b.command("move", { x: 450, y: 300 }), false);
+});
+
+test("the four quadrants have independent terrain, footprints and order destinations", () => {
+  const { b, terrain, visible, put, step } = encounter();
+  assert.equal(terrain.length, 164 * 104);
+  visible.fill(0);
+  const positions = [[80, 80], [400, 80], [80, 280], [400, 280]];
+  for (const [i, [x, y]] of positions.entries()) {
+    put(i + 1, x, y);
+    terrain[(y / 4 + 2) * 164 + x / 4 + 2] = [-2, -3, -7, -9][i];
+  }
+  step();
+  for (const [i, [x, y]] of positions.entries()) {
+    const p = { x: x * fx, y: y * fy };
+    assert.equal(b.hit(p)?.index, i + 1);
+    assert.equal(b.at(p), ["Stream bank", "Slope", "Marsh", "Woods"][i]);
+  }
+  b.select([b.get(1)!]);
+  for (const [x, y] of [[610, 370], [20, 380], [620, 20], [20, 20]]) {
+    assert.ok(b.command("move", { x: x * fx, y: y * fy }));
+    assert.deepEqual([...step().slice(0, 3)], [5, x * 16, y * 16]);
+  }
 });

@@ -33,7 +33,7 @@ On seed 1 the native game stalls: the last blue block holds in state 1, red goes
 - `?seed=N` (`/SEED=N`) fixes the game's one random seed. The same seed repeats the map, deployment and a battle with no player input exactly. Verified twice on seed 11.
 - `?battletype=N` (`/BATTLETYPE=N`, 0–9) overrides the campaign's battle type for the battle only. 4, 7 and 9: red defends and blue attacks. Others: blue defends. 0, 4, 5 and 6 have castles. 1 or 2 give red attacking on its native route without a castle. The campaign's value is restored at the result.
 - `&nativeai` disables the general but keeps the Fieldwork morale. `&classic` disables the whole adapter.
-- `openSamurai.battle.scenario = { terrain, units, remove }` (`Scenario` in `model.ts`) is set before a battle and applied at its first live step. It paints terrain rectangles and places units (native pixels, degrees, states 1, 2, 4 or 5 with `to`). Painted terrain changes the rules but not the drawn background.
+- `openSamurai.battle.scenario = { terrain, units, remove }` (`Scenario` in `model.ts`) is set before a battle and applied at its first live step. It paints terrain rectangles and places units (native pixels, degrees, states 1, 2, 4 or 5 with `to`). Terrain changes apply to the simulation and the 640×400 map.
 - `node --import tsx test/enemy-observe.ts --seeds 1,2 --type 1 [--large] [--scenario file.json] [--native]` plays each seed with and without the AI, giving red no orders. It prints the deployment, the decisions, the mean melee terrain modifier per side and the men left.
 
 ## Next
@@ -64,8 +64,8 @@ On seed 1 the native game stalls: the last blue block holds in state 1, red goes
 ## Where decisions happen
 
 - `OpenSamurai/source/battle_setup.c` explains the opening. The general scores three formations and their mirrors against generated terrain. `setup.enemyFormation` 0–2 means defending, 3–5 attacking. Difficulty already affects enemy generalship.
-- `OpenSamurai/source/battle.c` is the readable model. See `route`, `seek`, `idle`, `charge_decision`, `engage`, `acquire` and `rout_check`. Attackers follow preset waypoints. Defenders turn toward nearby threats. Both sides use local reactions. There is no Fieldwork commander coordinating blue after deployment.
-- The browser executes `battleexe_core.c`. Use the existing trace adapter in `native/fieldwork.c`. At 0x3D68 it reports deployment. At 0x24EE it calls TypeScript once per live step after drawing and visibility, about four times a second. Native handlers then run. At 0x2424 the adapter adds the field modifier once before rout checks. Keep native morale, damage, collision, shooting and results intact.
+- `OpenSamurai/source/battle.c` is the readable model. See `route`, `seek`, `idle`, `charge_decision`, `engage`, `acquire` and `rout_check`. Attackers follow preset waypoints. Defenders turn toward nearby threats. Both sides use local reactions. The browser general coordinates eligible blue blocks after deployment.
+- Default encounters run the expanded C simulation in `native/fieldwork.c` via `native/battle.patch`. The adapter reports deployment and calls TypeScript once per live step after visibility, about four times a second. Native handlers then run. The adapter adds the field modifier once before rout checks. The classic option uses the original `battleexe_core.c` loop.
 - `src/battle/model.ts` builds the snapshot in `Battle.read`. It samples influence and exposure for both sides, then flushes player orders. Keep the prototype's independent `Field.step()` loop off. `src/battle/view.ts` handles UI and discards the battle on exit.
 
 ## Reference: terrain (the earlier step 1, now `adjustGround`)

@@ -1,4 +1,4 @@
-// node --import tsx test/battle-smoke.ts [--large] [--fight]
+// node --import tsx test/battle-smoke.ts [--large] [--fight] [--compare]
 // Fresh profile, real game files and WASM. No test placement or simulated keys inside the game.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -13,7 +13,7 @@ declare global {
 const large = process.argv.includes("--large"), fight = process.argv.includes("--fight");
 const dir = "test/generated/shots";
 mkdirSync(dir, { recursive: true });
-const server = await createServer({ logLevel: "error", server: { port: 5199, hmr: false } });
+const server = await createServer({ logLevel: "error", server: { port: 5199, hmr: false, watch: null } });
 await server.listen();
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
@@ -23,20 +23,68 @@ try {
   const shot = (name: string) => page.screenshot({ path: dir + "/" + (large ? "large" : "skirmish") + "-" + name + ".png" });
   const press = async (code: string) => {
     await page.keyboard.press(code, { delay: 70 });
-    await page.waitForTimeout(430);
+    await page.waitForTimeout(600);
   };
-  await page.goto(server.resolvedUrls!.local[0] + "?play&career&sound=N");
-  await page.waitForFunction(() => window.openSamurai?.stats.frames >= 70);
-  for (let i = 0; i < (large ? 8 : 7); i++) await press("ArrowDown");
-  await press("Enter");
-  await page.waitForTimeout(2500);
-  await press("Enter"); // difficulty
-  await page.waitForTimeout(3200);
-  await press("Enter"); // encounter briefing
+  const deploy = async (classic = false) => {
+    await page.goto(server.resolvedUrls!.local[0] + "?play&career&sound=N&seed=1" + (classic ? "&classic" : ""));
+    await page.waitForFunction(() => window.openSamurai?.stats.frames >= 70);
+    for (let i = 0; i < (large ? 8 : 7); i++) await press("ArrowDown");
+    await press("Enter");
+    await page.waitForTimeout(2500);
+    await press("Enter"); // difficulty
+    await page.waitForTimeout(3200);
+    await press("Enter"); // encounter briefing
+  };
+  // The player's deployment is identical on both fields apart from the
+  // extra margins. The enemy chooses its formation based on the new terrain.
+  let reference: number[] | undefined;
+  if (process.argv.includes("--compare")) {
+    await deploy(true);
+    await shot("classic");
+    // Deployment draws white route previews over the ranks. The first live
+    // frame clears those lines and shows the same positions for 17 ticks.
+    await page.keyboard.press("Enter", { delay: 70 });
+    reference = await page.locator("#screen").evaluate((screen: HTMLCanvasElement) =>
+      Array.from(new Uint32Array(screen.getContext("2d")!.getImageData(0, 100, 320, 100).data.buffer)));
+  }
+  await deploy();
   await page.locator("#deployment").waitFor();
   const setup = await page.evaluate(() => window.openSamurai.battle.current!.setup);
   console.log("Deployment", setup);
+  const screenSize = () => page.locator("#screen").evaluate((c: HTMLCanvasElement) => [c.width, c.height]);
+  assert.deepEqual(await screenSize(), [640, 400]);
+  assert.ok(await page.evaluate(() => {
+    const b = window.openSamurai.battle.current!;
+    return b.terrain.length === 164 * 104 && b.visible.length === b.terrain.length &&
+      b.figures.length > 0 && b.forces.some(u => u.x > 320 && u.y > 200);
+  }));
   await shot("setup");
+  if (reference) {
+    const comparison = await page.evaluate(classic => {
+      const units = window.openSamurai.battle["battlefield"]!.units;
+      const screen = document.querySelector<HTMLCanvasElement>("#screen")!;
+      const [mask, actual] = [units, screen].map(c =>
+        new Uint32Array(c.getContext("2d")!.getImageData(160, 250, 320, 100).data.buffer));
+      let count = 0, different = 0;
+      for (let i = 0; i < mask.length; i++) {
+        if (!mask[i]) continue;
+        count++;
+        if (actual[i] !== classic[i]) different++;
+      }
+      return { count, different };
+    }, reference);
+    console.log("Player sprite pixels compared with classic", comparison);
+    // Also catch a missing figure or number that would otherwise drop out of the mask.
+    assert.equal(comparison.count, large ? 1660 : 805);
+    assert.equal(comparison.different, 0);
+    // Inspect the same deployment at 2× before any movement.
+    const box = (await page.locator("#orders").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 1);
+    await page.mouse.wheel(0, -100);
+    await page.getByRole("button", { name: "Fit", exact: true }).waitFor();
+    await shot("ranks");
+    await page.click("#zoom");
+  }
   const tuning = page.locator("#tuning");
   assert.equal(await tuning.getByRole("slider").count(), 9);
   const isolation = tuning.getByRole("slider", { name: "Isolation threshold" });
@@ -55,6 +103,23 @@ try {
   assert.ok(await tuning.isVisible());
   const bounds = (await page.locator("#orders").boundingBox())!;
   const move = (x: number, y: number) => page.mouse.move(bounds.x + x * bounds.width / 900, bounds.y + y * bounds.height / 600);
+  // Zoom at the centre, then pan to the southeast corner. The centre of
+  // that viewport is (480, 300) in the expanded simulation.
+  await page.click("#zoom");
+  await move(450, 300);
+  await page.mouse.down({ button: "middle" });
+  await move(1, 1);
+  await page.mouse.up({ button: "middle" });
+  await page.keyboard.press("Digit1");
+  await move(450, 300);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.up({ button: "right" });
+  await page.waitForFunction(() => {
+    const u = window.openSamurai.battle.current!.get(1)!;
+    return Math.abs(u.destination.x - 675) < 3 && Math.abs(u.destination.y - 450) < 3;
+  });
+  await shot("zoom");
+  await page.click("#zoom");
   await move(5, 301);
   await page.mouse.down();
   await move(895, 599);
@@ -138,9 +203,33 @@ try {
         }
       }, 100);
     }, UnitState.Routed);
+    // A group order sends ranks in empty sectors only to the front. Give
+    // idle ranks fresh individual orders when the lines separate.
+    for (let attempt = 0; attempt < 30; attempt++) {
+      await page.waitForTimeout(3000);
+      const orders = await page.evaluate(({ idle, routed }) => {
+        const b = window.openSamurai.battle.current;
+        if (!b || b.retreat) return null;
+        const blue = b.troops.filter(u => u.side === "A" && u.state !== routed);
+        if (!blue.length) return [];
+        return b.troops.filter(u => u.side === "B" && u.state === idle).map(u => {
+          const target = blue.reduce((a, v) =>
+            Math.hypot(u.x - v.x, u.y - v.y) < Math.hypot(u.x - a.x, u.y - a.y) ? v : a);
+          return { index: u.index, x: target.x, y: target.y };
+        });
+      }, { idle: UnitState.Idle, routed: UnitState.Routed });
+      if (!orders) break;
+      for (const { index, x, y } of orders) {
+        await page.keyboard.press("Digit" + index);
+        await move(x, y);
+        await page.mouse.down({ button: "right" });
+        await page.mouse.up({ button: "right" });
+      }
+    }
   } else await press("r");
   await page.locator("#command").waitFor({ state: "hidden", timeout: fight ? 240000 : 60000 });
   assert.ok(await tuning.isHidden());
+  assert.deepEqual(await screenSize(), [320, 200]);
   if (fight) console.log("Routs and worst shock", JSON.stringify(await page.evaluate(() => (window as any).routLog)));
   await page.waitForTimeout(3000);
   await shot("result");

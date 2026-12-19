@@ -1,4 +1,6 @@
 import "./style.css";
+import { Battlefield } from "./renderer.ts";
+import { fieldWidth, fieldHeight } from "./field.ts";
 import { columns, rows } from "../../TacticalBlocksMk2/front.ts";
 import { width, height, type Point } from "../../TacticalBlocksMk2/sim.ts";
 import { Battle, formations, fx, fy, kinds, states, type Scenario, type Troop } from "./model.ts";
@@ -29,6 +31,11 @@ export class BattleView {
   private canvas = el("orders") as HTMLCanvasElement;
   private ctx = this.canvas.getContext("2d")!;
   private map = document.createElement("canvas");
+  private screen = el("screen") as HTMLCanvasElement;
+  private battlefield?: Battlefield;
+  private zoom = 1;
+  private origin = { x: 0, y: 0 };
+  private pan?: Point;
   private start?: Point;
   private pointer?: Point;
   private layer = 0;
@@ -40,14 +47,37 @@ export class BattleView {
     this.feedbackUntil = (this.current?.tick ?? 0) + 10;
   }
 
+  private position(x: number, y: number) {
+    this.origin.x = Math.max(0, Math.min(width - width / this.zoom, x));
+    this.origin.y = Math.max(0, Math.min(height - height / this.zoom, y));
+  }
+
+  private magnify(zoom: number, anchor: Point) {
+    const ratio = this.zoom / zoom;
+    this.zoom = zoom;
+    this.position(anchor.x + (this.origin.x - anchor.x) * ratio,
+      anchor.y + (this.origin.y - anchor.y) * ratio);
+    label("zoom", zoom === 1 ? "2× zoom" : "Fit");
+    this.render();
+  }
+
   constructor(send: (code: string) => void) {
     this.map.width = columns + 1;
     this.map.height = rows + 1;
-    this.ctx.scale(this.canvas.width / width, this.canvas.height / height);
+
     const c = this.canvas;
     const point = (e: MouseEvent) => {
       const r = c.getBoundingClientRect();
-      return { x: (e.clientX - r.left) * width / r.width, y: (e.clientY - r.top) * height / r.height };
+      return { x: this.origin.x + (e.clientX - r.left) * width / r.width / this.zoom,
+        y: this.origin.y + (e.clientY - r.top) * height / r.height / this.zoom };
+    };
+    c.onwheel = e => {
+      if (!this.current || e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      if (this.start || this.pan) return;
+      this.magnify(e.deltaY < 0 ? 2 : 1, point(e));
+      this.pointer = point(e);
+      this.render();
     };
     c.oncontextmenu = e => e.preventDefault();
     c.onpointerdown = e => {
@@ -56,7 +86,10 @@ export class BattleView {
       const b = this.current;
       if (!b) return;
       this.pointer = point(e);
-      if (e.button === 0) {
+      if ((e.button === 1 || (e.button === 0 && e.altKey)) && this.zoom > 1) {
+        this.pan = this.pointer;
+        c.setPointerCapture(e.pointerId);
+      } else if (e.button === 0) {
         this.start = this.pointer;
         c.setPointerCapture(e.pointerId);
       } else if (e.button === 2 && b.live) {
@@ -68,6 +101,10 @@ export class BattleView {
       this.render();
     };
     c.onpointermove = e => {
+      if (this.pan) {
+        const p = point(e);
+        this.position(this.origin.x + this.pan.x - p.x, this.origin.y + this.pan.y - p.y);
+      }
       this.pointer = point(e);
       this.render();
     };
@@ -76,10 +113,11 @@ export class BattleView {
       this.render();
     };
     c.onpointercancel = () => {
-      this.start = this.pointer = undefined;
+      this.pan = this.start = this.pointer = undefined;
       this.render();
     };
     c.onpointerup = e => {
+      this.pan = undefined;
       const b = this.current;
       if (!b || !this.start || e.button !== 0) return;
       const p = this.pointer = point(e);
@@ -103,7 +141,9 @@ export class BattleView {
       const btn = (e.target as HTMLElement).closest("button");
       if (!btn || !this.current) return;
       btn.blur();
-      if (btn.dataset.key) send(btn.dataset.key);
+      if (btn.id === "zoom") {
+        this.magnify(this.zoom === 1 ? 2 : 1, this.current.members()[0] ?? { x: width / 2, y: height / 2 });
+      } else if (btn.dataset.key) send(btn.dataset.key);
       else {
         const u = this.current.get(Number(btn.dataset.id));
         if (u) this.current.select(e.detail === 2 ? this.current.group(u) : [u], e.shiftKey, e.detail !== 2);
@@ -158,12 +198,20 @@ export class BattleView {
     return true;
   }
 
+  loadIcons(icons: ImageData) {
+    this.battlefield = new Battlefield(icons);
+    this.screen.width = fieldWidth;
+    this.screen.height = fieldHeight;
+  }
+
   update(...args: Parameters<Battle["read"]>) {
+    if (!this.battlefield) throw new Error("Missing battle icons. Rebuild WebAssembly with npm run wasm.");
     const b = this.current ??= new Battle({
       enemyAi: !new URLSearchParams(location.search).has("nativeai"), scenario: this.scenario, tuning: this.tuning,
     });
     el("tuning").hidden = !b.general;
     b.read(...args);
+    this.battlefield.update(b);
     if (b.tick >= this.feedbackUntil) this.feedback = "";
     this.canvas.hidden = el("command").hidden = false;
     this.map.getContext("2d")!.putImageData(new ImageData(b.pixels, columns + 1), 0, 0);
@@ -171,7 +219,12 @@ export class BattleView {
   }
 
   end() {
-    this.current = this.pointer = this.start = undefined;
+    if (!this.current) return;
+    this.current = this.pointer = this.pan = this.start = undefined;
+    this.battlefield = undefined;
+    this.screen.width = 320;
+    this.screen.height = 200;
+    this.magnify(1, { x: 0, y: 0 });
     this.feedback = "";
     this.canvas.hidden = el("command").hidden = el("tuning").hidden = true;
   }
@@ -228,28 +281,21 @@ export class BattleView {
     const strength = location && b.field.influence(location.x, location.y);
     label("red-strength", strength ? strength.B.toFixed(2) : "You");
     label("blue-strength", strength ? strength.A.toFixed(2) : "Enemy");
-    label("layers", ["Influence + front", "Front only", "Original view"][this.layer] + "  V");
+    label("layers", ["Influence", "Front only", "Terrain"][this.layer] + "  V");
     label("help", b.live ? "Drag to select · Shift adds. Right-click to move or attack. Press − to strafe to the pointer. 1-9 pick a unit, 0 the nearest. Double-click a group. Esc clears. R retreats."
       : "↑ ↓ cycle · ← → mirror. Enter starts. Point at a rank to inspect it.");
   }
 
   private draw(b: Battle) {
     const c = this.ctx;
-    c.clearRect(0, 0, width, height);
+    this.battlefield!.draw(this.screen.getContext("2d")!, this.origin.x, this.origin.y, this.zoom,
+      this.layer === 0 ? this.map : undefined);
+    c.resetTransform();
+    c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    c.scale(this.canvas.width * this.zoom / width, this.canvas.height * this.zoom / height);
+    c.translate(-this.origin.x, -this.origin.y);
     if (this.layer < 2) {
       c.save();
-      // Keep the original name plaque legible during formation selection.
-      if (!b.live) {
-        c.beginPath();
-        c.rect(0, 0, width, height);
-        c.rect(134 * fx, 93 * fy, 52 * fx, 16 * fy);
-        c.clip("evenodd");
-      }
-      if (this.layer === 0) {
-        c.globalAlpha = .72;
-        c.drawImage(this.map, .5, .5, columns, rows, 0, 0, width, height);
-        c.globalAlpha = 1;
-      }
       c.beginPath();
       for (const [[x, y], [xx, yy]] of b.front) {
         c.moveTo(x, y);
@@ -257,10 +303,10 @@ export class BattleView {
       }
       c.lineCap = "round";
       c.strokeStyle = "#17121aae";
-      c.lineWidth = 4;
+      c.lineWidth = 3;
       c.stroke();
       c.strokeStyle = "white";
-      c.lineWidth = 2;
+      c.lineWidth = 1.5;
       c.stroke();
       c.restore();
     }
@@ -288,6 +334,12 @@ export class BattleView {
       this.brackets(u, "#ffed67");
     }
     if (hover && !b.selected.has(hover.index)) this.brackets(hover, "#fff");
+    // Keep the front and order lines from crossing the figures and rank numbers.
+    c.save();
+    c.globalCompositeOperation = "destination-out";
+    c.imageSmoothingEnabled = false;
+    c.drawImage(this.battlefield!.units, 0, 0, width, height);
+    c.restore();
     if (this.pointer && this.start) {
       const { x, y, w, h } = limits(this.pointer, this.start);
       c.fillStyle = "#ffe05830";
@@ -310,15 +362,15 @@ export class BattleView {
     c.rotate(u.facing);
     c.beginPath();
     for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
-      c.moveTo(dx * (w - 10), dy * h);
+      c.moveTo(dx * (w - 6), dy * h);
       c.lineTo(dx * w, dy * h);
-      c.lineTo(dx * w, dy * (h - 10));
+      c.lineTo(dx * w, dy * (h - 6));
     }
     c.strokeStyle = "#151017";
-    c.lineWidth = 5;
+    c.lineWidth = 3;
     c.stroke();
     c.strokeStyle = color;
-    c.lineWidth = 2.5;
+    c.lineWidth = 1.5;
     c.stroke();
     c.restore();
   }

@@ -57,6 +57,7 @@ const module = await createOpenSamurai({
   noInitialRun: true,
   onPresent(rgba, melee) {
     stats.frames++;
+    if (battle.current) return; // The enlarged battlefield owns the canvas until BATTLE.EXE exits.
     frame.data.set(rgba);
     meleeTrail.draw(frame.data, melee);
     ctx.putImageData(frame, 0, 0);
@@ -79,6 +80,7 @@ const module = await createOpenSamurai({
     fell.hidden = false;
     yes.focus();
   }),
+  onBattleIcons: rgba => battle.loadIcons(new ImageData(rgba, 320)),
   onBattle: (...args) => battle.update(...args),
   onBattleEnd: () => battle.end(),
   nextEvent: () => events.shift() ?? -1,

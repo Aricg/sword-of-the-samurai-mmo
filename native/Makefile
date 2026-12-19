@@ -24,6 +24,22 @@ $(OUT): $(OBJS)
 	@mkdir -p $(dir $@)
 	emcc $(LDFLAGS) -o $@ $(OBJS)
 
+# Patch private build copies only. The DOS loop remains available for &classic.
+BATTLE := build/battle
+BATTLE_FILES := battle.h battle.c battle_setup.c battleexe_core.c
+$(BATTLE)/.ready: native/battle.patch $(addprefix $(SOURCE)/,$(BATTLE_FILES))
+	@mkdir -p $(BATTLE)
+	cp $(addprefix $(SOURCE)/,$(BATTLE_FILES)) $(BATTLE)/
+	patch -d $(BATTLE) -p0 -F0 < native/battle.patch
+	touch $@
+
+$(OBJ)/battle.o $(OBJ)/battle_setup.o $(OBJ)/battleexe_core.o: $(OBJ)/%.o: $(BATTLE)/.ready $(wildcard $(SOURCE)/*.h)
+	@mkdir -p $(OBJ)
+	emcc $(CFLAGS) -c $(BATTLE)/$*.c -o $@
+
+$(OBJ)/fieldwork.o: $(BATTLE)/.ready
+$(OBJ)/fieldwork.o: CFLAGS := -I $(BATTLE) $(CFLAGS)
+
 $(OBJ)/%.o: $(SOURCE)/%.c $(wildcard $(SOURCE)/*.h)
 	@mkdir -p $(OBJ)
 	emcc $(CFLAGS) -c $< -o $@
@@ -35,3 +51,9 @@ $(OBJ)/%.o: native/%.c $(wildcard $(SOURCE)/*.h)
 clean:
 	rm -rf build src/generated/opensamurai.mjs src/generated/opensamurai.wasm
 .PHONY: clean
+
+.PHONY: test-field
+test-field: $(BATTLE)/.ready
+	$(CC) -std=gnu11 -I $(BATTLE) test/battle-field.c $(BATTLE)/battle.c $(BATTLE)/battle_setup.c \
+	  $(SOURCE)/battle_math.c $(SOURCE)/battle_tables.c -o $(BATTLE)/test-field
+	$(BATTLE)/test-field

@@ -1,18 +1,15 @@
 import { isMeleeKind, OrderCode, UnitState } from "./native.ts";
 import type { AiOrder, Force, Snapshot } from "./enemy.ts";
 
-// Native pixels on a 4 px grid with two border cells on each side.
-const W = 84, H = 54;
+import { gridWidth as W, gridCell, fieldWidth, fieldHeight } from "./field.ts";
 
 // Melee score penalty at full coverage (battle.c unit_pass): bank and marsh
 // −16, slope −8. The crest, open ground and woods cost nothing.
 export function penalty(code: number) {
   return code === -2 || code === -7 ? 16 : code === -3 ? 8 : 0;
 }
-const cellOf = (x: number, y: number) => {
-  const c = Math.floor(x / 4) + 2, r = Math.floor(y / 4) + 2;
-  return c < 2 || r < 2 || c >= W - 2 || r >= H - 2 ? -1 : r * W + c;
-};
+const cellOf = (x: number, y: number) =>
+  x < 0 || y < 0 || x >= fieldWidth || y >= fieldHeight ? -1 : gridCell(x, y);
 
 // Where a charge from u would meet r: three quarters of the way there.
 export function contactPenalty(terrain: Int8Array, u: Force, r: Force) {

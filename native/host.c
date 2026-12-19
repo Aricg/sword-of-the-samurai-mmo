@@ -193,7 +193,7 @@ extern void (*rp_trace)(uint32_t addr);
 enum { FIGHT_NONE, FIGHT_DUEL_OR_MELEE, FIGHT_BATTLE };
 static bool fightArmed;
 static int fightSeen;
-static bool fieldwork;
+bool fieldwork;
 static void continue_battle_trace(uint32_t addr)
 {
   if (fightArmed) fightSeen = FIGHT_BATTLE;
@@ -234,12 +234,26 @@ static bool melee_visible(const uint8_t *ds, int i)
   return ds[0x353A] == 1 && floor == 2 && memchr(ds + 0x33CA, cell, ds[0x33CD]);
 }
 
-// a frame: VRAM (or the EGA's planes) through the DAC, as RGBA for the canvas's ImageData
+// The visible page and the battle icon sheet use the same VGA palette.
+// MGRAPHIC skips index zero when drawing sprites, including interior holes.
+const uint8_t *vga_page_rgba(const uint8_t *vram, bool transparent)
+{
+  static uint8_t rgba[64000 * 4];
+  for (int k = 0; k < 64000; k++)
+  {
+    const uint8_t *c = asm_dac[vram[k]];
+    rgba[4 * k] = (uint8_t)(c[0] << 2 | c[0] >> 4);
+    rgba[4 * k + 1] = (uint8_t)(c[1] << 2 | c[1] >> 4);
+    rgba[4 * k + 2] = (uint8_t)(c[2] << 2 | c[2] >> 4);
+    rgba[4 * k + 3] = transparent && !vram[k] ? 0 : 0xFF;
+  }
+  return rgba;
+}
+
 static void present(void *ctx)
 {
   (void)ctx;
   if (fightArmed && (in_melee() || keyboard_at("\x80\x00\xB2\x2D"))) fightSeen = FIGHT_DUEL_OR_MELEE;
-  static uint8_t rgba[64000 * 4];
   static uint8_t planar[64000];
   const uint8_t *vram = far_ptr(0xA000, 0);
   if (vga.planar)
@@ -247,14 +261,7 @@ static void present(void *ctx)
     vga_render(planar, asm_dac);
     vram = planar;
   }
-  for (int k = 0; k < 64000; k++)
-  {
-    const uint8_t *c = asm_dac[vram[k]];
-    rgba[4 * k] = (uint8_t)(c[0] << 2 | c[0] >> 4);
-    rgba[4 * k + 1] = (uint8_t)(c[1] << 2 | c[1] >> 4);
-    rgba[4 * k + 2] = (uint8_t)(c[2] << 2 | c[2] >> 4);
-    rgba[4 * k + 3] = 0xFF;
-  }
+  const uint8_t *rgba = vga_page_rgba(vram, false);
   const uint8_t *ds = vga.planar && in_melee() ? far_ptr(MELEE_DS, 0) : NULL;
   if (ds && ds[0xAE6B] && !ds[0x8B32])
   {

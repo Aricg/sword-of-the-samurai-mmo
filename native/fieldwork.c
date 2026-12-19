@@ -1,24 +1,50 @@
-// A browser adapter at BATTLE.EXE's existing trace points. Only the current
-// invocation owns these views. The simulation, drawing and result stay in DOS.
+// Run the readable battle simulation between BATTLE.EXE's briefing and
+// result routines. The larger grids live outside the 64 KB data segment.
+#include "asm2c.h"
+#include "battleexe_rt.h"
 #include <emscripten.h>
 #include <string.h>
 #include "battle.h"
 #include "battleexe.h"
 #include "dsimage.h"
+#include "game.h"
 
 _Static_assert(sizeof(BattleUnit) == 64, "BATTLE.EXE unit layout");
 typedef struct { int16_t action, x, y, target, morale; } Order;
 _Static_assert(sizeof(Order) == 10, "browser order layout");
 static Order orders[BATTLE_RECORDS];
+static BattleState battle;
+
+// BATTLE.EXE 1000:48EA has just decoded the player's ICONS.PIC on MGRAPHIC
+// page 1. Read the same page as driver slot 2 (19BD:0774) before it is reused.
+const uint8_t *vga_page_rgba(const uint8_t *vram, bool transparent);
+EM_JS(void, web_battle_icons, (const uint8_t *rgba), {
+  Module.onBattleIcons(new Uint8ClampedArray(HEAPU8.buffer, rgba, 320 * 200 * 4));
+});
+
+// The original draw order, up to eight figures and a number per rank.
+// Volley records contribute pixels but are never selectable units.
+typedef struct { int16_t x, y, sprite; } Figure;
+_Static_assert(sizeof(Figure) == 6, "browser figure layout");
+static Figure figures[BATTLE_RECORDS * 9];
+static int drawn;
+
+void fieldwork_figure(int x, int y, int sprite)
+{
+  if (drawn < BATTLE_RECORDS * 9)
+    figures[drawn++] = (Figure){ x, y, sprite };
+}
 
 // Use the original record layout (battle.h), excluding volley records.
 // Exchange only these arrays and the command buffer with the page.
 EM_JS(void, web_battle, (int live, const int16_t *info, const BattleUnit *units, int count,
-                         const int8_t *terrain, const uint8_t *visible, Order *out), {
+                         const int8_t *terrain, const uint8_t *visible, Order *out, int cells,
+                         const Figure *sprites, int n), {
   Module.onBattle(live, HEAP16.subarray(info >> 1, (info >> 1) + 14),
     HEAP16.subarray(units >> 1, (units >> 1) + count * 32),
-    HEAP8.subarray(terrain, terrain + 4536), HEAPU8.subarray(visible, visible + 4536),
-    HEAP16.subarray(out >> 1, (out >> 1) + count * 5));
+    HEAP8.subarray(terrain, terrain + cells), HEAPU8.subarray(visible, visible + cells),
+    HEAP16.subarray(out >> 1, (out >> 1) + count * 5),
+    HEAP16.subarray(sprites >> 1, (sprites >> 1) + n * 3));
 });
 EM_JS(void, web_end_battle, (void), { Module.onBattleEnd(); });
 
@@ -55,7 +81,7 @@ static void issue(BattleUnit *units, int count, int i)
   {
     if (o.target < 1 || o.target > count) return;
     BattleUnit *t = &units[o.target];
-    if ((t->flags & 8) == enemy || !t->state || !memchr(DSP(0x68A2), o.target, BATTLE_MAP_W * BATTLE_MAP_H)) return;
+    if ((t->flags & 8) == enemy || !t->state || !memchr(battle.visible, o.target, BATTLE_MAP_W * BATTLE_MAP_H)) return;
     o.x = t->x;
     o.y = t->y;
     // A march lets ranged units acquire and shoot. A charge would force melee.
@@ -79,7 +105,7 @@ static void issue(BattleUnit *units, int count, int i)
   if (orders[i].action == 3) u->destFacing = orders[i].target;
   else if (orders[i].action == 15 || (o.x == u->x && o.y == u->y)) u->destFacing = u->facing;
   else u->destFacing = battle_atan2(o.x - u->x, o.y - u->y);
-  if (*P16(0x169A) == 0x5E2A + 64 * i) *P16(0x169A) = 0;
+  if (battle.selected == i) battle.selected = 0;
 }
 
 // Testing only (?battletype=N, native/host.c): the battle type BATTLE.EXE reads
@@ -87,50 +113,103 @@ static void issue(BattleUnit *units, int count, int i)
 // the enemy; 0, 4, 5 and 6 castles). The campaign's value returns at the result.
 int fieldwork_battle_type = -1;
 
+static int savedType = -1;
+extern bool fieldwork;
+
 void fieldwork_trace(uint32_t addr)
 {
-  static int setup = -1, pendingMorale, savedType = -1;
-  if (fieldwork_battle_type >= 0 && savedType == -1) // the program's first call, before it reads its parameters
+  if (addr == 0x1000708E) // leave the last battlefield visible through the result jingle
+  {
+    web_end_battle();
+    if (savedType != -1) shared_set_w(0x5A, (uint16_t)savedType);
+    savedType = -1;
+  }
+  else if (addr == 0x100001FE && fieldwork_battle_type >= 0)
   {
     savedType = shared_w(0x5A);
     shared_set_w(0x5A, (uint16_t)fieldwork_battle_type);
   }
-  if (addr == 0x1000708E || addr == 0x1000486A) // exit or result
-  {
-    if (setup != -1) web_end_battle();
-    setup = -1;
-    pendingMorale = 0;
-    if (savedType != -1) shared_set_w(0x5A, (uint16_t)savedType);
-    savedType = -1;
-    return;
-  }
-  if (addr != 0x10003D68 && addr != 0x100024EE && addr != 0x10002424) return;
-  int count = *P16(0x6688);
-  if (count < 1 || count >= BATTLE_RECORDS) return;
-  BattleUnit *units = (BattleUnit *)DSP(0x5E2A);
+}
 
-  if (addr == 0x10002424) // first rout check, after base morale and situational modifiers
-  {
-    if (!pendingMorale) return;
-    pendingMorale = 0;
-    if (*P16(0x646E)) return; // the native retreat order overrides morale
-    for (int i = 1; i <= count; ++i)
-      if (units[i].state) units[i].effMorale += orders[i].morale;
-    return;
-  }
-
-  int live = addr == 0x100024EE; // immediately after the drawing pass
-  int formation = *P16(0x669E), mirror = *P16(0x5E26);
-  if (!live && setup == formation * 2 + mirror) return; // formation screen busy loop
-  setup = formation * 2 + mirror;
+void fieldwork_orders(BattleState *b)
+{
   int16_t info[] = {
-    shared_i(0x5A), *P16(0x667C) + 1, 2 - *PS16(0x66A0), *P16(0x6698),
-    *P16(0x668A), *P16(0x5E24), *P16(0x6678), *P16(0x667A),
-    formation, *P16(0x646C), mirror, *P16(0x6696), *P16(0x646E), *P16(0x2CB6)
+    shared_i(0x5A), b->rank + 1, 2 - b->difficultyBonus, b->castle,
+    b->playerSize, b->enemySize, b->generalship[0], b->generalship[1],
+    b->playerFormation, b->enemyFormation, b->playerMirror, b->enemyMirror, b->retreat, b->season
   };
   memset(orders, 0, sizeof orders);
-  web_battle(live, info, units + 1, count, PS8(0x4A60), P8(0x68A2), orders + 1);
-  if (!live || *P16(0x646E) || *P16(0x6686)) return;
-  for (int i = 1; i <= count; ++i) issue(units, count, i);
-  pendingMorale = 1;
+  web_battle(b->running, info, b->u + 1, b->units, b->terrain, b->visible, orders + 1,
+             sizeof b->terrain, figures, drawn);
+  drawn = 0;
+  if (b->running && !b->retreat)
+    for (int i = 1; i <= b->units; ++i) issue(b->u, b->units, i);
+}
+
+void fieldwork_morale(BattleState *b)
+{
+  if (b->retreat) return;
+  for (int i = 1; i <= b->units; ++i)
+    if (b->u[i].state) b->u[i].effMorale += orders[i].morale;
+}
+
+int fieldwork_run(uint16_t (*key)(void))
+{
+  if (!fieldwork) return 0;
+  uint16_t page = asm_rd16(GAME_GRAPHICS_SEG, 0x1138 + 2);
+  web_battle_icons(vga_page_rgba(far_ptr(page, 0), true));
+  BattleState *b = &battle;
+  memset(b, 0, sizeof *b);
+  drawn = 0;
+  BattleParameters p = {
+    .battleType = shared_i(0x5A), .rank = shared_i(0x38),
+    .playerSize = shared_i(0x64), .enemySize = shared_i(0x66),
+    .playerGeneralship = shared_i(0x6C), .enemyGeneralship = shared_i(0x6E),
+    .difficulty = shared_i(0x36), .cga = !shared_w(0x22), .soundMode = shared_i(0x310)
+  };
+  battle_read_parameters(b, &p);
+  do {
+    ba_bios_ticks();
+    battle_generate_terrain(b, ((uint32_t)R.dx << 16) | R.ax);
+  } while (!battle_choose_enemy_formation(b));
+
+  for (;;)
+  {
+    battle_place_armies(b);
+    battle_setup_frame(b);
+    fieldwork_orders(b);
+    uint16_t k;
+    do { ba_frames(); k = key(); } while (!k);
+    if (battle_setup_key(b, k)) break;
+  }
+
+  // Keep the original timer and keyboard (including Space to pause).
+  b->running = 1;
+  BattleKeys keys = {0};
+  for (;;)
+  {
+    uint16_t start = ba_frames();
+    if (battle_step(b, &keys)) break;
+    keys.count = 0;
+    while ((uint16_t)(ba_frames() - start) < 17)
+    {
+      uint16_t k = key();
+      if (k && keys.count < 64)
+      {
+        keys.k[keys.count].pass = 0;
+        keys.k[keys.count++].key = k;
+      }
+    }
+  }
+
+  // 1000:486A and 0446 count surviving men by side and convert them back
+  // to campaign strength. Leave the original pre-battle totals in place.
+  memcpy(DSP(0x5E2A), b->u, sizeof b->u);
+  *P16(0x6688) = b->units;
+  *P16(0x5E28) = b->records;
+  *P16(0x6680) = b->playerHasUnits;
+  *P16(0x6674) = b->enemyHasUnits;
+  *P16(0x646E) = b->retreat;
+  *P16(0x6686) = b->over;
+  return 1;
 }

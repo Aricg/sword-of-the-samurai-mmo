@@ -20,6 +20,10 @@ export interface OpenSamuraiModule {
   _skirmish_start(seed: number): void;
   _skirmish_deploy(red: number, redMirror: number, blue: number, blueMirror: number): void;
   _skirmish_step(): number;
+  _encounter_start(seed: number, blueAttacks: number, castle: number, rank: number, red: number, blue: number,
+    redGeneralship: number, blueGeneralship: number, irregulars: number, ai: number): void;
+  _skirmish_withdraw(blue: number): void;
+  _skirmish_men(blue: number): number;
 }
 
 export interface MeleeActor {
@@ -63,6 +67,6 @@ export interface OpenSamuraiOptions {
 }
 
 export default function createOpenSamurai(options: OpenSamuraiOptions |
-  Pick<OpenSamuraiOptions, "noInitialRun" | "onBattle" | "onBattleIcons"> & {
+  Pick<OpenSamuraiOptions, "noInitialRun" | "onBattle"> & Partial<Pick<OpenSamuraiOptions, "onBattleIcons">> & {
     instantiateWasm(imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void): void;
   }): Promise<OpenSamuraiModule>;

@@ -97,9 +97,10 @@ static void issue(BattleUnit *units, int count, int i)
   BattleUnit *u = &units[i];
   if (!o.action || !commandable(u)) return;
   int enemy = u->flags & 8;
-  // Both sides can turn, charge or strafe. Human commanders can stop or march. The AI can hold.
-  if (enemy && !battle.redRanks ? o.action != 1 && o.action != 3 && o.action != 12 && o.action != 15
-            : o.action != 2 && o.action != 3 && o.action != 5 && o.action != 12 && o.action != 15) return;
+  // Both sides can turn, charge or strafe. Human commanders can stop or march. The AI, which can have either side of a
+  // battle of two commanders, can hold.
+  int human = battle.redRanks || !enemy, ai = battle.redRanks || enemy;
+  if (o.action != 3 && o.action != 12 && o.action != 15 && !(human && (o.action == 2 || o.action == 5)) && !(ai && o.action == 1)) return;
   if (o.action == 1) // hold: the defender's stance from battle_setup.c, facing unchanged
   {
     u->state = 1;
@@ -147,6 +148,8 @@ static void issue(BattleUnit *units, int count, int i)
 // the enemy; 0, 4, 5 and 6 castles). The campaign's value returns at the result.
 int fieldwork_battle_type = -1;
 
+static int withdrawn; // two commanders: 1 red, 2 blue is leaving the field
+
 static int savedType = -1;
 extern bool fieldwork;
 
@@ -170,7 +173,7 @@ void fieldwork_orders(BattleState *b)
   int16_t info[] = {
     shared_i(0x5A), b->rank + 1, 2 - b->difficultyBonus, b->castle,
     b->playerSize, b->enemySize, b->generalship[0], b->generalship[1],
-    b->playerFormation, b->enemyFormation, b->playerMirror, b->enemyMirror, b->retreat, b->season
+    b->playerFormation, b->enemyFormation, b->playerMirror, b->enemyMirror, b->retreat | withdrawn, b->season
   };
   memset(orders, 0, sizeof orders);
   web_battle(b->running, info, b->u + 1, b->units, b->terrain, b->visible, orders + 1,
@@ -250,15 +253,22 @@ int fieldwork_run(uint16_t (*key)(void))
 
 // The skirmish server owns a separate WASM instance. It drives the same native
 // battle one step at a time, without the DOS launcher, timer or keyboard.
-EMSCRIPTEN_KEEPALIVE void skirmish_start(uint32_t seed)
+static void two_commanders(int type, int rank, int red, int blue, int redGeneralship, int blueGeneralship)
 {
+  // Difficulty 2 gives neither army a bonus. Types 4, 5, 8 and 9 keep blue's own generalship.
   const BattleParameters p = {
-    .battleType = 8, .rank = 2, .playerSize = 100, .enemySize = 100,
-    .playerGeneralship = 64, .enemyGeneralship = 64, .difficulty = 2, .soundMode = 1
+    .battleType = type, .rank = rank, .playerSize = red, .enemySize = blue,
+    .playerGeneralship = redGeneralship, .enemyGeneralship = blueGeneralship, .difficulty = 2, .soundMode = 1
   };
   memset(&battle, 0, sizeof battle);
+  withdrawn = 0;
   shared_set_w(0x5A, p.battleType);
   battle_read_parameters(&battle, &p);
+}
+
+EMSCRIPTEN_KEEPALIVE void skirmish_start(uint32_t seed)
+{
+  two_commanders(8, 2, 100, 100, 64, 64);
   battle_generate_terrain(&battle, seed);
 }
 
@@ -278,11 +288,44 @@ EMSCRIPTEN_KEEPALIVE void skirmish_deploy(int red, int redMirror, int blue, int 
   fieldwork_orders(&battle);
 }
 
+// A campaign's battle (scripts/campaign/battle.ts): sizes 1 to 128, armies by bit, 1 red and 2 blue. A castle is the
+// defender's. Both armies find a formation for the ground, whoever leads them, so that the ground does not depend on
+// it. The AI (ai) keeps its choice. A human starts from the first one of his role, as in the original.
+EMSCRIPTEN_KEEPALIVE void encounter_start(uint32_t seed, int blueAttacks, int castle, int rank, int red, int blue,
+  int redGeneralship, int blueGeneralship, int irregulars, int ai)
+{
+  two_commanders(blueAttacks ? castle ? 4 : 9 : castle ? 5 : 8, rank, red, blue, redGeneralship, blueGeneralship);
+  for (int enemy = 0; enemy < 2; ++enemy)
+    if (irregulars >> enemy & 1) battle_irregulars(&battle, enemy);
+  int redFits, blueFits;
+  do {
+    battle_generate_terrain(&battle, seed++);
+    redFits = battle_choose_formation(&battle, 0);
+    blueFits = battle_choose_formation(&battle, 1);
+  } while (!redFits || !blueFits);
+  if (!(ai & 1)) battle.playerFormation -= battle.playerFormation % 3, battle.playerMirror = 0;
+  if (!(ai & 2)) battle.enemyFormation -= battle.enemyFormation % 3, battle.enemyMirror = 0;
+  skirmish_deploy(battle.playerFormation, battle.playerMirror, battle.enemyFormation, battle.enemyMirror);
+}
+
+EMSCRIPTEN_KEEPALIVE void skirmish_withdraw(int blue) { withdrawn |= blue ? 2 : 1; }
+
+// Everybody alive, on the field or away from it: only the men who were cut down are losses (1000:04CA).
+EMSCRIPTEN_KEEPALIVE int skirmish_men(int blue)
+{
+  int men = 0;
+  for (int i = 1; i <= battle.units; ++i)
+    if (!(battle.u[i].flags & 8) == !blue) men += battle.u[i].men;
+  return men;
+}
+
 // 0 = live, 1 = red, 2 = blue, 3 = draw.
 EMSCRIPTEN_KEEPALIVE int skirmish_step(void)
 {
   static const BattleKeys none;
   battle.running = 1;
+  for (int enemy = 0; enemy < 2; ++enemy)
+    if (withdrawn >> enemy & 1) battle_withdraw(&battle, enemy);
   if (!battle_step(&battle, &none)) return 0;
   // The usual drawing pass precedes combat. Publish the survivors after
   // the final damage check so the loser doesn't keep a phantom last rank.

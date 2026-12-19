@@ -3,20 +3,15 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import createOpenSamurai from "../src/generated/opensamurai.mjs";
 import { Battle, formations, type Side } from "../src/battle/model.ts";
-import { colors, opposite, encodeState, type SkirmishInput, type SkirmishState } from "../src/battle/skirmish.ts";
+import { colors, opposite, encodeState, validCommand, type SkirmishInput, type SkirmishState } from "../src/battle/skirmish.ts";
+import { give, loadBattle, stepTime } from "./battle-engine.ts";
 import type { LanOptions, Room } from "./play-server.ts";
-
-// 1 is the original pace: 17 ticks of the 70 Hz timer a step. Speed up everything
-// together, as the 640 × 400 field takes twice as long to cross.
-const speed = 1.5;
 
 function army(side: Side) {
   return { model: new Battle({ commander: side }), formation: 0, mirror: 0, ready: false };
 }
 
-const index = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 24;
 export function validInput(input: unknown): input is SkirmishInput {
   if (!input || typeof input !== "object" || !("type" in input)) return false;
   const msg = input as SkirmishInput;
@@ -25,15 +20,7 @@ export function validInput(input: unknown): input is SkirmishInput {
       return (msg.side === undefined || msg.side === "A" || msg.side === "B") &&
         (msg.code === undefined || typeof msg.code === "string") &&
         (msg.seed === undefined || Number.isSafeInteger(msg.seed));
-    case "command": {
-      if (!msg.order) return false;
-      const { kind, units, point, target } = msg.order;
-      if (!Array.isArray(units) || !units.length || units.length > 24 || !units.every(index)) return false;
-      if (kind === "move" || kind === "strafe")
-        return !!point && Number.isFinite(point.x) && Number.isFinite(point.y);
-      if (kind === "attack") return index(target);
-      return kind === "stop" || kind === "reform";
-    }
+    case "command": return validCommand(msg.order);
     case "next": case "previous": case "mirror": case "ready": case "pause":
     case "resign": case "rematch": case "leave": return true;
     default: return false;
@@ -51,20 +38,9 @@ export async function skirmishRoom(lan?: LanOptions): Promise<Room<SkirmishInput
   let timer: ReturnType<typeof setInterval> | undefined;
   let graphics: Uint8Array | undefined;
 
-  // Supply the existing browser build directly to Emscripten, without a
-  // browser fetch, a DOS event loop or a separate copy of the battle code.
-  const wasm = await WebAssembly.compile(readFileSync(new URL("../src/generated/opensamurai.wasm", import.meta.url)));
-  const engine = await createOpenSamurai({
-    noInitialRun: true,
-    instantiateWasm(imports, done) { done(new WebAssembly.Instance(wasm, imports), wasm); },
-    onBattle(live, info, units, terrain, visible, orders, redFigures, blueFigures) {
-      armies.B.model.read(live, info, units, terrain, visible, orders, redFigures);
-      armies.A.model.read(live, info, units, terrain, visible, orders, blueFigures);
-    },
-    onBattleIcons(rgba) {
-      // Only the six sprite rows used by the battlefield renderer.
-      graphics = new Uint8Array(rgba.slice(37 * 320 * 4, 133 * 320 * 4).buffer);
-    },
+  const engine = await loadBattle(side => armies[side].model, rgba => {
+    // Only the six sprite rows used by the battlefield renderer.
+    graphics = new Uint8Array(rgba.slice(37 * 320 * 4, 133 * 320 * 4).buffer);
   });
   if (lan) {
     const files = readdirSync(lan.gameDir);
@@ -116,7 +92,7 @@ export async function skirmishRoom(lan?: LanOptions): Promise<Room<SkirmishInput
       if (result) finish(result === 1 ? "B" : result === 2 ? "A" : "draw");
       publish();
     };
-    timer = setInterval(step, 1000 * 17 / 70.086 / speed);
+    timer = setInterval(step, stepTime);
     step();
   }
 
@@ -139,9 +115,7 @@ export async function skirmishRoom(lan?: LanOptions): Promise<Room<SkirmishInput
         deploy();
       }
     } else if (input.type === "command") {
-      const { units, kind, point, target } = input.order;
-      b.select(b.troops.filter(u => units.includes(u.index)));
-      b.command(kind, point, target ? b.get(target) : undefined);
+      give(b, input.order);
       if (!paused && players.size === 2) return;
     } else if (input.type === "pause" && players.size === 2) {
       paused = !paused;

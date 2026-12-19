@@ -3,7 +3,7 @@
 import { Field, width, height, influenceRadius, type Point, type Unit } from "../../TacticalBlocksMk2/sim.ts";
 import { columns, rows, traceFront, frontFacing } from "../../TacticalBlocksMk2/front.ts";
 import { opponent, type Sector } from "../../TacticalBlocksMk2/line.ts";
-import { EnemyGeneral, observeForces, type Force } from "./enemy.ts";
+import { EnemyGeneral, observeForces, watch, type Force } from "./enemy.ts";
 import type { EnemyTuning } from "./tuning.ts";
 import { OrderCode, UnitKind, UnitState } from "./native.ts";
 import { fx, fy, fieldPoint, fieldScale, fieldWidth, fieldHeight, gridCell, gridSize, cellSize } from "./field.ts";
@@ -101,8 +101,15 @@ function arrange(s: Scenario, records: Int16Array, terrain: Int8Array) {
 
 export class Battle {
   readonly field = new Field(fieldScale);
-  readonly pixels = new Uint8ClampedArray((columns + 1) * (rows + 1) * 4);
-  front: ReturnType<typeof traceFront> = [];
+  // Traced when somebody looks: it takes most of a step, and a server draws nothing.
+  private readonly influence = new Uint8ClampedArray((columns + 1) * (rows + 1) * 4);
+  private traced?: ReturnType<typeof traceFront>;
+  get front() { return this.traced ??= traceFront(this.field, this.influence); }
+  set front(front) { this.traced = front; }
+  get pixels() {
+    void this.front;
+    return this.influence;
+  }
   troops: Troop[] = [];
   terrain = new Int8Array(gridSize);
   visible = new Uint8Array(gridSize);
@@ -117,24 +124,28 @@ export class Battle {
   setup = { type: 0, rank: 0, difficulty: 0, castle: 0, playerSize: 0, enemySize: 0,
     generalship: 0, enemyGeneralship: 0, formation: 0, enemyFormation: 0, mirror: 0, enemyMirror: 0, season: 0 };
 
-  // Blue's post-deployment decisions (enemy.ts). Absent: the native AI alone.
+  // An AI's post-deployment decisions (enemy.ts): blue's in single player, the commander's own in a battle of two.
+  // Absent: the native AI alone.
   readonly general?: EnemyGeneral;
-  // The general's own view: all blue and only the red the native grid shows.
+  // The general's own view: his whole army and only the enemies the native grid shows.
   readonly aiField = new Field(fieldScale);
   aiFront: ReturnType<typeof traceFront> = [];
 
   readonly side: Side;
   readonly multiplayer: boolean;
   private readonly send?: (order: Command) => void;
-  constructor({ enemyAi = true, scenario, tuning, commander, send }: {
-    enemyAi?: boolean; scenario?: Scenario; tuning?: EnemyTuning;
+  constructor({ commander, enemyAi = !commander, attacks, scenario, tuning, send }: {
+    /** In a battle of two commanders: the AI is this one. */
+    enemyAi?: boolean;
+    /** The AI presses on until the enemy is beaten. */
+    attacks?: boolean; scenario?: Scenario; tuning?: EnemyTuning;
     commander?: Side; send?: (order: Command) => void;
   } = {}) {
     this.field.units = this.aiField.units = []; // discard the prototype's demonstration armies
     this.side = commander ?? "B";
     this.multiplayer = commander !== undefined;
     this.send = send;
-    if (enemyAi && !this.multiplayer) this.general = new EnemyGeneral({ tuning });
+    if (enemyAi) this.general = new EnemyGeneral({ tuning, attacks });
     this.scenario = scenario;
   }
   private scenario?: Scenario;
@@ -189,7 +200,7 @@ export class Battle {
     for (const i of this.selected) if (this.get(i)?.side !== this.side) this.selected.delete(i);
     for (const i of this.orders.keys()) if (!this.get(i)) this.orders.delete(i);
     this.field.units = this.troops.filter(u => u.state !== UnitState.Routed);
-    this.front = traceFront(this.field, this.pixels);
+    this.traced = undefined;
   }
 
   // Called synchronously by native/fieldwork.c after the original drawing
@@ -204,8 +215,8 @@ export class Battle {
     this.setup = { type, rank, difficulty, castle, playerSize, enemySize, generalship, enemyGeneralship,
       formation, enemyFormation, mirror, enemyMirror, season };
     this.live = !!live;
-    this.retreat = !!retreat;
-    if (!live || retreat) {
+    this.retreat = !!(retreat & (this.multiplayer && this.side === "A" ? 2 : 1));
+    if (!live || this.retreat) {
       this.selected.clear();
       this.orders.clear();
     }
@@ -231,7 +242,7 @@ export class Battle {
         destination: { x: destX * fx / 16, y: destY * fy / 16 }, targetId: r[15],
         morale: r[23], effective: this.tick > 1 ? r[24] : r[23], exposure: 0, modifier: 0, shock: 0 });
     }
-    if (live && !retreat) {
+    if (live && !this.retreat) {
       // Compare consecutive snapshots before replacing this.troops. Only an
       // observed transition into rout counts, never a lost or reappearing rank.
       // Native rout checks decide which units break on the next step.
@@ -250,16 +261,19 @@ export class Battle {
     for (const u of troops) {
       if (u.state === UnitState.Routed) continue;
       u.exposure = this.field.exposure(u.id).total;
-      u.modifier = retreat ? 0 : fieldMorale(u.exposure);
+      u.modifier = this.retreat ? 0 : fieldMorale(u.exposure);
       // In a skirmish both commanders write to the same native buffer.
       if (live && (!this.multiplayer || u.side === this.side)) output[(u.index - 1) * 5 + 4] = u.modifier + u.shock;
     }
     if (!live) return;
     this.flush(output);
-    if (retreat || !this.general) return;
-    const decisions = this.general.step(this.observe(forces));
+    if (this.retreat || !this.general) return;
+    const own = this.multiplayer ? this.side : "A";
+    // The general's own army is always blue to him.
+    const decisions = this.general.step(this.observe(own === "A" ? forces
+      : forces.map(f => ({ ...f, side: f.side === "A" ? "B" : "A" }))));
     for (const o of decisions) {
-      if (forces.find(f => f.index === o.index)?.side !== "A") continue; // never command red
+      if (forces.find(f => f.index === o.index)?.side !== own) continue; // never command the enemy
       const offset = (o.index - 1) * 5;
       output[offset] = o.action;
       if (o.x !== undefined && o.y !== undefined) {
@@ -273,7 +287,8 @@ export class Battle {
   // Exposure and the angle across the nearest front, from the general's field.
   private observe(forces: Force[]) {
     const view = observeForces({ tick: this.tick, forces, terrain: this.terrain, visible: this.visible }, this.aiField);
-    this.aiFront = traceFront(this.aiField);
+    // The general faces it only with an enemy in reach.
+    this.aiFront = view.blue.some(u => view.nearest(u) <= watch) ? traceFront(this.aiField) : [];
     for (const f of view.forces) {
       f.exposure = view.exposures.get(f.index)!.total;
       if (!this.aiFront.length) continue;

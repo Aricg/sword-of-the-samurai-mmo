@@ -1,4 +1,5 @@
-// Blue (side A) generalship after deployment, read from Fieldwork's field:
+// Blue (side A) generalship after deployment, read from Fieldwork's field. In a battle of two commanders either can be
+// the AI: model.ts shows him his own army as blue.
 // - The white front decides facing. A free block turns across its nearest
 //   section of the front, as the player's F does, when it is well off and red
 //   is in reach. Turning a flank bends the front, so blue turns to meet it.
@@ -12,7 +13,7 @@
 // Native pixels (640 × 400) and angles (65536 per turn). Deterministic: a
 // function of the snapshot and this object's memory.
 
-import { Field } from "../../TacticalBlocksMk2/sim.ts";
+import { Field, type Point } from "../../TacticalBlocksMk2/sim.ts";
 import { fieldPoint, fieldScale } from "./field.ts";
 import { SupportPlanner, supportStop } from "./support.ts";
 import { isMeleeKind, OrderCode, UnitKind, UnitState } from "./native.ts";
@@ -36,11 +37,14 @@ export type AiOrder = {
   action: OrderCode.Hold | OrderCode.Turn | OrderCode.Charge | OrderCode.MarchKeepingFacing;
   x?: number; y?: number; turn?: number; target?: number; reason: string;
 };
+/** An attacker also searches for enemies out of sight. */
+export type GeneralOrder = AiOrder | (Omit<AiOrder, "action"> & { action: OrderCode.March });
 
-const watch = 150;     // react only with visible red this close (px)
+export const watch = 150;     // react only with visible red this close (px)
 const near = 40;       // closer than this the native stance already turns to face
 const turnBy = 0x1555; // re-face when more than 30° off the front
 const rest = 8;        // live steps between a block's actions
+const quiet = 64;      // live steps without a loss before an attacker presses on (10 s)
 
 const apart = (a: number, b: number) => Math.abs((a - b) << 16 >> 16);
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -88,28 +92,69 @@ function faceFront(u: Force, close: number): AiOrder | undefined {
     reason: `front ${Math.round(angle * 360 / 65536)}° off` };
 }
 
+// After their opening routes the native ranks wait for orders, which the original's player gives. Left alone, most
+// battles stop there. An attacking general sends everybody on whenever nobody has fallen for a while: each block to
+// the nearest enemy, then to others, as one may be out of reach behind a friend.
+class Assault {
+  private readonly men = new Map<number, number>(); // as last seen: who goes out of sight has not fallen
+  private since = 0;
+  private attempt = 0;
+  private home?: number;
+  private readonly seen = new Map<number, Point>(); // where each enemy was last seen
+
+  plan(s: Observation): GeneralOrder[] {
+    this.home ??= s.blue.reduce((sum, u) => sum + u.y, 0) / s.blue.length;
+    for (const r of s.red) this.seen.set(r.index, { x: r.x, y: r.y });
+    for (const u of [...s.blue, ...s.red]) {
+      if (this.men.get(u.index) === u.men) continue;
+      this.men.set(u.index, u.men);
+      this.since = s.tick;
+      this.attempt = 0;
+    }
+    if (s.tick - this.since < quiet) return [];
+    this.since = s.tick;
+    const attempt = this.attempt++;
+    const orders: GeneralOrder[] = [];
+    // Nobody in sight: they are in the woods where they were last seen, or somewhere on their own side.
+    const places = s.red.length ? [] : [...this.seen.values(), ...[320, 160, 480].map(x => ({ x, y: this.home! < 200 ? 340 : 60 }))];
+    s.blue.forEach((u, i) => {
+      if (![UnitState.Defending, UnitState.Idle, UnitState.Moving, UnitState.Charging, UnitState.Shooting].includes(u.state)) return;
+      const turn = attempt && attempt + i;
+      if (s.red.length) {
+        const near = [...s.red].sort((a, b) => distance(a, u) - distance(b, u));
+        const r = near[turn % near.length];
+        orders.push({ index: u.index, action: OrderCode.Charge, target: r.index, reason: `press on to ${r.index}` });
+      } else orders.push({ index: u.index, action: OrderCode.March, ...places[turn % places.length], reason: "search" });
+    });
+    return orders;
+  }
+}
+
 type Task =
   | { kind: "charging"; since: number; target: number }
   | { kind: "turning"; hold: boolean }
   | { kind: "shifting"; since: number }
   | { kind: "supporting"; ally: number; hold: boolean; deadline: number };
-export type Decision = AiOrder & { tick: number };
+export type Decision = GeneralOrder & { tick: number };
 
 export class EnemyGeneral {
   private readonly tasks = new Map<number, Task>();
   private readonly resting = new Map<number, number>(); // index → first tick it may act again
   private readonly ground?: GroundAdjustment;
   private readonly support = new SupportPlanner();
+  private readonly assault?: Assault;
   readonly tuning: EnemyTuning;
   readonly log: Decision[] = [];
   readonly notes: string[] = []; // why a block did not act, for debugging
 
-  constructor({ adjustGround = false, tuning = { ...defaults } }: { adjustGround?: boolean; tuning?: EnemyTuning } = {}) {
+  constructor({ adjustGround = false, attacks = false, tuning = { ...defaults } }:
+      { adjustGround?: boolean; attacks?: boolean; tuning?: EnemyTuning } = {}) {
     this.tuning = tuning;
+    if (attacks) this.assault = new Assault();
     if (adjustGround) this.ground = new GroundAdjustment();
   }
 
-  step(snapshot: Snapshot | Observation): AiOrder[] {
+  step(snapshot: Snapshot | Observation): GeneralOrder[] {
     // Battle has already built the observation to measure the front and exposure.
     const s = "blue" in snapshot ? snapshot : observeForces(snapshot);
     const { orders, claimed, reserved } = this.updateTasks(s);
@@ -144,7 +189,11 @@ export class EnemyGeneral {
       this.tasks.set(u.index, { kind: "turning", hold: u.state === UnitState.Defending });
       orders.set(u.index, turn);
     }
-    const out: AiOrder[] = [];
+    for (const order of this.assault && s.blue.length ? this.assault.plan(s) : []) {
+      this.tasks.delete(order.index);
+      orders.set(order.index, order);
+    }
+    const out: GeneralOrder[] = [];
     for (const u of s.blue) {
       const order = orders.get(u.index);
       if (!order) continue;
@@ -158,7 +207,7 @@ export class EnemyGeneral {
     const active = new Set(s.blue.map(u => u.index));
     for (const index of this.tasks.keys()) if (!active.has(index)) this.tasks.delete(index);
 
-    const claimed = new Set<number>(), reserved = new Set<number>(), orders = new Map<number, AiOrder>();
+    const claimed = new Set<number>(), reserved = new Set<number>(), orders = new Map<number, GeneralOrder>();
     for (const u of s.blue) {
       if (u.state === UnitState.Charging) claimed.add(u.target);
       const task = this.tasks.get(u.index);

@@ -1,13 +1,16 @@
 // A campaign's fight, as the host asks for it and as it comes back: who the fighters are, never which of a native
 // program's slots, colours or sockets they had. scripts/campaign/encounter.ts maps the one to the other.
+import type { Command } from "../battle/model.ts";
+import { validCommand } from "../battle/skirmish.ts";
 import type { MeleeOutcome } from "../fight/protocol.ts";
 
 export type Controller = { by: "human"; player: string } | { by: "ai" };
 /**
  * What he does in this step: fights in person (of two enemies in a castle or a home, as its intruder or its owner),
- * or directs the guards from away, his own character in no danger.
+ * or directs the guards from away, his own character in no danger. In a battle he commands his side's army, or is an
+ * ally whose men are under that command.
  */
-export type Part = "fighter" | "intruder" | "owner" | "guards";
+export type Part = "fighter" | "intruder" | "owner" | "guards" | "commander" | "ally";
 export type Participant = {
   household: string;
   character: string;
@@ -29,11 +32,25 @@ export type MeleeStep = { kind: "melee"; mission: number; difficulty: number;
   alone?: boolean;
   /** Whom the mission may ask to duel at its end. */
   lord?: string };
+/** Men a household brings to a side, its commander's own or lent to him. */
+export type Force = { owner: string; side: string; troops: number };
+export type BattleStep = { kind: "battle";
+  /** The side that marches on the other. */
+  attacker: string;
+  /** The defenders' castle is behind them. */
+  castle?: boolean;
+  /** 1 to 3, samurai to daimyo: how many men a strength fields, and in which formations. One for both, as in RP. */
+  rank: 1 | 2 | 3;
+  /** By character, from 1 to 128, human or AI alike: no difficulty changes it. */
+  commanders: Record<string, { generalship: number }>;
+  forces: Force[];
+  /** Sides of peasants or robbers: fewer units and lighter formations. */
+  irregulars?: string[] };
 export type EncounterRequest = StepId & {
   seed: number;
   objective: string;
   participants: Participant[];
-  setup: DuelStep | MeleeStep;
+  setup: DuelStep | MeleeStep | BattleStep;
 };
 
 export type Fate = "survived" | "fell" | "withdrew" | "surrendered";
@@ -42,13 +59,15 @@ export type ParticipantResult = { household: string; character: string; fate: Fa
   wounds: number };
 export type EncounterResult = StepId & {
   objective: string;
-  kind: "duel" | "melee";
+  kind: "duel" | "melee" | "battle";
   /** The side that had its way, or null: a draw, or a mission given up with nobody to gain by it. */
   winner: string | null;
   participants: ParticipantResult[];
   /** A melee's men without a character. */
   guards?: { felled: number; total: number };
   escaped?: boolean;
+  /** A battle's, in the request's order. Men who left the field are not lost. */
+  forces?: (Force & { lost: number })[];
   /** The duel the mission asks for next: who may fight it, and their opponent. */
   duel?: { challengers: string[]; opponent?: string };
 };
@@ -81,8 +100,16 @@ export function duelSkill(swordsmanship: number): number {
 const same = (a: StepId, b: StepId) =>
   a.world === b.world && a.action === b.action && a.encounter === b.encounter && a.step === b.step && a.attempt === b.attempt;
 
+/** A commander's: his formation and whether he is ready for the battle, then his orders. */
+export type BattleControl = { type: "next" | "previous" | "mirror" | "ready" | "withdraw" } | { type: "command"; order: Command };
+export function validControl(input: unknown): input is BattleControl {
+  if (!input || typeof input !== "object" || !("type" in input)) return false;
+  return input.type === "command" ? "order" in input && validCommand(input.order)
+    : ["next", "previous", "mirror", "ready", "withdraw"].includes(input.type as string);
+}
 /** Controls for one step: anything of another step, attempt or player, or out of order, is refused. */
-export type EncounterInput = StepId & { seq: number; character: string; held: number; tapped: number; guard?: number };
+export type EncounterInput = StepId & { seq: number; character: string } &
+  ({ held: number; tapped: number; guard?: number } | { battle: BattleControl });
 
 /** The one step under way, and what has been settled: each result counts once. One encounter at a time. */
 export class EncounterLedger {
@@ -105,8 +132,12 @@ export class EncounterLedger {
   }
   accepts(player: string, input: EncounterInput): boolean {
     const bits = (n: number) => Number.isInteger(n) && n >= 0 && n < 64;
-    if (!this.#open || !same(this.#open, input) || !bits(input.held) || !bits(input.tapped)) return false;
+    if (!this.#open || !same(this.#open, input)) return false;
+    const battle = this.#open.setup.kind === "battle";
+    if (battle ? !("battle" in input) || !validControl(input.battle)
+        : !("held" in input) || !bits(input.held) || !bits(input.tapped)) return false;
     const who = this.#open.participants.find(p => p.character === input.character);
+    if (battle && who?.part !== "commander") return false;
     if (who?.controller.by !== "human" || who.controller.player !== player) return false;
     if (!Number.isSafeInteger(input.seq) || input.seq <= (this.#seqs.get(input.character) ?? 0)) return false;
     this.#seqs.set(input.character, input.seq);
@@ -123,4 +154,6 @@ export class EncounterLedger {
 
 /** What each native program tells at its end, by role. */
 export type DuelEnd = { wounds: number[]; fell: number; withdrew: number };
+/** The army left on the field, and everybody's men when it began and now, those who fled it included. */
+export type BattleEnd = { standing: 0 | 1 | null; withdrew: boolean[]; started: number[]; left: number[] };
 export type MeleeEnd = MeleeOutcome & { loser: number; loserFell: boolean; wounds: number[] };

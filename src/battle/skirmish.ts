@@ -3,6 +3,16 @@ import type { BattleFrame, Command, Side } from "./model.ts";
 export const colors = { B: "Red", A: "Blue" } as const;
 export const opposite = (side: Side) => side === "B" ? "A" : "B";
 export const socketPath = "/skirmish";
+const index = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 24;
+export function validCommand(order: unknown): order is Command {
+  if (!order || typeof order !== "object") return false;
+  const { kind, units, point, target } = order as Command;
+  if (!Array.isArray(units) || !units.length || units.length > 24 || !units.every(index)) return false;
+  if (kind === "move" || kind === "strafe") return !!point && Number.isFinite(point.x) && Number.isFinite(point.y);
+  if (kind === "attack") return index(target);
+  return kind === "stop" || kind === "reform";
+}
+
 export type SkirmishInput =
   | { type: "join"; side?: Side; seed?: number; code?: string }
   | { type: "command"; order: Command }

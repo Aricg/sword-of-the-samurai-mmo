@@ -15,9 +15,14 @@
    int16_t shared36, sharedSound; // shared block values read during the battle (+36 unused here, +310)
 +  int16_t redRanks; // local skirmish: offset of blue's first rank (0 in single player)
  } BattleState;
-@@ -174,3 +177,7 @@
+@@ -174,3 +177,12 @@
  int battle_step(BattleState *b, const BattleKeys *keys);
  
++// Campaign battles: either army (enemy: 0 or 1) can be irregulars, pick its formation as the AI or leave the field.
++void battle_irregulars(BattleState *b, int enemy);
++int battle_choose_formation(BattleState *b, int enemy);
++void battle_withdraw(BattleState *b, int enemy);
++
 +void fieldwork_figure(int x, int y, int sprite, int viewers);
 +void fieldwork_orders(BattleState *b);
 +void fieldwork_morale(BattleState *b);
@@ -32,7 +37,41 @@
 +static int on_map(const U *u) { return (uint16_t)u->x < (FIELD_WIDTH * 16 + 1) && (uint16_t)u->y < (FIELD_HEIGHT * 16 + 1); }
  
  // stop where it is (1000:2C86); refused for fleeing units already off the map
-@@ -1048,4 +1048,7 @@
+@@ -633,6 +633,7 @@
+     u->state = 13;
+     u->target = (int16_t)e;
+-    u->counter = (int16_t)side(o);
+-    if (o->state == 13) o->counter = (int16_t)side(u);
++    // (red strikes a step sooner than blue, which wins him three battles in five: two commanders both strike at once)
++    u->counter = b->redRanks ? 8 : (int16_t)side(o);
++    if (o->state == 13) o->counter = b->redRanks ? 8 : (int16_t)side(u);
+     if (o->state == 14) stop(o);
+     return 1;
+@@ -956,4 +957,23 @@
+ }
+ 
++// retreat_all for either army, each towards its own edge. Called every step: whoever stops on the way flees again.
++void battle_withdraw(S *b, int enemy)
++{
++  for (int i = 1; i <= b->units; i++)
++  {
++    U *u = &b->u[i];
++    if (!side(u) != !enemy || u->state == 0 || u->state == 11) continue;
++    u->state = 11;
++    u->morale = u->target = 0;
++    u->facing = u->destFacing = enemy ? -0x4000 : 0x4000;
++    while (!step_forward(b, u))
++      if (--u->men < 1)
++      {
++        destroy(u);
++        break;
++      }
++  }
++}
++
+ static void run_state(S *b, U *u)
+ {
+@@ -1048,4 +1068,7 @@
    int sum = 0, cells = 0;
    int n = figures(u);
 +  // 1000:49F7: round to the nearest of eight drawings, including the turn into contact.
@@ -40,7 +79,7 @@
 +  int sprite = u->spriteBase + (heading >> 13);
    for (int f = 0; f < n; f++)
    {
-@@ -1056,8 +1059,8 @@
+@@ -1056,8 +1079,8 @@
      unsigned r0 = (uint16_t)(((int16_t)(py - 5) >> 2) + 2), r1 = (uint16_t)(((int16_t)(py + 4) >> 2) + 2);
      if (c0 >= BATTLE_MAP_W || r0 >= BATTLE_MAP_H) continue;
 -    if (c1 > 0x53) c1 = 0x53;
@@ -52,20 +91,20 @@
 +    int draw = 1, viewers = b->redRanks ? 3 : 1;
      if (type(u) != 6 && type(u) != 5)
      {
-@@ -1084,4 +1087,6 @@
+@@ -1084,4 +1107,6 @@
        }
 +      else if (b->redRanks)
 +        viewers = side(u) ? 2 : 1; // each commander can see their own concealed figures
        else if (side(u) != 0)
          draw = 0;  // an enemy hidden in the woods
      }
-@@ -1105,4 +1110,5 @@
+@@ -1105,4 +1130,5 @@
        }
      }
 +    if (draw) fieldwork_figure(px, py, sprite, viewers);
      int dv = terrain_divisor(b, type(u), px, py);
      if (divisor < dv) divisor = dv;
-@@ -1117,4 +1123,15 @@
+@@ -1117,4 +1143,15 @@
    u->speed = (int16_t)(type_word(type(u), T_SPEED) / divisor);
    u->open = 0;
 +  // 1000:4E3F: the player's number follows its figures in the draw list.
@@ -81,7 +120,7 @@
 +  }
  }
  
-@@ -1131,6 +1148,6 @@
+@@ -1131,6 +1168,6 @@
  static void cursor_move(S *b, int dx, int dy)
  {
 -  b->cursorX = clamp16(b->cursorX + dx * 4, 8, 0x13A);
@@ -90,13 +129,13 @@
 +  b->cursorY = clamp16(b->cursorY + dy * 4, 3, FIELD_HEIGHT - 9);
    render_logic(b);
  }
-@@ -1310,4 +1327,5 @@
+@@ -1310,4 +1347,5 @@
      if (b->u[i].state != 0) unit_pass(b, &b->u[i]);
    render_logic(b);
 +  fieldwork_orders(b);
    // the formation's route units march at the pace of the slowest
    b->groupSpeed = 0x630;
-@@ -1326,4 +1344,5 @@
+@@ -1326,4 +1364,5 @@
      if (b->u[i].state != 0) morale_mods(b, &b->u[i]);
    keys_after(b, keys, 3);
 +  fieldwork_morale(b);
@@ -215,20 +254,59 @@
 +    u->wp2X = (int16_t)(FIELD_WIDTH * 16 - u->wp2X);
      u->facing = (int16_t)(-0x8000 - u->facing);
      u->destFacing = (int16_t)(-0x8000 - u->destFacing);
+@@ -612,4 +631,38 @@
+ }
+ 
++// the army as a band of peasants or robbers: battle types 3 and 7's, for either side
++void battle_irregulars(S *b, int enemy)
++{
++  if (enemy)
++  {
++    b->enemyColumn = 0;
++    b->enemyVariant = variant(b->enemyRank, b->enemySize, 0);
++    b->enemyMen = men_on_field(b, 1);
++  }
++  else
++  {
++    b->playerColumn = 0;
++    b->playerVariant = variant(b->rank, b->playerSize, 0);
++    b->playerMen = men_on_field(b, 0);
++  }
++}
++
++// battle_choose_enemy_formation for either army, among the three formations of its present one's role
++int battle_choose_formation(S *b, int enemy)
++{
++  int16_t *formation = enemy ? &b->enemyFormation : &b->playerFormation, *mirror = enemy ? &b->enemyMirror : &b->playerMirror;
++  int best = -999, pick = -1, first = *formation / 3 * 3;
++  for (int c = 0; c < 6; c++)
++  {
++    b->units = 0;
++    place_army(b, enemy, enemy ? b->enemyMen : b->playerMen, first + c / 2, enemy ? b->enemyVariant : b->playerVariant, c % 2);
++    int s = score_terrain(b);
++    if (best < s) best = s, pick = c;
++  }
++  *formation = (int16_t)(first + (pick < 0 ? 0 : pick / 2));
++  *mirror = (int16_t)(pick < 0 ? 0 : pick % 2);
++  return pick != -1;
++}
++
+ void battle_place_armies(S *b)
+ {
 --- battleexe_core.c
 +++ battleexe_core.c
 @@ -12,2 +12,3 @@
  // ---- recompiled bodies
 +static u16 fieldwork_key(void);
  static void a_1000_0012(void);
-@@ -305,4 +305,6 @@
+@@ -305,4 +306,6 @@
    PUSH(0x0040); a_1000_0c5a();                                 // 003d call 0xc5a
    PUSH(0x0043); a_1000_48ce();                                 // 0040 call 0x48ce
 +  extern int fieldwork_run(u16 (*key)(void));
 +  if (fieldwork_run(fieldwork_key)) goto L_0112;
  L_0043:   PUSH(0x0046); a_1000_51de();                                 // 0043 call 0x51de
    PUSH(0x0049); a_1000_3e52();                                 // 0046 call 0x3e52
-@@ -3822,3 +3822,10 @@
+@@ -3822,3 +3825,10 @@
  
 +static u16 fieldwork_key(void)
 +{

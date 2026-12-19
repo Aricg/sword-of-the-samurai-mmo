@@ -103,12 +103,13 @@ then run the same test with an AI opponent on either side. Use the same
 interface for melee and battle before building the world. A scripted host
 can exercise all three without a campaign UI or a running RP session.
 
-**Progress.** The duel checkpoint is done and melee uses the same interface.
+**Progress.** Duels, melees and battles all run from a campaign request.
 [Requests, results and the ledger](src/campaign/encounter.ts) name characters
 only. [The adapter](scripts/campaign/encounter.ts) maps them to native roles
-and starts the worker. See [Campaign encounters](HANDOFF.md#campaign-encounters).
-**Next:** the battle adapter, AI samurai in a melee, then a room that plays a
-request with real clients.
+and starts the fight. [Battles](scripts/campaign/battle.ts) run on the host's
+thread. See [Campaign encounters](HANDOFF.md#campaign-encounters).
+**Next:** AI samurai in a melee and entering one wounded, then a room that
+plays a request with real clients.
 
 ### Separate the mission from who plays it
 
@@ -133,7 +134,7 @@ with adapters that accept the following data from the host.
   from character IDs. Map them at the adapter boundary. A castle owner can
   be role 1 during an intrusion and role 0 in a night attack at home.
   Preserve identity across slot changes, controller changes and linked fights.
-  *Done for duel and melee. Battle and client colors remain.*
+  *Done for all three adapters. Client colors remain.*
 - [ ] Have the host choose the setup, assign roles and derive each step's seed
   from the campaign seed, action sequence and step. Validate encounter,
   attempt, role, sequence, phase and controls. Send each player only their
@@ -158,7 +159,7 @@ Using those two flags alone could kill the winner's character.
   request, `+52` escape, `+56` kills and `+78` guards. Battle reuses `+56` and
   `+58` for enemy and player losses. Compare `BATTLE.EXE`'s `486A/0446` and
   RP's `23BB:00BA` scaling before updating troop totals.
-- [ ] Adapt [Fieldwork](native/fieldwork.c) to accept campaign parameters
+- [x] Adapt [Fieldwork](native/fieldwork.c) to accept campaign parameters
   alongside the fixed skirmish preset. Preserve castle placement, valid
   attacker and defender formations, each commander's visibility and the
   two Ready states. AI armies choose a formation and ready automatically.
@@ -166,6 +167,8 @@ Using those two flags alone could kill the winner's character.
   one-sided difficulty bonuses. `battle_read_parameters` replaces enemy
   generalship for types 0–3 and 7 even at neutral difficulty. Test those
   explicitly with asymmetric forces and swap sides.
+  *Uses types 4, 5, 8 and 9, which keep both generalships. Two commanders
+  also strike at once on meeting, where the original favors red.*
 - [x] Adapt the duel decision table for either seat. With the seats swapped,
   the same characters get the same fight. The AI never withdraws.
   **Departure from solo RP:** an AI's skill is its character's own
@@ -173,8 +176,8 @@ Using those two flags alone could kill the winner's character.
   difficulty and puts any weaker opponent at top skill.
 - [ ] Enter a melee wounded, and see a real mission 5 ask for its duel. The
   wounded handoff is tested with a made-up melee ending and a native duel.
-- [ ] Test AI control from either side. Adapt the
-  [army general](src/battle/enemy.ts) for mirrored roles. Preserve native
+- [ ] Test AI control from either side. The
+  [army general](src/battle/enemy.ts) leads either army and presses an attack. Preserve native
   guard behavior. A samurai needs separate logic to pursue the objective
   or withdraw. Keep unsupported takeovers resumable as described in 3B.
 

@@ -95,10 +95,14 @@
 
 <form id="lan-join" hidden>
   <h1>OpenSamurai</h1>
-  <p>Enter the host’s skirmish code to join the battle.</p>
+  <p>Enter the host’s code to join.</p>
   <div class="row">
-    <input id="lan-code" aria-label="Skirmish code" placeholder="Skirmish code" required maxlength="8" autocomplete="off" />
-    <button class="primary">Join skirmish</button>
+    <input id="lan-code" aria-label="Join code" placeholder="Join code" required maxlength="8" autocomplete="off" />
+    <select id="lan-mode" aria-label="Mode">
+      <option value="skirmish">Skirmish</option>
+      <option value="duel">Duel</option>
+    </select>
+    <button class="primary">Join</button>
   </div>
   <p id="lan-status" role="status"></p>
 </form>
@@ -128,6 +132,7 @@
   <div class="row">
     <button id="play" class="primary" disabled>Play</button>
     <a id="skirmish" class="button" href="?skirmish=red">Multiplayer skirmish</a>
+    <a class="button" href="?duel=red">Multiplayer duel</a>
   </div>
   <small>
     The files stay in this browser (IndexedDB), with your saved games. Keep the manual at hand for the crest
@@ -203,6 +208,28 @@
       <a id="leave" href="./" hidden>Leave skirmish</a>
     </footer>
   </aside>
+  <aside id="duel" class="panel" hidden aria-label="Duel">
+    <header><span id="duel-title"></span><small id="duel-phase" role="status"></small></header>
+    <section>
+      <div id="duel-status" role="status"></div>
+      <div id="duel-invitation"><div id="duel-code"></div><a id="duel-invite" target="_blank" rel="noopener"></a></div>
+    </section>
+    <section class="fighters" aria-label="Wounds">
+      <div class="blue"><strong id="duel-blue"></strong><small>top</small><span id="duel-blue-wounds"></span></div>
+      <div class="red"><strong id="duel-red"></strong><small>bottom</small><span id="duel-red-wounds"></span></div>
+    </section>
+    <section id="duel-lobby">
+      <button id="duel-arena"></button>
+      <button class="begin" id="duel-ready"></button>
+    </section>
+    <section id="duel-actions" hidden>
+      <div class="actions"><button id="duel-pause"></button><button id="duel-resign">Resign</button></div>
+    </section>
+    <footer>
+      <p id="duel-help"></p>
+      <a href="./">Leave duel</a>
+    </footer>
+  </aside>
 </main>
 
 <div id="fell" role="dialog" aria-label="You have fallen" hidden>
@@ -218,5 +245,5 @@
   <div class="row"><button onclick="location.reload()">Back</button></div>
 </div>
 
-<script type="module" src="/src/main.ts"></script>
+<script type="module" src="/src/start.ts"></script>
 </html>

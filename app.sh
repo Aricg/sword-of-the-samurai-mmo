@@ -30,6 +30,15 @@ find_servers() {
   done <<< "$processes"
 }
 
+# Open each URL in its own new Google Chrome window (the default browser if
+# Chrome is missing), so both sides of a match can be tested side by side.
+open_chrome() {
+  local url
+  for url in "$@"; do
+    open -na "Google Chrome" --args --new-window "$url" 2>/dev/null || open "$url"
+  done
+}
+
 server_port() {
   /usr/sbin/lsof -nP -a -p "$1" -iTCP -sTCP:LISTEN -Fn 2>/dev/null |
     awk '/^n/ {sub(/^.*:/, ""); print; exit}'
@@ -46,7 +55,7 @@ report() {
     if [[ -n "$port" ]]; then
       if $lan; then
         echo "OpenSamurai LAN is running (PID $pid)."
-        if [[ -r "$log" ]]; then grep -E '^(Red:|Blue:|Or open )' "$log" || true; fi
+        if [[ -r "$log" ]]; then grep -E '^(Red:|Blue:|Duel |Or open )' "$log" || true; fi
       else
         echo "OpenSamurai is running at http://localhost:$port/ (PID $pid)."
       fi
@@ -57,8 +66,8 @@ report() {
 }
 
 usage() {
-  echo "Usage: ./app.sh {start [--skirmish] [--no-sound] [dev options]|stop|status}" >&2
-  echo "       ./app.sh {start|stop|status} --lan [--no-open] [--game DIR] [--host IP] [--port N]" >&2
+  echo "Usage: ./app.sh {start [--skirmish|--duel] [--no-sound] [dev options]|stop|status}" >&2
+  echo "       ./app.sh {start|stop|status} --lan [--duel] [--no-open] [--game DIR] [--host IP] [--port N]" >&2
   exit 2
 }
 
@@ -67,6 +76,7 @@ case "$action" in
   start)
     quiet=false
     skirmish=false
+    duel=false
     open_game=true
     game_query='play&career&'
     dev_args=()
@@ -74,6 +84,7 @@ case "$action" in
       case "$1" in
         --no-sound) quiet=true; shift; continue ;;
         --skirmish) skirmish=true; shift; continue ;;
+        --duel) duel=true; shift; continue ;;
         --no-open) open_game=false; if $lan; then shift; continue; fi ;;
         --no-game) game_query='' ;;
         --game)
@@ -88,33 +99,48 @@ case "$action" in
       shift
     done
 
+    # Every start opens two Chrome windows for testing: Red and Blue for a
+    # skirmish or LAN match, otherwise two copies of the game.
     report_start() {
       report
+      local first second
       if $lan; then
-        if $open_game && [[ -r "$log" ]]; then
-          local red
-          red=$(awk '/^Red:/ {print $2; exit}' "$log")
-          if [[ -n "$red" ]]; then open "$red"; fi
-        fi
-      elif $quiet || $skirmish; then
+        [[ -r "$log" ]] || return 0
+        local prefix=''
+        if $duel; then prefix='Duel '; fi
+        first=$(sed -n "s/^${prefix}Red: *//p" "$log")
+        second=$(sed -n "s/^${prefix}Blue: *//p" "$log")
+        [[ -n "$first" && -n "$second" ]] || return 0
+      else
         local port url
         port=$(server_port "${servers[0]}")
         [[ -n "$port" ]] || { echo "Try again once the server is listening." >&2; return 1; }
-        if $skirmish; then
-          url="http://localhost:$port/?skirmish"
-          echo "Local skirmish: $url"
+        if $skirmish || $duel; then
+          local mode=skirmish
+          if $duel; then mode=duel; fi
+          first="http://localhost:$port/?$mode=red"
+          second="http://localhost:$port/?$mode=blue"
+          echo "Local $mode, Red:  $first"
+          echo "Local $mode, Blue: $second"
         else
-          url="http://localhost:$port/?${game_query}sound=N"
-          echo "Sound off: $url"
+          if $quiet; then
+            url="http://localhost:$port/?${game_query}sound=N"
+            echo "Sound off: $url"
+          else
+            url="http://localhost:$port/"
+            if [[ -n "$game_query" ]]; then url+="?${game_query%&}"; fi
+          fi
+          first=$url
+          second=$url
         fi
-        if $open_game; then open "$url"; fi
       fi
+      if $open_game; then open_chrome "$first" "$second"; fi
     }
 
     find_servers
     if (( ${#servers[@]} )); then report_start; exit 0; fi
-    # Open the requested URL in report_start for both new and reused servers.
-    if ! $lan && { $quiet || $skirmish; }; then dev_args+=(--no-open); fi
+    # report_start opens the two Chrome windows for both new and reused servers.
+    if ! $lan; then dev_args+=(--no-open); fi
     command -v node >/dev/null || { echo "Node.js is required." >&2; exit 1; }
     [[ -d node_modules/tsx && -d node_modules/vite ]] || { echo "Run npm ci first." >&2; exit 1; }
     pid=$(node -e '

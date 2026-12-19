@@ -6,6 +6,7 @@
 // browser its event loop back (emscripten_sleep), so the page draws and takes keys meanwhile.
 //
 // main(argc, argv): /game [/NT] [/CAREER] [/FIELDWORK] [/AA|/AI|/AT|/AN]
+// /VERSUS=background [/WOUNDED=bits]: one duel between two human fighters (native/duel_versus.c)
 // /CAREER: straight to Career Choices, without the title, its music and the credits (for development)
 #include <emscripten.h>
 #include <stdbool.h>
@@ -18,6 +19,7 @@
 
 #include "asm2c.h"
 #include "battleexe.h"
+#include "duel_versus.h"
 #include "game.h"
 #include "meleeexe.h"
 #include "shared.h"
@@ -136,6 +138,10 @@ static void pump(void)
 // keyboard) at least every so often, so that the page never freezes
 static double lastYield;
 static uint64_t now_us(void *ctx);
+// The play server's clock (scripts/duel-worker.mjs), which stops while a fight is paused; else the browser's.
+EM_JS(double, web_now, (void), { return Module.clock ? Module.clock.now() : performance.now(); });
+// How long to sleep before looking at that clock again, 0 once it has reached `until` (both in milliseconds).
+EM_JS(double, web_wait, (double until), { return Module.clock.wait(until); });
 static void yield_if_due(double ms)
 {
   double n = emscripten_get_now();
@@ -154,11 +160,17 @@ static uint64_t now_us(void *ctx)
   (void)ctx;
   if (careerPending) shared_set_w(0x31C, 1), careerPending = false;
   yield_if_due(50);
-  return (uint64_t)(emscripten_get_now() * 1000.0);
+  return (uint64_t)(web_now() * 1000.0);
 }
 static void sleep_until(void *ctx, uint64_t t)
 {
   (void)ctx;
+  if (duel_versus)
+  {
+    for (double ms; (ms = web_wait((double)t / 1000.0)) > 0;) emscripten_sleep((unsigned)ms);
+    yield_if_due(12);
+    return;
+  }
   uint64_t n = (uint64_t)(emscripten_get_now() * 1000.0);
   if (t > n + 1000)
   {
@@ -250,6 +262,11 @@ const uint8_t *vga_page_rgba(const uint8_t *vram, bool transparent)
   return rgba;
 }
 
+// A fight for the play server: the 320x200 colour numbers and the palette (256 x 3, 0-63), which compress well.
+EM_JS(void, web_duel_frame, (const uint8_t *pixels, const uint8_t *palette), {
+  Module.onDuelFrame(HEAPU8.subarray(pixels, pixels + 64000), HEAPU8.subarray(palette, palette + 768));
+});
+
 static void present(void *ctx)
 {
   (void)ctx;
@@ -260,6 +277,11 @@ static void present(void *ctx)
   {
     vga_render(planar, asm_dac);
     vram = planar;
+  }
+  if (duel_versus)
+  {
+    web_duel_frame(vram, asm_dac[0]);
+    return;
   }
   const uint8_t *rgba = vga_page_rgba(vram, false);
   const uint8_t *ds = vga.planar && in_melee() ? far_ptr(MELEE_DS, 0) : NULL;
@@ -304,6 +326,8 @@ int main(int argc, char **argv)
     else if (!strcasecmp(argv[k], "/NT")) host.noTitle = true;
     else if (!strcasecmp(argv[k], "/CAREER")) careerPending = true;
     else if (!strncasecmp(argv[k], "/SEED=", 6)) host.seed = strtoull(argv[k] + 6, NULL, 0); // repeat a run (?seed=N)
+    else if (!strncasecmp(argv[k], "/VERSUS=", 8)) duel_versus = true, duel_versus_background = atoi(argv[k] + 8) % 3;
+    else if (!strncasecmp(argv[k], "/WOUNDED=", 9)) duel_versus_wounded = atoi(argv[k] + 9) & 3;
     else if (!strncasecmp(argv[k], "/BATTLETYPE=", 12)) fieldwork_battle_type = atoi(argv[k] + 12) % 10; // ?battletype=N
     else if (argv[k][0] == '/' && (argv[k][1] == 'A' || argv[k][1] == 'a') && argv[k][2])
       host.sound = (char)(argv[k][2] & ~0x20);

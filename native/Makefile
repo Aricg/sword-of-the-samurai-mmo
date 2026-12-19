@@ -6,7 +6,7 @@ OBJ := build/obj
 OUT := src/generated/opensamurai.mjs
 
 GAME := $(wildcard $(SOURCE)/*.c)
-OBJS := $(patsubst $(SOURCE)/%.c,$(OBJ)/%.o,$(GAME)) $(OBJ)/host.o $(OBJ)/compat.o $(OBJ)/fieldwork.o
+OBJS := $(patsubst $(SOURCE)/%.c,$(OBJ)/%.o,$(GAME)) $(OBJ)/host.o $(OBJ)/compat.o $(OBJ)/fieldwork.o $(OBJ)/duel_versus.o
 
 CFLAGS := -std=gnu11 -O2 -Wall -Wfatal-errors -I $(SOURCE) -Wno-unused-function
 # (see native/compat.c)
@@ -36,6 +36,19 @@ $(BATTLE)/.ready: native/battle.patch $(addprefix $(SOURCE)/,$(BATTLE_FILES))
 $(OBJ)/battle.o $(OBJ)/battle_setup.o $(OBJ)/battleexe_core.o: $(OBJ)/%.o: $(BATTLE)/.ready $(wildcard $(SOURCE)/*.h)
 	@mkdir -p $(OBJ)
 	emcc $(CFLAGS) -c $(BATTLE)/$*.c -o $@
+
+DUEL := build/duel
+DUEL_FILES := duelexe_core.c game.c
+$(DUEL)/.ready: native/duel.patch $(addprefix $(SOURCE)/,$(DUEL_FILES))
+	@mkdir -p $(DUEL)
+	cp $(addprefix $(SOURCE)/,$(DUEL_FILES)) $(DUEL)/
+	patch -d $(DUEL) -p0 -F0 < native/duel.patch
+	touch $@
+
+$(OBJ)/duelexe_core.o $(OBJ)/game.o: $(OBJ)/%.o: $(DUEL)/.ready native/duel_versus.h $(wildcard $(SOURCE)/*.h)
+	@mkdir -p $(OBJ)
+	emcc $(CFLAGS) -I native -c $(DUEL)/$*.c -o $@
+$(OBJ)/host.o $(OBJ)/duel_versus.o: native/duel_versus.h
 
 $(OBJ)/fieldwork.o: $(BATTLE)/.ready
 $(OBJ)/fieldwork.o: CFLAGS := -I $(BATTLE) $(CFLAGS)

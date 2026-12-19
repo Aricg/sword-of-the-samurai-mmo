@@ -35,7 +35,7 @@ try {
       assert.equal((await context.request.get(lan.origin + path)).status(), 404);
     const rejected = await guest.newPage();
     await rejected.goto(lan.origin + "/#INVALID");
-    await rejected.getByText(/Check the skirmish code/).waitFor();
+    await rejected.getByText(/Check the join code/).waitFor();
     await rejected.close();
 
     // Even an authenticated connection must send a well-formed command.

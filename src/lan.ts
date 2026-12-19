@@ -1,21 +1,36 @@
-// The LAN bundle needs only the command UI, renderer and WebSocket client.
+// The LAN bundle needs only the multiplayer clients.
 import { BattleView } from "./battle/view.ts";
 import { joinSkirmish } from "./battle/skirmish-client.ts";
+import { joinDuel } from "./duel/client.ts";
 
 const el = (id: string) => document.getElementById(id)!;
 const form = el("lan-join") as HTMLFormElement;
 const input = el("lan-code") as HTMLInputElement;
 const status = el("lan-status");
+const mode = el("lan-mode") as HTMLSelectElement;
+const params = new URLSearchParams(location.search);
+mode.value = params.has("duel") ? "duel" : "skirmish";
 const code = location.hash.slice(1).toUpperCase();
 el("setup").hidden = true;
 form.hidden = false;
 form.onsubmit = e => {
   e.preventDefault();
-  location.replace(location.pathname + location.search + "#" + encodeURIComponent(input.value.trim().toUpperCase()));
+  // (the seat a link asks for, unless the other mode was chosen)
+  const search = params.has(mode.value) ? location.search : "?" + mode.value;
+  location.replace(location.pathname + search + "#" + encodeURIComponent(input.value.trim().toUpperCase()));
   location.reload();
 };
+function retry(reason: string) {
+  el("screen").hidden = true;
+  status.textContent = reason;
+  form.hidden = false;
+  input.focus();
+}
 if (!code) input.focus();
-else {
+else if (params.has("duel")) {
+  status.textContent = "Connecting to the duel…";
+  joinDuel(params, retry, code);
+} else {
   status.textContent = "Connecting to the skirmish…";
   let matchKey: (code: string) => void;
   const key = (e: KeyboardEvent, down: boolean) => {
@@ -30,12 +45,9 @@ else {
   const battle = new BattleView(code => key(new KeyboardEvent("keydown", { code }), true));
   addEventListener("keydown", e => key(e, true));
   addEventListener("keyup", e => key(e, false));
-  matchKey = joinSkirmish(battle, new URLSearchParams(location.search), reason => {
+  matchKey = joinSkirmish(battle, params, reason => {
     battle.end();
-    el("screen").hidden = true;
-    status.textContent = reason;
-    form.hidden = false;
-    input.focus();
+    retry(reason);
   }, code);
   Object.assign(globalThis, { openSamurai: { battle } });
 }

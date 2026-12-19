@@ -30,6 +30,12 @@ careers to the AI after a grace period.
 
 ## 1. Ship the duel first
 
+**Status: playable (2026-12-19).** See [HANDOFF.md](HANDOFF.md#duels) for how it
+is built. Changed from this plan: human duels resolve both fighters together in
+`native/duel_versus.c`, because the native loop lets the bottom fighter win every
+simultaneous strike. Chance now decides those. Full compressed frames need only
+27 KB/s, so changed tiles were not needed.
+
 ### Reuse the skirmish host
 
 Start from `26fe407`. [The server](scripts/skirmish-server.ts) added in
@@ -38,24 +44,24 @@ Keep [the current skirmish](HANDOFF.md#multiplayer-skirmishes) playable
 throughout, including its 1.5× pace, deployment number keys, Ready prompt,
 Ctrl-click and feedback for early orders.
 
-- [ ] Extract the connection handling from `attachSkirmish`. Keep one upgrade
+- [x] Extract the connection handling from `attachSkirmish`. Keep one upgrade
   router for Vite dev, preview and [LAN](scripts/lan.ts). Preserve
   `/skirmish` and its wire format. Route new modes through a versioned
   `/play` connection. Retain origin and code checks, heartbeat, input limits
   and slow-client handling. The LAN listener rejects unknown upgrade paths
   today, so separate competing listeners would break the new modes.
-- [ ] Give each encounter its own ID, round, role assignments, clock, input
+- [x] Give each encounter its own ID, round, role assignments, clock, input
   buffers and final result. Keep Red (`B`) and Blue (`A`) inside the battle
   adapter. A socket identifies its player, and the server assigns their
   role for this fight. Validate the encounter, round, sequence, phase and
   allowed controls on every message. Clients never submit outcomes.
-- [ ] Share join, Ready, waiting, pause, reconnect, resign and rematch UI
+- [x] Share join, Ready, waiting, pause, reconnect, resign and rematch UI
   between [local tabs](src/main.ts) and [LAN](src/lan.ts). Add mode selection
   to `index.html`, `app.sh` and LAN invite links. Keep skirmish as the default
   for existing links. Two Ready votes start a standalone fight. A dropped
   seat freezes play. Closing both seats ends the match. A rematch starts a
   fresh round.
-- [ ] Send direction and held buttons on change, with a bounded refresh and
+- [x] Send direction and held buttons on change, with a bounded refresh and
   a latch for taps between samples. Sample both players together using the
   server clock. Clear held keys on blur, disconnect, pause and role changes.
   Ignore repeats for Ready and pause. Keep battle order queuing separate.
@@ -69,20 +75,20 @@ host files in memory and no saved game. Both produced 320×200 frames and
 responded to scripted input. Two human inputs and LAN latency still need
 testing.
 
-- [ ] Run one isolated WASM instance in a Node worker per active fight.
+- [x] Run one isolated WASM instance in a Node worker per active fight.
   Follow [native/Makefile](native/Makefile) and [native/battle.patch](native/battle.patch)
   to patch private build copies only. Add an explicit entry after the launcher
   initializes its drivers, timers and random source in `game.c`. Load a
   server-owned practice preset and call `run_duel`, later `run_melee`. Capture
   results before returning to the launcher. Use menu automation only in tests.
-- [ ] Reuse [GameHost](native/host.c), Asyncify and `onPresent`. Suspend
+- [x] Reuse [GameHost](native/host.c), Asyncify and `onPresent`. Suspend
   execution and exclude paused time from the game clock so reconnect cannot
   fast-forward combat. Copy frame bytes before the WASM callback returns.
   Send compressed, changed frames with a full frame on join or resume.
   Coalesce stale pictures while preserving input and result messages.
   Measure input-to-display delay, bandwidth and memory in two LAN profiles.
   If full frames queue up, send changed tiles with periodic full refreshes.
-- [ ] Load only required drivers, programs and catalogs from the host's
+- [x] Load only required drivers, programs and catalogs from the host's
   `--game` directory. Fail early with the missing filename. Keep game files,
   saves and dev routes off the LAN server. Guests need only a browser.
   Start silent like skirmish. Leave single-player sound and saves untouched.
@@ -93,17 +99,17 @@ The running program is `duelexe_core.c`. Use `duel.c` and `duel.h` as the
 readable guide to the same rules. Editing `duel_frame` alone would leave
 the browser's running duel unchanged.
 
-- [ ] Trace the fighter loop at `1000:0594`. At the `103C` dispatch, read
+- [x] Trace the fighter loop at `1000:0594`. At the `103C` dispatch, read
   each human fighter's own controls and enter the common transition logic.
   Keep the AI path at `0B08` for computer opponents. Apply human guard,
   recoil and hold rules to both human fighters. Remove the AI-only reaction
   and telegraph delays for the human opponent. Retain the native drawing
   and outcome routines.
-- [ ] Show the same arena with clear top and bottom labels. Arrows move in
+- [x] Show the same arena with clear top and bottom labels. Arrows move in
   screen directions, Space swings, either Shift or Backspace parries, Enter
   pauses. Transform the top fighter's axes once for the mirrored movement
   table. Keep the original seven video ticks per step (about 10 Hz).
-- [ ] Preserve lane checks, shoulder blows, knockback, falls and starting
+- [x] Preserve lane checks, shoulder blows, knockback, falls and starting
   wounds. Record wounds and retreat by fighter. The native retreat line is
   bottom-only. Give the top player an equivalent withdrawal rule and test
   both edges. Keep surrender distinct from falling in battle.

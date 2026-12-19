@@ -14,7 +14,7 @@ The reconstructed C game (`OpenSamurai/source`, unchanged) is compiled to WebAss
 
 ### Play across the local network
 
-1. On the host Mac, run `./app.sh start --lan`. It opens Red and prints both links and a join code. Add `--no-open` to print the links without opening a browser.
+1. On the host Mac, run `./app.sh start --lan`. It opens Red and Blue in two new Chrome windows and prints both links and a join code. Add `--no-open` to print the links without opening a browser.
 2. On the other computer, open the full Blue link, including the code after `#`. Alternatively, open the printed base address and enter the code after Red joins. The guest needs only a browser. Both computers must be able to reach each other on the same network.
 3. Choose formations and press **Ready** or Enter on both computers. Both armies start defensively, so give them orders to engage.
 4. Keep the host awake. Run `./app.sh status --lan` to see the links again and `./app.sh stop --lan` to stop hosting. Restarting generates a new code.
@@ -25,7 +25,16 @@ For a foreground server use `npm run lan` and stop it with Ctrl-C. Pass options 
 
 ### Play in two tabs
 
-Run `./app.sh start --skirmish` or open [Multiplayer skirmish](http://localhost:5173/?skirmish) on the local dev server. Click **Open Blue in a new tab**. The dev and LAN servers host separate matches. The dev and Vite preview browsers use their own local game data. A static copy of `dist` needs a matching WebSocket server for multiplayer.
+Run `./app.sh start --skirmish` to open Red and Blue in two Chrome windows, or open [Multiplayer skirmish](http://localhost:5173/?skirmish) on the local dev server. Click **Open Blue in a new tab**. The dev and LAN servers host separate matches. The dev and Vite preview browsers use their own local game data. A static copy of `dist` needs a matching WebSocket server for multiplayer.
+
+### Duels
+
+Run `./app.sh start --duel`, or `./app.sh start --lan --duel` for the network, to open both fighters in Chrome. The LAN server always hosts both modes: `?duel=red` and `?duel=blue` links are printed beside the skirmish ones, and the join form has a mode list. Red is the fighter at the bottom, Blue the one at the top. Arrows move by the directions of the screen, Space with a direction cuts, Shift or Backspace guards, Enter readies, pauses and resumes. Switching windows lets go of every key. A lost connection pauses the fight until someone resumes it. Duels are silent.
+
+- `scripts/play-server.ts` is the only upgrade handler. It routes `/skirmish` and the versioned `/play/1` to a room (`skirmish-server.ts`, `duel-room.ts`) and checks origin, code, heartbeat, size and rate.
+- `scripts/duel-worker.mjs` runs one WASM instance per fight through `duel-engine.mjs`. Its clock stops while paused. It sends changed screens as palette indices, and a slow client skips to the latest.
+- `native/duel.patch` and `native/duel_versus.c` (`/VERSUS=background`) replace the two fighters' turns in `1000:0594`. Everything else, including the AI duel, is the original code. Deliberate differences from the original: both fighters step before blows land, chance settles simultaneous blows, both start 30 pixels from their own retreat line, and overlapping bodies separate evenly.
+- `test/duel.test.ts` checks the rules on a clock that never waits. `test/duel-smoke.ts [--built | --lan RED_DUEL_URL]` checks two pages and prints the key-to-screen delay (about 120 ms) and bandwidth (about 27 KB/s a player).
 
 ### Controls and rules
 
@@ -97,7 +106,7 @@ Arrow keys and menu controls are unchanged.
 
 ## Commands
 
-Use `./app.sh start` to open the game and leave the dev server running in the background. `./app.sh status` shows its URL. `./app.sh stop` stops this checkout’s dev server, including one launched with `npm run dev`. Use `./app.sh start --no-sound` to open the game without sound for this launch only, even if the server is already running. Add `--no-open` to print the quiet link without opening a tab.
+Use `./app.sh start` to open the game in two Chrome windows for testing and leave the dev server running in the background. Every start opens two windows (Red and Blue for a skirmish or LAN match), including when the server is already running; `--no-open` opens none. `./app.sh status` shows its URL. `./app.sh stop` stops this checkout’s dev server, including one launched with `npm run dev`. Use `./app.sh start --no-sound` to open the game without sound for this launch only, even if the server is already running. Add `--no-open` to print the quiet link without opening a tab.
 
 ```sh
 npm ci                    # once

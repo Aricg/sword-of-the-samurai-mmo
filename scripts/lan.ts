@@ -1,4 +1,4 @@
-// A dedicated server for a trusted LAN. Build only the skirmish client in
+// A dedicated server for a trusted LAN. Build only the multiplayer clients in
 // memory so no Vite dev routes, source directories or game files are served.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { parseArgs } from "node:util";
 import { build } from "vite";
-import { attachSkirmish } from "./skirmish-server.ts";
+import { attachPlay } from "./play-server.ts";
 
 const { values } = parseArgs({ options: {
   host: { type: "string" }, port: { type: "string", default: "5174" },
@@ -28,7 +28,7 @@ const output = await build({
   build: { target: "es2022", write: false },
   plugins: [{
     name: "lan-client",
-    transformIndexHtml: { order: "pre", handler: html => html.replace("/src/main.ts", "/src/lan.ts") },
+    transformIndexHtml: { order: "pre", handler: html => html.replace("/src/start.ts", "/src/lan.ts") },
   }],
 });
 if (!("output" in output)) throw new Error("Expected a single client build.");
@@ -51,10 +51,12 @@ const server = createServer((req, res) => {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" });
   res.end(file.body);
 });
-await attachSkirmish(server, { code, host, gameDir: values.game });
+await attachPlay(server, { code, host, gameDir: values.game });
 server.listen(port, host, () => {
   const base = "http://" + host + ":" + port + "/";
   console.log("Red:  " + base + "?skirmish=red#" + code);
   console.log("Blue: " + base + "?skirmish=blue#" + code);
+  console.log("Duel Red:  " + base + "?duel=red#" + code);
+  console.log("Duel Blue: " + base + "?duel=blue#" + code);
   console.log("Or open " + base + " and enter " + code);
 });

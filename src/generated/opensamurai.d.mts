@@ -63,4 +63,6 @@ export interface OpenSamuraiOptions {
 }
 
 export default function createOpenSamurai(options: OpenSamuraiOptions |
-  Pick<OpenSamuraiOptions, "noInitialRun" | "onBattle" | "onAbort">): Promise<OpenSamuraiModule>;
+  Pick<OpenSamuraiOptions, "noInitialRun" | "onBattle" | "onBattleIcons"> & {
+    instantiateWasm(imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void): void;
+  }): Promise<OpenSamuraiModule>;

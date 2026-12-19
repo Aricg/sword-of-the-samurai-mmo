@@ -302,8 +302,8 @@ export class BattleView {
     label("layers", ["Influence", "Front only", "Terrain"][this.layer] + "  V");
     label("help", b.finished ? "Both players can choose Rematch for a new field." :
       b.live ? "Drag to select · Shift adds. Right-click to move or attack. Press − to strafe to the pointer. 1-9 pick a unit, 0 the nearest. Double-click a group. Esc clears. " +
-        (b.multiplayer ? "Space pauses both tabs. You can give orders while paused." : "R retreats.")
-      : "↑ ↓ cycle · ← → mirror. " + (b.multiplayer ? "Press Enter in both tabs to begin." : "Enter starts. Point at a rank to inspect it."));
+        (b.multiplayer ? "Space pauses both players. You can give orders while paused." : "R retreats.")
+      : "↑ ↓ cycle · ← → mirror. " + (b.multiplayer ? "Press Enter when ready. Both players must be ready." : "Enter starts. Point at a rank to inspect it."));
   }
 
   private draw(b: Battle) {

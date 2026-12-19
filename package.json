@@ -3,15 +3,18 @@
   "type": "module",
   "scripts": {
     "wasm": "make -f native/Makefile -j8",
+    "lan": "node --import tsx scripts/lan.ts",
     "dev": "node --import tsx scripts/dev.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "build": "tsc --noEmit && vite build"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
     "playwright-core": "^1.61.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vite": "^6.4.6"
+    "vite": "^6.4.6",
+    "ws": "^8.23.4"
   }
 }

@@ -174,7 +174,7 @@ export class Battle {
     return u.group ? this.troops.filter(v => v.side === u.side && v.group === u.group) : [u];
   }
 
-  // Only public information for this commander crosses the worker boundary.
+  // Only public information for this commander goes to the browser.
   // The full force list, AI and local selection stay with their owners.
   snapshot(): BattleFrame {
     const { tick, live, setup, troops, orders, terrain, visible, figures } = this;

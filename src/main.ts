@@ -182,7 +182,6 @@ play.addEventListener("click", async () => {
       ended.querySelector("p")!.textContent = message;
       ended.querySelector("button")!.textContent = "Retry";
     };
-    if (!("SharedWorker" in window)) return fail("Two-tab skirmishes need SharedWorker support. Try desktop Chrome.");
     try {
       const files = listGameFiles(module);
       for (const name of graphics) {

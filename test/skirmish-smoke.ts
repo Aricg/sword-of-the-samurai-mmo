@@ -1,41 +1,84 @@
-// Two tabs in one real browser profile, connected through the production worker.
+// Default: two local tabs. --lan RED_URL: two isolated profiles on a running LAN server.
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
 import { createServer, preview } from "vite";
+import WebSocket from "ws";
 import { UnitState } from "../src/battle/native.ts";
 import type { Side } from "../src/battle/model.ts";
 
 const dir = "test/generated/shots";
 mkdirSync(dir, { recursive: true });
 const built = process.argv.includes("--built");
-const server = built
+const lan = process.argv.includes("--lan") ? new URL(process.argv[process.argv.indexOf("--lan") + 1]) : undefined;
+const server = lan ? undefined : built
   ? await preview({ logLevel: "error", preview: { port: 5198 } })
   : await (await createServer({ logLevel: "error", server: { port: 5198, hmr: false, watch: null } })).listen();
 const browser = await chromium.launch({ channel: "chrome", headless: true,
   ignoreDefaultArgs: ["--disable-background-timer-throttling", "--disable-renderer-backgrounding"] });
 try {
   const errors: string[] = [];
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  context.setDefaultTimeout(8000);
-  context.on("weberror", e => errors.push(e.error().message));
+  const profile = async () => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    c.setDefaultTimeout(8000);
+    c.on("weberror", e => errors.push(e.error().message));
+    return c;
+  };
+  const context = await profile();
+  const guest = lan ? await profile() : context;
   const red = await context.newPage();
-  const url = server.resolvedUrls!.local[0];
-  await red.goto(url + "?skirmish&seed=1");
+  const url = new URL(lan ?? server!.resolvedUrls!.local[0] + "?skirmish");
+  url.searchParams.set("seed", "1");
+  if (lan) {
+    for (const path of ["/__game/index.json", "/__game/ICONS.PIC", "/src/main.ts", "/.git/config"])
+      assert.equal((await context.request.get(lan.origin + path)).status(), 404);
+    const rejected = await guest.newPage();
+    await rejected.goto(lan.origin + "/#INVALID");
+    await rejected.getByText(/Check the skirmish code/).waitFor();
+    await rejected.close();
+
+    // Even an authenticated connection must send a well-formed command.
+    const socket = new WebSocket("ws://" + lan.host + "/skirmish", { origin: lan.origin });
+    const replies: string[] = [];
+    socket.on("message", (data, binary) => {
+      if (!binary) replies.push(JSON.parse(data.toString()).type);
+    });
+    await once(socket, "open");
+    socket.send(JSON.stringify({ type: "join", code: lan.hash.slice(1) }));
+    socket.send(JSON.stringify({ type: "command", order: { kind: "move", units: [1] } }));
+    const [closeCode] = await once(socket, "close", { signal: AbortSignal.timeout(8000) });
+    assert.equal(closeCode, 1008);
+    assert.deepEqual(replies, ["state", "error"]);
+  }
+  await red.goto(url.href);
   if (built) {
     await red.waitForFunction(() => !!window.openSamurai);
     await red.setInputFiles("#picker", "OpenSamurai-data");
   }
-  const openOther = async () => {
+  const openOther = async (enterCode = false) => {
     await red.locator("#open-opponent:visible, #ended:visible").waitFor();
     assert.ok(await red.locator("#open-opponent").isVisible(), await red.innerText("body"));
-    const tab = context.waitForEvent("page");
-    await red.click("#open-opponent");
-    const p = await tab;
+    let p: Page;
+    if (lan) {
+      p = await guest.newPage();
+      const link = new URL((await red.getAttribute("#open-opponent", "href"))!);
+      assert.equal(link.searchParams.get("skirmish"), "blue");
+      assert.equal(link.hash, lan.hash);
+      if (enterCode) {
+        await p.goto(lan.origin);
+        await p.fill("#lan-code", lan.hash.slice(1));
+        await p.click("#lan-join button");
+      } else await p.goto(link.href);
+    } else {
+      const tab = context.waitForEvent("page");
+      await red.click("#open-opponent");
+      p = await tab;
+    }
     await p.locator("#phase").getByText("Blue army").waitFor();
     return p;
   };
-  let blue = await openOther();
+  let blue = await openOther(true);
   const frame = (p: Page) => p.evaluate(() => window.openSamurai.battle.current!.snapshot());
   const selected = (p: Page) => p.evaluate(() => window.openSamurai.battle.current!.members().map(u => u.index));
   const advance = (p: Page, t: number) => p.waitForFunction(t => window.openSamurai.battle.current!.tick >= t, t);
@@ -59,8 +102,7 @@ try {
   assert.equal(await red.textContent("#red-men"), await blue.textContent("#blue-men"));
   const extra = await context.newPage();
   await extra.goto(red.url());
-  await extra.locator("#ended").waitFor();
-  assert.match(await extra.innerText("#ended"), /already open/);
+  await extra.getByText(/already open/).waitFor();
   await extra.close();
   await blue.keyboard.press("ArrowUp");
   await red.waitForFunction(() => window.openSamurai.battle.current!.setup.enemyFormation === 1);
@@ -150,8 +192,8 @@ try {
   assert.equal(await red.textContent("#zoom"), "2× zoom");
   assert.notDeepEqual((await frame(red)).terrain, initial.terrain);
   assert.deepEqual(errors, []);
-  console.log("Two-tab skirmish passed: seats, deployment, pause, movement, stop, reconnect, attack, result and rematch.");
+  console.log(lan ? "LAN profiles passed" : "Local tabs passed", "— seats, deployment, pause, movement, stop, reconnect, attack, result and rematch.");
 } finally {
   await browser.close();
-  await server.close();
+  await server?.close();
 }

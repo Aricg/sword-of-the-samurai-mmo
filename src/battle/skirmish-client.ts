@@ -1,18 +1,20 @@
 import type { BattleView } from "./view.ts";
 import { Battle } from "./model.ts";
-import { colors, opposite, type SkirmishInput, type SkirmishReply, type SkirmishState } from "./skirmish.ts";
+import { colors, opposite, decodeReply, socketPath, type SkirmishInput, type SkirmishState } from "./skirmish.ts";
 
 const el = (id: string) => document.getElementById(id)!;
 
-export function joinSkirmish(view: BattleView, params: URLSearchParams, fail: (reason: string) => void) {
-  const worker = new SharedWorker(new URL("./skirmish-worker.ts", import.meta.url), { type: "module" });
-  const send = (input: SkirmishInput) => worker.port.postMessage(input);
+export function joinSkirmish(view: BattleView, params: URLSearchParams, fail: (reason: string) => void, code?: string) {
   const opponent = el("open-opponent") as HTMLAnchorElement;
   let state: SkirmishState | undefined;
   let battle: Battle;
-  worker.onerror = () => fail("The shared battle could not start. Reload both tabs and try again.");
-  worker.port.onmessage = ({ data }: MessageEvent<SkirmishReply>) => {
-    if (data.type === "error") return fail(data.message);
+  let socket: WebSocket;
+  let leaving = false;
+  let attempts = 0;
+  const send = (input: SkirmishInput) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(input));
+  };
+  const show = (data: SkirmishState) => {
     const { side, frame, ready, otherReady, connected, winner, paused } = data;
     const color = colors[side], other = colors[opposite(side)];
     if (state?.round !== data.round) {
@@ -22,14 +24,18 @@ export function joinSkirmish(view: BattleView, params: URLSearchParams, fail: (r
       history.replaceState(null, "", url);
       url.searchParams.set("skirmish", other.toLowerCase());
       opponent.href = url.href;
-      opponent.textContent = "Open " + other + " in a new tab ↗";
+      if (code) {
+        opponent.textContent = url.href;
+        opponent.title = "Share this link with " + other;
+        el("invitation").textContent = other + " can join with code " + code;
+      } else opponent.textContent = "Open " + other + " in a new tab ↗";
       el("phase").textContent = color + " army";
       el("phase").className = el("command").dataset.army = color.toLowerCase();
       el("red-label").textContent = side === "B" ? "You" : "Red";
       el("blue-label").textContent = side === "A" ? "You" : "Blue";
       el("red-men").title = side === "B" ? "Your troops" : "Visible enemy troops";
       el("blue-men").title = side === "A" ? "Your troops" : "Visible enemy troops";
-      el("setup").hidden = true;
+      el("setup").hidden = el("lan-join").hidden = true;
       el("match").hidden = el("leave").hidden = el("screen").hidden = false;
       battle = new Battle({ commander: side, send: order => send({ type: "command", order }) });
       el("screen").focus();
@@ -46,6 +52,7 @@ export function joinSkirmish(view: BattleView, params: URLSearchParams, fail: (r
       b.live ? (paused ? "Orders queued until resume" : other + " connected") :
       other + (otherReady ? " is ready" : " is deploying");
     opponent.hidden = connected;
+    el("invitation").hidden = connected || !code;
     el("match-actions").hidden = !b.live || !!winner;
     el("pause").textContent = paused ? "Resume" : "Pause";
     (el("pause") as HTMLButtonElement).disabled = !connected;
@@ -56,14 +63,48 @@ export function joinSkirmish(view: BattleView, params: URLSearchParams, fail: (r
       button.disabled = ready;
     view.show(b);
   };
+  const choice = params.get("skirmish");
+  const url = new URL(socketPath, location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  function connect() {
+    if (leaving) return;
+    socket = new WebSocket(url);
+    socket.binaryType = "arraybuffer";
+    socket.onopen = () => send({ type: "join", code,
+      side: state?.side ?? (choice === "red" ? "B" : choice === "blue" ? "A" : undefined),
+      seed: params.get("seed")?.match(/^\d{1,10}$/) ? Number(params.get("seed")) : undefined });
+    socket.onmessage = ({ data }) => {
+      if (data instanceof ArrayBuffer) {
+        // LAN clients receive the battlefield rows, with the original layout.
+        const sheet = new ImageData(320, 200);
+        sheet.data.set(new Uint8ClampedArray(data), 37 * 320 * 4);
+        view.loadIcons(sheet);
+        return;
+      }
+      const reply = decodeReply(data, state);
+      if (reply.type === "error") {
+        if (attempts && reply.message.includes("already open")) return;
+        leaving = true;
+        fail(reply.message);
+        return;
+      }
+      attempts = 0;
+      show(reply);
+    };
+    socket.onclose = () => {
+      if (leaving) return;
+      if (!state || ++attempts > 15) return fail("Lost the skirmish server. Check the connection and retry.");
+      battle.finished = true;
+      el("connection").textContent = "Reconnecting…";
+      setTimeout(connect, 1000);
+    };
+  }
+  connect();
   addEventListener("pagehide", () => {
-    send({ type: "leave" });
-    worker.port.close();
+    leaving = true;
+    socket.close();
   });
   addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
-  const choice = params.get("skirmish");
-  send({ type: "join", side: choice === "red" ? "B" : choice === "blue" ? "A" : undefined,
-    seed: params.has("seed") ? Number(params.get("seed")) : Date.now() });
   return (code: string) => {
     if (!state) return;
     if (code === "Enter" || code === "NumpadEnter") {

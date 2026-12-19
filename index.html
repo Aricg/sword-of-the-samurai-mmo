@@ -93,6 +93,15 @@
   }
 </style>
 
+<form id="lan-join" hidden>
+  <h1>OpenSamurai</h1>
+  <p>Enter the host’s skirmish code to join the battle.</p>
+  <div class="row">
+    <input id="lan-code" aria-label="Skirmish code" placeholder="Skirmish code" required maxlength="8" autocomplete="off" />
+    <button class="primary">Join skirmish</button>
+  </div>
+  <p id="lan-status" role="status"></p>
+</form>
 <div id="setup">
   <h1>OpenSamurai</h1>
   <p>
@@ -147,6 +156,7 @@
     <header><span id="phase"></span><small id="rank"></small></header>
     <section id="match" hidden>
       <div id="connection" role="status"></div>
+      <div id="invitation" hidden></div>
       <a id="open-opponent" target="_blank" rel="noopener"></a>
       <div id="match-actions" class="actions" hidden>
         <button id="pause" data-key="Space">Pause</button>

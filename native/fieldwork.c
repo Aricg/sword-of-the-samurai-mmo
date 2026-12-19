@@ -248,7 +248,7 @@ int fieldwork_run(uint16_t (*key)(void))
   return 1;
 }
 
-// The SharedWorker owns a separate WASM instance. It drives the same native
+// The skirmish server owns a separate WASM instance. It drives the same native
 // battle one step at a time, without the DOS launcher, timer or keyboard.
 EMSCRIPTEN_KEEPALIVE void skirmish_start(uint32_t seed)
 {

@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
-import { loadDuel, runDuel } from "../scripts/duel-engine.mjs";
+import { loadFights, runDuel } from "../scripts/fight-engine.mjs";
 
 const skip = !existsSync("OpenSamurai-data/DUEL.EXE") && "needs the game's files";
-const game = skip ? undefined : loadDuel("OpenSamurai-data");
+const game = skip ? undefined : loadFights("OpenSamurai-data");
 const left = 1, right = 2, up = 4, down = 8, sword = 16, parry = 32;
 type Fight = { x: number[]; y: number[]; state: number[]; wounds: number[]; fell: number; withdrew: number };
 type Input = (n: number, fight: Fight) => [bottom: number, top: number];

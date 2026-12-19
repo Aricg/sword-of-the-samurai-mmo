@@ -12,13 +12,25 @@ const drops = [
 ];
 
 type Mark = { x: number; y: number; shape: number };
+/** A drop at a place of the screen: shade 0 is fresh, 2 old. */
+type Plot = (x: number, row: number, shade: 0 | 1 | 2) => void;
 
 export class MeleeTrail {
   private floor = -1;
   private readonly trails: Mark[][] = [];
   private readonly finishedTrails: Mark[][] = [];
 
+  /** Onto an RGBA frame. */
   draw(frame: Uint8ClampedArray, melee: MeleeFrame | null) {
+    this.mark(melee, (x, row, shade) => {
+      const k = 4 * (row * 320 + x);
+      frame[k] = [255, 170, 119][shade];
+      frame[k + 1] = 0;
+      frame[k + 2] = 0;
+    });
+  }
+
+  mark(melee: MeleeFrame | null, plot: Plot, rows = 200) {
     if (!melee || melee.floor !== this.floor) {
       this.trails.length = 0;
       this.finishedTrails.length = 0;
@@ -43,11 +55,11 @@ export class MeleeTrail {
         if (marks.length > 24) marks.shift();
       }
     }
-    for (const marks of this.finishedTrails) this.drawMarks(frame, melee, marks);
-    for (const marks of this.trails) this.drawMarks(frame, melee, marks);
+    for (const marks of this.finishedTrails) this.drawMarks(plot, melee, marks, rows);
+    for (const marks of this.trails) this.drawMarks(plot, melee, marks, rows);
   }
 
-  private drawMarks(frame: Uint8ClampedArray, melee: MeleeFrame, marks: Mark[]) {
+  private drawMarks(plot: Plot, melee: MeleeFrame, marks: Mark[], rows: number) {
     for (const [i, mark] of marks.entries()) {
       const drop = drops[mark.shape];
       const age = marks.length - i - 1;
@@ -55,13 +67,10 @@ export class MeleeTrail {
         const x = mark.x + 3 + drop.dx + dx;
         const y = mark.y + 8 + drop.dy + dy;
         const row = y - melee.scroll;
-        if (x < 0 || x >= 320 || row < 0 || row >= 200) continue;
+        if (x < 0 || x >= 320 || row < 0 || row >= rows) continue;
         // Any visible fighter can walk across someone else's trail.
         if (melee.actors.some(a => a?.visible && Math.abs(x - a.x - 3) <= 5 && y >= a.y - 3 && y <= a.y + 9)) continue;
-        const k = 4 * (row * 320 + x);
-        frame[k] = age < 4 && !dx && !dy ? 255 : age < 14 ? 170 : 119;
-        frame[k + 1] = 0;
-        frame[k + 2] = 0;
+        plot(x, row, age < 4 && !dx && !dy ? 0 : age < 14 ? 1 : 2);
       }
     }
   }

@@ -6,9 +6,9 @@ import { resolve } from "node:path";
 import type { HttpServer as Server } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
 import { socketPath } from "../src/battle/skirmish.ts";
-import { playPath } from "../src/duel/protocol.ts";
-import { loadDuel } from "./duel-engine.mjs";
-import { duelRoom } from "./duel-room.ts";
+import { playPath } from "../src/fight/protocol.ts";
+import { loadFights } from "./fight-engine.mjs";
+import { fightRoom } from "./fight-room.ts";
 import { skirmishRoom } from "./skirmish-server.ts";
 
 export type Seat<Input> = { receive(input: Input): void; leave(): void };
@@ -24,13 +24,13 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
   const loadGame = () => {
     const dir = lan?.gameDir ?? process.env.OPENSAMURAI_GAME ?? "OpenSamurai-data";
     if (dir === "none" || !existsSync(dir)) throw new Error("It has no game folder.");
-    return loadDuel(resolve(dir));
+    return loadFights(resolve(dir));
   };
   // The LAN host learns of a missing file when it starts; a dev server without the game's files still runs.
   const game = lan && loadGame();
   const rooms: Record<string, Room<any>> = {
     [socketPath]: await skirmishRoom(lan),
-    [playPath]: duelRoom(() => game ?? loadGame()),
+    [playPath]: fightRoom(() => game ?? loadGame()),
   };
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: true });
   server.on("upgrade", (req, socket, head) => {

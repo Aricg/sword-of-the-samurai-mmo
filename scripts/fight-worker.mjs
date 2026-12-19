@@ -1,0 +1,106 @@
+// One duel or melee in its own thread (scripts/fight-room.ts starts it). Messages in: { paused }, { cycle } (the
+// guards' defender asks for another one) and { role, held, tapped, guard } (the roles: src/fight/protocol.ts's
+// sides()). Out: { screen, melee } (a Uint8Array: a duel's 320x200 colour numbers or a melee's 320x400, then the
+// palette), { status } and { winner, how, outcome }, the winner being a role, "draw", "both" or "nobody".
+import { parentPort, workerData } from "node:worker_threads";
+import { runDuel, runMelee } from "./fight-engine.mjs";
+
+// The fight's clock stops while it is paused, and never catches up after the computer slept or stalled.
+let paused = false, elapsed = 0, last = performance.now();
+const clock = {
+  now() {
+    const t = performance.now();
+    if (!paused) elapsed += Math.min(t - last, 250);
+    last = t;
+    return elapsed;
+  },
+  wait(until) {
+    const ms = until - clock.now();
+    return ms <= 0 ? 0 : paused ? 20 : Math.max(1, ms);
+  },
+};
+
+const held = [0, 0], tapped = [0, 0], tappedAt = [0, 0];
+let assignment = 0, cycle = false;
+const release = role => { held[role] = tapped[role] = 0; };
+parentPort.on("message", message => {
+  if ("paused" in message) {
+    clock.now();
+    paused = message.paused;
+    release(0);
+    release(1);
+  } else if ("cycle" in message) cycle = true;
+  // (a key meant for a guard the defender no longer directs)
+  else if (message.role === 0 || message.guard === assignment) {
+    held[message.role] = message.held;
+    tapped[message.role] |= message.tapped;
+    tappedAt[message.role] = elapsed;
+  }
+});
+
+let shown = Buffer.alloc(0), shownAt = -Infinity, told = "", overAt = Infinity;
+function tell(status) {
+  const text = JSON.stringify(status);
+  if (text !== told) parentPort.postMessage({ status });
+  told = text;
+}
+function show(pixels, palette, melee) {
+  const screen = Buffer.concat([pixels, palette]);
+  if (screen.equals(shown)) return;
+  shown = screen;
+  shownAt = elapsed;
+  parentPort.postMessage({ screen: new Uint8Array(screen), melee });
+}
+
+const { mode, game, setup } = workerData;
+if (mode === "duel") await runDuel(game, setup, {
+  clock,
+  controls() {
+    const [bottom, top] = held.map((bits, i) => bits | tapped[i]);
+    tapped.fill(0);
+    return bottom | top << 8;
+  },
+  step(fight) {
+    tell({ wounds: [fight[6], fight[7]] });
+    const fell = fight[10], withdrew = fight[11];
+    if (!fell && !withdrew) return;
+    overAt = elapsed;
+    const lost = fell || withdrew;
+    parentPort.postMessage({ winner: lost === 3 ? "draw" : 2 - lost, how: fell ? "fell" : "withdrew" });
+  },
+  // The program fades out after the last pose: keep that pose instead.
+  frame(pixels, palette) { if (elapsed <= overAt + 500) show(pixels, palette); },
+});
+else await runMelee(game, setup, {
+  clock,
+  controls(role, strike) {
+    const mask = strike ? 16 : 15;
+    // (a tap waits for the end of a step, not for that of a recovery)
+    const bits = (held[role] | (elapsed - tappedAt[role] < 250 ? tapped[role] : 0)) & mask;
+    tapped[role] &= ~mask;
+    return bits;
+  },
+  cycle() {
+    const asked = cycle;
+    cycle = false;
+    return asked;
+  },
+  step(s) {
+    const [first, second, felled, guard, number, choices] = s;
+    if (number !== assignment) release(1);
+    assignment = number;
+    tell({ wounds: [first, second], felled, ...setup.play === 2 &&
+      { guard: guard ? { slot: guard, wounds: second } : undefined, assignment, choices } });
+  },
+  end([won, fell, wounded, duel, escaped, fled, kills, guards, loser, loserFell, cleared]) {
+    const done = won || duel || cleared;
+    const result = setup.play === 1
+      ? { winner: loser < 0 ? "draw" : 1 - loser, how: loserFell ? "fell" : "withdrew" }
+      : { winner: setup.play ? fell || !done ? 1 : 0 : fell || !done ? "nobody" : "both",
+        how: fell ? "fell" : done ? "succeeded" : "withdrew" };
+    parentPort.postMessage({ ...result, outcome: { cleared: !!cleared, won: !!won, fell: !!fell, wounded: !!wounded, duel: !!duel, escaped: !!escaped, fled: !!fled, kills, guards } });
+  },
+  // (30 a second: the program draws each tick a fighter moves)
+  frame(pixels, palette, melee) { if (elapsed >= shownAt + 30) show(pixels, palette, melee); },
+});
+parentPort.close();

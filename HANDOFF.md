@@ -31,10 +31,30 @@ Run `./app.sh start --skirmish` to open Red and Blue in two Chrome windows, or o
 
 Run `./app.sh start --duel`, or `./app.sh start --lan --duel` for the network, to open both fighters in Chrome. The LAN server always hosts both modes: `?duel=red` and `?duel=blue` links are printed beside the skirmish ones, and the join form has a mode list. Red is the fighter at the bottom, Blue the one at the top. Arrows move by the directions of the screen, Space with a direction cuts, Shift or Backspace guards, Enter readies, pauses and resumes. Switching windows lets go of every key. A lost connection pauses the fight until someone resumes it. Duels are silent.
 
-- `scripts/play-server.ts` is the only upgrade handler. It routes `/skirmish` and the versioned `/play/1` to a room (`skirmish-server.ts`, `duel-room.ts`) and checks origin, code, heartbeat, size and rate.
-- `scripts/duel-worker.mjs` runs one WASM instance per fight through `duel-engine.mjs`. Its clock stops while paused. It sends changed screens as palette indices, and a slow client skips to the latest.
+- `scripts/play-server.ts` is the only upgrade handler. It routes `/skirmish` and the versioned `/play/1` to a room (`skirmish-server.ts`, `fight-room.ts`) and checks origin, code, heartbeat, size and rate.
+- `scripts/fight-worker.mjs` runs one WASM instance per duel or melee through `fight-engine.mjs`. Its clock stops while paused. It sends changed screens as palette indices, and a slow client skips to the latest.
 - `native/duel.patch` and `native/duel_versus.c` (`/VERSUS=background`) replace the two fighters' turns in `1000:0594`. Everything else, including the AI duel, is the original code. Deliberate differences from the original: both fighters step before blows land, chance settles simultaneous blows, both start 30 pixels from their own retreat line, and overlapping bodies separate evenly.
-- `test/duel.test.ts` checks the rules on a clock that never waits. `test/duel-smoke.ts [--built | --lan RED_DUEL_URL]` checks two pages and prints the key-to-screen delay (about 120 ms) and bandwidth (about 27 KB/s a player).
+- `test/duel.test.ts` checks the rules on a clock that never waits. `test/fight-smoke.ts [--built | --lan RED_DUEL_URL]` checks a duel and melees in two pages and prints the key-to-screen delay (about 120 ms) and bandwidth (about 27 KB/s a player).
+
+### Melees
+
+Run `./app.sh start --melee`, or `./app.sh start --lan --melee`, or open `?melee=red` and `?melee=blue`. Either player sets the options in the lobby:
+
+- **Play: Together.** Two samurai start side by side. Enemies go for whoever is nearer. Your blades and arrows hurt your ally. If one falls, the other goes on. Either one taking the stairs brings the other along. Either one walking out ends it.
+- **Play: Against each other.** In a castle the owner sits in his room until his player moves, and the intruder starts at the door. The guards serve the owner. In *Night attack at home* the owner wakes among his dead guards and the attackers serve the intruder. In the open the two start far apart and bandits attack both. **Guards and bandits: No** leaves the two alone. Stairs are shut, so both stay on one floor.
+- **Play: Samurai vs guards.** The second player directs one alerted guard at a time, under a yellow mark, and Tab takes another. Until a guard is on the samurai's track he only watches, which in a stealth mission was 55 to 100% of the time.
+
+Each player has his own screen around his own samurai, in his own colour. An intruder sees only where he has been. Enemies are not told each other's wounds. The second wound fells. Melees are silent.
+
+How it works, in `native/melee_versus.c` (`/MELEE=mission /PLAY=0-2 /LEVEL /ALONE /BLUE`) over `native/melee.patch`:
+
+- The program knows one samurai, entity 0. The second lives in enemy slot 1. For his turn (`1000:1230`) the two records change places and the original player's code runs for him. An enemy who is after him takes his turn with the same exchange. When the program's own samurai falls, the survivor takes his place for good.
+- Anything new that the program keeps per entity, or for its player alone, belongs in `records8`, `records16`, `arrows16` or `own`. A missing one shows up as one player's state leaking into the other's.
+- The screens come from the program's off-screen page 2, which always holds the whole 320×400 map. `scripts/melee-screens.ts` cuts out each player's part and hides what he does not know. The worker's map and actor list tell of hidden people and are never sent to a client.
+- `src/fight/protocol.ts` lists the places, the options and which side plays which role.
+- `test/melee.test.ts` and `test/melee-guards.test.ts` run the native melee on a clock that never waits.
+
+Known limits: the blood trail follows slots, so it may jump when a survivor takes over. Melees have not been tried between two real computers.
 
 ### Controls and rules
 

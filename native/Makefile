@@ -6,7 +6,7 @@ OBJ := build/obj
 OUT := src/generated/opensamurai.mjs
 
 GAME := $(wildcard $(SOURCE)/*.c)
-OBJS := $(patsubst $(SOURCE)/%.c,$(OBJ)/%.o,$(GAME)) $(OBJ)/host.o $(OBJ)/compat.o $(OBJ)/fieldwork.o $(OBJ)/duel_versus.o
+OBJS := $(patsubst $(SOURCE)/%.c,$(OBJ)/%.o,$(GAME)) $(OBJ)/host.o $(OBJ)/compat.o $(OBJ)/fieldwork.o $(OBJ)/duel_versus.o $(OBJ)/melee_versus.o
 
 CFLAGS := -std=gnu11 -O2 -Wall -Wfatal-errors -I $(SOURCE) -Wno-unused-function
 # (see native/compat.c)
@@ -45,10 +45,22 @@ $(DUEL)/.ready: native/duel.patch $(addprefix $(SOURCE)/,$(DUEL_FILES))
 	patch -d $(DUEL) -p0 -F0 < native/duel.patch
 	touch $@
 
-$(OBJ)/duelexe_core.o $(OBJ)/game.o: $(OBJ)/%.o: $(DUEL)/.ready native/duel_versus.h $(wildcard $(SOURCE)/*.h)
+$(OBJ)/duelexe_core.o $(OBJ)/game.o: $(OBJ)/%.o: $(DUEL)/.ready native/duel_versus.h native/melee_versus.h $(wildcard $(SOURCE)/*.h)
 	@mkdir -p $(OBJ)
 	emcc $(CFLAGS) -I native -c $(DUEL)/$*.c -o $@
 $(OBJ)/host.o $(OBJ)/duel_versus.o: native/duel_versus.h
+
+MELEE := build/melee
+$(MELEE)/.ready: native/melee.patch $(SOURCE)/meleeexe_core.c
+	@mkdir -p $(MELEE)
+	cp $(SOURCE)/meleeexe_core.c $(MELEE)/
+	patch -d $(MELEE) -p0 -F0 < native/melee.patch
+	touch $@
+
+$(OBJ)/meleeexe_core.o: $(MELEE)/.ready native/melee_versus.h $(wildcard $(SOURCE)/*.h)
+	@mkdir -p $(OBJ)
+	emcc $(CFLAGS) -I native -c $(MELEE)/meleeexe_core.c -o $@
+$(OBJ)/host.o $(OBJ)/melee_versus.o: native/melee_versus.h
 
 $(OBJ)/fieldwork.o: $(BATTLE)/.ready
 $(OBJ)/fieldwork.o: CFLAGS := -I $(BATTLE) $(CFLAGS)

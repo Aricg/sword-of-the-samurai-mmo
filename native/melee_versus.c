@@ -1,0 +1,800 @@
+// Two players in MELEE.EXE. The play server's melee (/MELEE) runs the original program, which knows one samurai,
+// entity 0, and six others. Three ways to play:
+//
+// - Together and against each other, the second player is a second samurai. He lives in an enemy's slot; whenever
+//   the program gives that slot its turn, the two samurai's records change places and the program runs its own
+//   player's turn for him: his keys, bow and sword, doors, arrows and wounds are the original's. An enemy who is
+//   after him takes his turn with the same exchange, so the AI needs no second target.
+// - Against the guards, the second player directs one alerted guard at a time. Only that guard's decisions are
+//   replaced (where 1000:A8E2 would hunt, 1000:B11A, and whether to strike, 1000:A424).
+#include <emscripten.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "asm2c.h"
+#include "cheats.h"
+#include "dsimage.h"
+#include "melee_versus.h"
+#include "meleeexe.h"
+#include "shared.h"
+#include "vga.h"
+
+bool melee_versus, melee_versus_native, melee_versus_alone, melee_versus_blue;
+int melee_versus_play = PLAY_TOGETHER, melee_versus_mission = 0x1A, melee_versus_level = 1;
+
+enum { LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, STRIKE = 16, ROWS = 98, COLUMNS = 77, CELLS = 154 };
+enum { SECOND = 1 };  // the second samurai's slot
+
+// The buttons down now, or tapped since the last time they were asked for: a role's directions or its strike.
+EM_JS(int, web_melee_controls, (int role, int strike), { return Module.onMeleeControls(role, !!strike); });
+// The guards' defender asked for another one since the last time.
+EM_JS(int, web_melee_cycle, (void), { return Module.onMeleeCycle(); });
+// Each pass that a tick went by: see report() below.
+EM_JS(void, web_melee_state, (const int16_t *s, int n), { Module.onMeleeState(HEAP16.slice(s >> 1, (s >> 1) + n)); });
+// The end, from the shared block: won, fell, wounded, a duel asked for, escaped, ran away, fallen guards, all guards;
+// then, of two enemies, who lost (0 or 1, or -1) and whether he fell; whether no enemy is left.
+EM_JS(void, web_melee_end, (const int16_t *s), { Module.onMeleeEnd(HEAP16.slice(s >> 1, (s >> 1) + 11)); });
+// The whole map (320x400) and the palette, where each player's view of it starts, the cells each one knows (or null:
+// all that is drawn), and who is where: never to be sent to the players as it is.
+EM_JS(void, web_melee_frame, (const uint8_t *pixels, const uint8_t *palette, int floor, int paused, int first, int second,
+                              const uint8_t *seen, int active, int visible, const uint8_t *xs, const uint8_t *ys,
+                              const uint8_t *wounds), {
+  const actors = [];
+  for (let i = 0; i < 7; i++)
+    actors.push(active & (1 << i) ? {
+      x: HEAPU16[(xs >> 1) + i], y: HEAPU16[(ys >> 1) + i],
+      wounds: HEAPU8[wounds + i], visible: !!(visible & (1 << i))
+    } : null);
+  Module.onMeleeFrame(HEAPU8.subarray(pixels, pixels + 128000), HEAPU8.subarray(palette, palette + 768),
+    { floor, scroll: 0, paused: !!paused, actors, views: [first, second],
+      seen: seen ? [HEAPU8.slice(seen, seen + 154), HEAPU8.slice(seen + 154, seen + 308)] : null });
+});
+
+static uint8_t *ds(void) { return far_ptr(MELEE_DS, 0); }
+static uint16_t word(int at) { return *(uint16_t *)(ds() + at); }
+static void set_word(int at, int v) { *(uint16_t *)(ds() + at) = (uint16_t)v; }
+static uint8_t arg(int k) { return *far_ptr(R.ss, (uint16_t)(R.sp + 2 + 2 * k)); }
+static int skip(void)
+{
+  R.sp = (uint16_t)(R.sp + 2);  // the near return
+  return 1;
+}
+static int answer(int ax)
+{
+  R.ax = (uint16_t)ax;
+  return skip();
+}
+// The routine itself, from its own hook: the next time it is entered it runs.
+static int through;
+static int call(int routine, int a, int b)
+{
+  through = routine;
+  int ax = melee_call(routine, a, b, 0, 0);
+  through = 0;
+  return ax;
+}
+
+static bool castle(void) { return ds()[0x353A] == 1; }
+static bool intrusion(void) { return ds()[0x34AE + ds()[0x3450]]; }  // 1000:7122: else the samurai defends the place
+static uint8_t room(int cell) { return ds()[0x9EFF + (ds()[0x3558] * 180 + cell) * 7]; }
+
+static uint16_t lastTick;
+static int waited, ticks;
+
+// ---- two samurai
+
+static bool second;        // he stands, in his slot
+static int lead;           // which player the program's own samurai is: the survivor, once one of two allies falls
+static bool exchanged;     // the two records are in each other's place
+static int turn = -1;      // whose turn it is, -1 for nobody's
+static int loser = -1;     // of two enemies
+static bool loserFell;
+static bool seated;        // the lord of the castle sits until his player touches a key
+static bool arrive;        // the second one follows to another floor
+static bool quiet;         // no look at whether the melee is over (1000:4712)
+static int wounds[2];
+static uint8_t seen[2][3][CELLS];
+
+static bool allies(void) { return melee_versus_play == PLAY_TOGETHER; }
+static bool enemies(void) { return melee_versus_play == PLAY_AGAINST; }
+static int role_at(int e) { return e ? 1 - (lead ^ exchanged) : lead ^ exchanged; }
+static int slot_of(int role) { return role_at(0) == role ? 0 : second ? SECOND : -1; }
+// Whose men the others are, of two enemies: the owner's. In the open they are nobody's.
+static int master(void) { return !enemies() || !castle() ? -1 : intrusion() ? 1 : second ? 1 : -1; }
+
+// What the program keeps of each entity: bytes, words, and words with his arrow's seven further on.
+static const uint16_t records8[] = { 0x3568, 0x72D0, 0x734C, 0x7353, 0x735D, 0x757E, 0x7596, 0x772A, 0x774F, 0x7776,
+  0x7786, 0x778E, 0x79EE, 0x7D80, 0x8134, 0x8560, 0x85FE, 0x8940, 0x8947, 0x89F6, 0x8B36, 0x8BD8, 0x8BE4, 0x9AF0,
+  0x9B06, 0x9B8D, 0x9CE2, 0x9D86, 0x9D97, 0x9DD5, 0x9DDC, 0x9E18, 0x9E24, 0xADE4, 0xAE3E, 0xAE45, 0xAE4C, 0xAE5A,
+  0xAE64, 0xAE6B, 0xAEAC, 0xAEFC };
+static const uint16_t records16[] = { 0x58, 0x66, 0x74, 0x82, 0x90, 0x9E, 0xAC, 0xBA, 0xC8, 0xD6, 0x7758, 0x7768, 0x894E,
+  0x9B96, 0x9BA4 };
+static const uint16_t arrows16[] = { 0x72D8, 0x730C, 0x8592, 0x85CA, 0x9B14, 0x9DA0, 0x9DE4, 0x9EC8, 0xAE08, 0xAE74, 0xAEB4 };
+// And of its player alone: his last direction, where he was lately, which enemies he sees.
+static const struct { uint16_t at, n; } own[] = { { 0x3980, 1 }, { 0x9B74, 2 }, { 0x357A, 17 }, { 0x9D90, 7 } };
+static uint8_t others[1 + 2 + 17 + 7];
+
+#define COUNT(a) (int)(sizeof(a) / sizeof *(a))
+static void swap(int a, int b, int n)
+{
+  uint8_t *d = ds();
+  for (int k = 0; k < n; k++)
+  {
+    uint8_t t = d[a + k];
+    d[a + k] = d[b + k];
+    d[b + k] = t;
+  }
+}
+static void exchange(void)
+{
+  for (int k = 0; k < COUNT(records8); k++) swap(records8[k], records8[k] + SECOND, 1);
+  for (int k = 0; k < COUNT(records16); k++) swap(records16[k], records16[k] + 2 * SECOND, 2);
+  for (int k = 0; k < COUNT(arrows16); k++)
+    swap(arrows16[k], arrows16[k] + 2 * SECOND, 2), swap(arrows16[k] + 14, arrows16[k] + 14 + 2 * SECOND, 2);
+  uint8_t *d = ds(), *o = others;
+  for (int k = 0; k < COUNT(own); k++)
+    for (int i = 0; i < own[k].n; i++, o++)
+    {
+      uint8_t t = d[own[k].at + i];
+      d[own[k].at + i] = *o;
+      *o = t;
+    }
+  exchanged = !exchanged;
+}
+
+// The enemies find the player by a map of the way to him (1000:C722), which the program keeps up to date as he
+// moves. The second samurai's is made the same way, aside.
+static uint16_t ways[CELLS];
+static int waysTo = -1, waysAge;
+static uint8_t *way_map(void) { return ds() + 0x914C + ds()[0x7D88] * 0x134; }
+static void find_ways(int elapsed)
+{
+  static uint8_t kept[0x10000];
+  uint8_t *d = ds();
+  int to = d[0x3558] << 8 | d[0xAE64 + SECOND];
+  waysAge += elapsed;
+  if (to == waysTo && waysAge < 120) return;
+  waysTo = to;
+  waysAge = 0;
+  memcpy(kept, d, sizeof kept);
+  call(0xC722, 0, d[0xAE64 + SECOND]);
+  memcpy(ways, way_map(), sizeof ways);
+  memcpy(d, kept, sizeof kept);
+}
+static void trade_ways(void)
+{
+  uint16_t t[CELLS];
+  memcpy(t, way_map(), sizeof t);
+  memcpy(way_map(), ways, sizeof t);
+  memcpy(ways, t, sizeof t);
+}
+static int distance(int a, int b)
+{
+  const uint8_t *d = ds();
+  return abs(d[0x7776 + a] - d[0x7776 + b]) + abs(d[0x79EE + a] - d[0x79EE + b]);
+}
+
+static int view_of(int e)  // 1000:0870, with the map's last row at the bottom
+{
+  int y = word(0x730C + 2 * e) - 100;
+  return y < 0 ? 0 : y > 192 ? 192 : y & ~1;
+}
+static bool anyone_sees(int e, int above, int below)  // 1000:B706 and B6CC, for two screens
+{
+  int y = word(0x730C + 2 * e);
+  for (int k = 0; k <= SECOND; k += SECOND)
+    if (y + above > view_of(k) && y + below < view_of(k) + 200) return true;
+  return false;
+}
+
+static void put(int e, int tile)
+{
+  uint8_t *d = ds();
+  d[0xAEFC + e] = 0;
+  set_word(0x894E + 2 * e, tile);
+  d[0xAE64 + e] = (uint8_t)(tile / COLUMNS / 7 * 11 + tile % COLUMNS / 7);
+  d[0xADE4 + e] = d[0xAE64 + e];
+  melee_call(0x87E8, e, 0, 0, 0);
+  melee_call(0x8824, e, 0, 0, 0);
+}
+// The tiles that can be walked to from the program's samurai, nearest first.
+static int around(uint16_t *tiles)
+{
+  static const int8_t steps[4] = { 1, -1, -COLUMNS, COLUMNS };
+  static uint8_t been[ROWS * COLUMNS];
+  memset(been, 0, sizeof been);
+  int n = 0;
+  tiles[n++] = word(0x894E);
+  been[tiles[0]] = 1;
+  for (int k = 0; k < n; k++)
+    for (int s = 0; s < 4; s++)
+    {
+      int to = tiles[k] + steps[s];
+      if (to < 0 || to >= ROWS * COLUMNS || been[to] || !ds()[0x5B0 + to]) continue;
+      been[to] = 1;
+      tiles[n++] = (uint16_t)to;
+    }
+  return n;
+}
+static bool free_tile(int tile, int apart)
+{
+  const uint8_t *d = ds();
+  int x = tile % COLUMNS, y = tile / COLUMNS;
+  if (x < 4 || x > COLUMNS - 5 || y < 4 || y > ROWS - 4) return false;
+  for (int e = 0; e < 7; e++)
+    if (e != SECOND && d[0xAE6B + e] && abs(d[0x7776 + e] - x) < apart && abs(d[0x79EE + e] - y) < apart) return false;
+  return true;
+}
+static void put_beside(void)
+{
+  static uint16_t tiles[ROWS * COLUMNS];
+  int n = around(tiles), k = 1;
+  while (k < n - 1 && !free_tile(tiles[k], 5)) k++;
+  put(SECOND, tiles[k]);
+}
+static void put_far(void)
+{
+  static uint16_t tiles[ROWS * COLUMNS];
+  int n = around(tiles), k = n - 1 - n / 4 * melee_call(0x170E, 100, 0, 0, 0) / 100;
+  while (k > 1 && !free_tile(tiles[k], 8)) k--;
+  put(SECOND, tiles[k]);
+}
+
+static void begin(void)
+{
+  uint8_t *d = ds();
+  for (int k = 0; k < COUNT(records8); k++) d[records8[k] + SECOND] = d[records8[k]];
+  for (int k = 0; k < COUNT(records16); k++) set_word(records16[k] + 2 * SECOND, word(records16[k]));
+  for (int k = 0; k < COUNT(arrows16); k++) set_word(arrows16[k] + 2 * SECOND, word(arrows16[k]));
+  uint8_t *o = others;
+  for (int k = 0; k < COUNT(own); k++) memcpy(o, d + own[k].at, own[k].n), o += own[k].n;
+  d[0x757E + SECOND] = 0;
+  second = true;
+  if (allies()) put_beside();
+  else if (!castle()) put_far();
+  else if (intrusion())  // the lord in his room, as 1000:6DE8 and 7004 place him
+  {
+    put(SECOND, word(0x9B72));
+    melee_call(0xBE2E, 3, d[0x3558], word(0x9B72), 2);
+    seated = true;
+  }
+  else  // the intruder at the door, or at the stairs, as 1000:3D90
+  {
+    int cell = d[0x3558] ? d[0x354A + 2 * d[0x3558]] : d[0x9AF7];
+    put(SECOND, (cell / 11 * 7 + 3) * COLUMNS + cell % 11 * 7 + 3);
+  }
+}
+static void stand_up(void)
+{
+  uint8_t *d = ds();
+  int x = word(0x9B72) % COLUMNS * 4, y = word(0x9B72) / COLUMNS * 4;
+  seated = false;
+  melee_call(0xBEAE, 3, 0, 0, 0);
+  // what was under him, as 1000:2B38 has a room drawn again
+  set_word(0x8BEC, x > 24 ? x - 24 : 0);
+  set_word(0x8D22, x + 40);
+  set_word(0x9AEC, y > 24 ? y - 24 : 0);
+  set_word(0x9AEE, y + 40);
+  d[0x355B] = 1;
+}
+
+static void see(int cell)
+{
+  const uint8_t *d = ds();
+  uint8_t *mine = seen[role_at(0)][d[0x3558] % 3], r = room(cell);
+  if (cell >= CELLS || mine[cell]) return;
+  if (!r) mine[cell] = 1;
+  else
+    for (int c = 0; c < CELLS; c++) mine[c] |= room(c) == r;
+}
+
+// The samurai's sprites are purple: each player's is painted in his own colour, where the drawing changed the map.
+static uint32_t page(int n) { return n == 2 ? 0x4000 : n == 4 ? 0x8000 : 0; }
+static uint8_t pixel(uint32_t start, int x, int y)
+{
+  uint32_t a = (start + (uint32_t)y * 40 + (uint32_t)(x >> 3)) & 0xFFFF;
+  uint8_t c = 0;
+  for (int p = 0; p < 4; p++) c |= (uint8_t)((vga.plane[p][a] >> (7 - (x & 7)) & 1) << p);
+  return c;
+}
+static void draw_samurai(int e)
+{
+  enum { SIZE = 56, BEFORE = 24 };
+  static uint8_t before[SIZE][SIZE];
+  int left = word(0x72D8 + 2 * e) - BEFORE, top = word(0x730C + 2 * e) - BEFORE;
+  uint32_t start = page(2);
+  for (int y = 0; y < SIZE; y++)
+    for (int x = 0; x < SIZE; x++)
+      if (left + x >= 0 && left + x < 320 && top + y >= 0 && top + y < 400) before[y][x] = pixel(start, left + x, top + y);
+  call(0x929C, arg(0), e);
+  int dark = (role_at(e) == 1) != melee_versus_blue ? 1 : 4;
+  for (int y = 0; y < SIZE; y++)
+    for (int x = 0; x < SIZE; x++)
+    {
+      int px = left + x, py = top + y;
+      if (px < 0 || px >= 320 || py < 0 || py >= 400) continue;
+      uint8_t c = pixel(start, px, py);
+      if (c == before[y][x] || (c & 7) != 5) continue;
+      c = (uint8_t)((c & 8) | dark);
+      uint32_t a = (start + (uint32_t)py * 40 + (uint32_t)(px >> 3)) & 0xFFFF;
+      uint8_t bit = (uint8_t)(0x80 >> (px & 7));
+      for (int p = 0; p < 4; p++)
+        vga.plane[p][a] = (uint8_t)(c >> p & 1 ? vga.plane[p][a] | bit : vga.plane[p][a] & ~bit);
+    }
+}
+
+// One entity's turn (1000:1230).
+static void take_turn(int e)
+{
+  if (e == SECOND)
+  {
+    exchange();
+    turn = role_at(0);
+    if (seated && ds()[0x9E18]) stand_up();
+    call(0x1230, 0, 0);
+    exchange();
+  }
+  else if (!e)
+  {
+    turn = lead;
+    call(0x1230, 0, 0);
+  }
+  else
+  {
+    bool after = master() < 0 ? distance(e, SECOND) < distance(e, 0) : master() != role_at(SECOND);
+    if (after) exchange(), trade_ways();
+    call(0x1230, e, 0);
+    if (after) trade_ways(), exchange();
+  }
+  turn = -1;
+}
+
+// 1000:AAAE, a samurai is dead.
+static void die(void)
+{
+  uint8_t *d = ds();
+  wounds[role_at(0)] = 2;
+  if (enemies())
+  {
+    if (loser < 0) loser = role_at(0), loserFell = true;
+    call(0xAAAE, 0, 0);
+    melee_call(0xA864, 0, 0, 0, 0);
+    return;
+  }
+  quiet = true;
+  call(0xAAAE, 0, 0);
+  quiet = false;
+  d[0x34A8] = 0;
+  second = false;
+  if (exchanged) return;
+  // the program goes on with the one who is left
+  exchange();
+  exchanged = false;
+  lead = 1 - lead;
+}
+
+static int samurai_fn(uint32_t addr)
+{
+  uint8_t *d = ds();
+  int e;
+  switch (addr)
+  {
+  case 0x10002462:  // the castle is laid out: the lord is at home
+    if (enemies() && castle() && intrusion()) d[0x48] = 1;
+    break;
+  case 0x10006DE8:  // ... on the floor of the door, so that both players share it
+    if (enemies())
+    {
+      uint8_t mission = d[0x3450], floor = d[0x759D];
+      d[0x3450] = 7;  // (not one with a place of its own for him)
+      d[0x759D] = 0;
+      call(0x6DE8, 0, 0);
+      d[0x3450] = mission;
+      d[0x759D] = floor;
+      return skip();
+    }
+    break;
+  case 0x1000C7A8:  // the map is about to be drawn: the owner knows his castle, the intruder's screen hides it
+    if (enemies() && castle())
+      for (int c = 0; c < CELLS; c++) d[0x9EFC + (d[0x3558] * 180 + c) * 7] = 1;
+    break;
+  case 0x100044A4:
+    if (!second && !ticks && loser < 0) begin();
+    else if (arrive) put_beside();
+    arrive = false;
+    break;
+  case 0x100045CA:
+    if (enemies() && melee_versus_alone) return skip();
+    break;
+  case 0x10004DEE:  // more of them
+    if (enemies() && melee_versus_alone) return skip();
+    break;
+  case 0x10003DAC:
+  case 0x10003DE0:  // the stairs
+    if (enemies()) return skip();
+    break;
+  case 0x10008040:  // the edge of the map: two enemies in the open fight it out
+    if (enemies() && !castle() && !arg(0)) return skip();
+    break;
+  case 0x10007004:
+  case 0x1000D858:  // the lord at home: shown, and met for a duel
+    if (enemies()) return skip();
+    break;
+  case 0x10004712:
+    if (quiet || enemies()) return skip();
+    break;
+  case 0x1000A864:  // the end, of a player's doing: he left
+    if (enemies() && loser < 0 && turn >= 0) loser = turn;
+    break;
+  case 0x10002DC6:
+    if (!arg(0)) see(arg(1));
+    break;
+  case 0x10009F8A:  // after the program looked whom its player sees
+    if (second && allies()) d[0x9D90 + SECOND] = 0;
+    break;
+  }
+  if (!second)
+  {
+    if ((addr == 0x1000929C && !arg(1)) || (addr == 0x1000AAAE && !arg(0)))
+    {
+      if (addr == 0x1000929C) draw_samurai(0);
+      else if (allies()) wounds[lead] = 2;
+      if (addr == 0x1000929C) return skip();
+    }
+    return cheats_melee_fn(addr);
+  }
+  switch (addr)
+  {
+  case 0x10001230: take_turn(arg(0)); return skip();
+  case 0x10000A62:  // an arrow in flight
+    if (arg(0) != SECOND) break;
+    exchange();
+    call(0x0A62, 0, 0);
+    exchange();
+    return skip();
+  case 0x1000AAAE:
+    if (arg(0)) break;
+    die();
+    return skip();
+  case 0x1000929C:
+    if (arg(1) > SECOND) break;
+    draw_samurai(arg(1));
+    return skip();
+  case 0x1000A2F2:
+    if (seated && role_at(arg(0)) == 1 && arg(0) <= SECOND) return answer(0);
+    break;
+  case 0x10009486:  // the first of his sprites, as the player's
+    if (arg(0) != SECOND || word(0xBA + 2 * SECOND) & 8) break;
+    return answer(d[0x8B36 + SECOND] ? 0x2D : 1);
+  case 0x10000834:  // the program's screen follows its own samurai
+    if (exchanged) return skip();
+    break;
+  case 0x1000B706: return answer(!arg(0) || anyone_sees(arg(0), 0, 8));
+  case 0x1000B6CC: return answer(!arg(0) || anyone_sees(arg(0), 0x18, 0));
+  case 0x1000C722:
+    if (exchanged && !arg(0)) return skip();
+    break;
+  case 0x10001938:  // a blow at either samurai counts the same
+    if (arg(0) != SECOND) break;
+    R.dx = 0;
+    return answer(3);
+  case 0x1000A6FC:  // nobody strikes his own men, or they him
+  case 0x10000D04:
+  {
+    int a = arg(0), b = arg(1), m = master();
+    bool ours = m >= 0 && (a <= SECOND ? role_at(a) == m : true) && (b <= SECOND ? role_at(b) == m : true);
+    if (ours) return answer(0);
+    break;
+  }
+  case 0x1000AA12:
+    if (arg(0) == SECOND && arg(1)) return skip();
+    break;
+  case 0x10001CA2:
+  case 0x10001CE4:  // fear
+  case 0x1000734A:
+  case 0x1000475E:
+  case 0x100048AA:  // somebody else in his slot
+    if (arg(0) == SECOND) return skip();
+    break;
+  case 0x10004DC0:
+    e = 0;
+    for (int k = 1; k < 7; k++) e += k != SECOND && d[0xAE6B + k];
+    return answer(e);
+  case 0x10004CA6:  // another floor
+    for (int k = 1; k < 7; k++)
+      if (k != SECOND) d[0xAE6B + k] = 0;
+    d[0x757E + SECOND] = 0;
+    arrive = true;
+    return skip();
+  case 0x1000BA90:  // whom the player sees is alarmed, and whom he does not see forgets: but not if the other one does
+  {
+    uint8_t present[7];
+    memcpy(present, d + 0xAE6B, 7);
+    d[0xAE6B + SECOND] = 0;
+    for (int k = 1; k < 7; k++)
+      if (others[sizeof others - 7 + k] || (room(d[0xAE64 + k]) && room(d[0xAE64 + k]) == room(d[0xAE64 + SECOND])))
+        if (!d[0x9D90 + k]) d[0xAE6B + k] = 0;
+    call(0xBA90, 0, 0);
+    memcpy(d + 0xAE6B, present, 7);
+    return skip();
+  }
+  }
+  return cheats_melee_fn(addr);
+}
+
+// ---- a samurai against the guards
+
+// The guard under control (1-6, 0 none). The number of the assignment goes with his controls, so that a key meant
+// for one guard never moves the next, in the same slot or another.
+static int guard, assignment;
+static uint16_t lostFor, restFor;
+
+static void drop(void)
+{
+  if (!guard) return;
+  guard = 0;
+  assignment++;
+  restFor = 30;  // half a second to see what became of him
+}
+static void assign(int e)
+{
+  guard = e;
+  assignment++;
+  lostFor = 0;
+}
+
+// Present, hunting and standing, and not the one the mission is about (the tax collector, the lord, the hostage).
+static bool hunting(int e)
+{
+  const uint8_t *d = ds();
+  uint8_t mission = d[0x3450];
+  return e && d[0xAE6B + e] && d[0x734C + e] == 2 && d[0x9E18 + e] < 2 && !d[0x735D + e] &&
+         !(e == 6 && (mission == 6 || d[0x34CA + mission] || d[0x351E + mission]));
+}
+static bool knows(int e)
+{
+  const uint8_t *d = ds();
+  uint8_t here = room(d[0xAE64]);
+  return d[0x3434] || d[0x9D90 + e] || (here && here == room(d[0xAE64 + e]));
+}
+static bool in_view(int e)
+{
+  uint16_t y = word(0x730C + 2 * e), scroll = word(0x50);
+  return y > scroll && y + 8 < scroll + 200 && melee_visible(ds(), e);
+}
+static bool eligible(int e) { return hunting(e) && in_view(e) && knows(e); }
+
+static void choose(int elapsed)
+{
+  // He keeps his guard out of sight for a second: a step behind a corner does not take the guard away.
+  if (guard && !hunting(guard)) drop();
+  lostFor = (uint16_t)(guard && !in_view(guard) ? lostFor + elapsed : 0);
+  if (lostFor > 60) drop();
+  restFor = (uint16_t)(restFor > elapsed ? restFor - elapsed : 0);
+  if (web_melee_cycle() && guard)
+    for (int k = 1; k < 6; k++)
+    {
+      int e = (guard - 1 + k) % 6 + 1;
+      if (!eligible(e)) continue;
+      assign(e);
+      break;
+    }
+  if (guard || restFor) return;
+  int best = 0;
+  for (int e = 1; e < 7; e++)
+    if (eligible(e) && (!best || distance(0, e) < distance(0, best))) best = e;
+  if (best) assign(best);
+}
+
+// The program's directions, clockwise from 0, up: odd ones are the diagonals, 8 is none.
+static int direction(int controls)
+{
+  static const uint8_t way[9] = { 7, 0, 1, 6, 8, 2, 5, 4, 3 };
+  int x = !!(controls & RIGHT) - !!(controls & LEFT), y = !!(controls & DOWN) - !!(controls & UP);
+  return way[y * 3 + x + 4];
+}
+static bool blocked(int e, int way) { return melee_call(0x5950, e, way, 0, 0); }  // somebody or a wall
+
+// In place of 1000:B11A for the guard, as often as the original decides: when he is done with a step.
+static void decide(int e)
+{
+  uint8_t *d = ds();
+  d[0x774F + e] = 0;  // (the hunters' destination, for when he is the AI's again)
+  melee_call(0xB91E, e, d[0xAE64 + e], 0, 0);  // corpses in sight, a ninja's weapon for the distance
+  if (d[0x9B06 + e]) return;  // he stands while he strikes, as they all do
+  int way = direction(web_melee_controls(1, 0));
+  if (way < 8)
+  {
+    if (way & 1 && blocked(e, way))  // along the wall, or past whoever is in the way
+    {
+      if (!blocked(e, way - 1)) way = way - 1;
+      else if (!blocked(e, (way + 1) & 6)) way = (way + 1) & 6;
+      else way &= 6;
+    }
+    d[0x7596 + e] = (uint8_t)(way & 6);
+    uint8_t x = d[0x7776 + e], y = d[0x79EE + e];
+    // 1000:81A2 faces that way and starts the step if nothing blocks it; 1000:7F78 also opens a door.
+    if (castle())
+    {
+      // (a guard who takes the stairs is gone for good)
+      if (!(melee_call(0x841E, e, 0, 0, 0) && melee_call(0x83CE, e, 0, 0, 0) == way))
+        melee_call(way & 1 ? 0x81A2 : 0x7F78, e, way, 0, 0);
+    }
+    // (so is one who leaves the map: 1000:7F28's edges)
+    else if (!((way == 7 || way <= 1) && y <= 3) && !(way >= 1 && way <= 3 && x >= 0x4A) &&
+             !(way >= 3 && way <= 5 && y >= 0x5F) && !(way >= 5 && way <= 7 && x <= 3))
+      melee_call(0x81A2, e, way, 0, 0);
+  }
+  // Near the samurai he faces him, whichever way he steps: 1000:B1C0's rule, and 1000:7496's for the samurai.
+  if (melee_call(0x7788, 0, e, 0, 0)) d[0x7596 + e] = (uint8_t)(melee_call(0x8986, e, 0, 0, 0) & 6);
+}
+
+static int guards_fn(uint32_t addr)
+{
+  uint8_t *d = ds();
+  switch (addr)
+  {
+  case 0x10003E14: drop(); break;  // another floor: other guards in the same slots
+  case 0x1000AA24:                 // a new guard in the slot
+  case 0x1000AAAE:                 // the old one is gone
+    if (guard && arg(0) == guard) drop();
+    break;
+  case 0x1000AA12:
+    if (!guard || arg(0) != guard) break;
+    if (arg(1) == 1) return skip();  // bumping into an unaware guard does not calm this one
+    if (arg(1) != 2) drop();         // dead or running away
+    break;
+  case 0x1000159E:
+    if (guard && arg(0) == guard) d[0xAE3E + guard] = 0;  // (the AI's charge at a back: 1000:1D36)
+    break;
+  case 0x1000B11A:
+    if (!guard || arg(0) != guard) break;
+    decide(guard);
+    return skip();
+  case 0x1000A424:  // ready to strike: his recovery is over
+    if (!guard || arg(0) != guard) break;
+    d[0x9CE2 + guard] = hunting(guard) && web_melee_controls(1, 1);
+    set_word(0x66 + 2 * guard, 0);  // (the seconds of surprise at a samurai who was out of sight: 1000:BB46)
+    break;
+  }
+  return cheats_melee_fn(addr);
+}
+
+// ---- both
+
+static void report(void)
+{
+  enum { HEAD = 16, EACH = 8 };
+  static int16_t s[HEAD + 7 * EACH];
+  const uint8_t *d = ds();
+  int choices = 0;
+  if (melee_versus_play == PLAY_GUARDS)
+  {
+    wounds[0] = d[0x9E18];
+    wounds[1] = guard ? d[0x9E18 + guard] : 0;
+    for (int e = 1; e < 7; e++) choices += eligible(e);
+  }
+  else
+    for (int role = 0; role < 2; role++)
+      if (slot_of(role) >= 0) wounds[role] = d[0x9E18 + slot_of(role)];
+  const int16_t head[HEAD] = { (int16_t)wounds[0], (int16_t)wounds[1], d[0x7340], (int16_t)guard, (int16_t)assignment,
+                               (int16_t)choices, d[0x3434], d[0x3558], d[0x34AA], (int16_t)(ticks / 60),
+                               (int16_t)(waited / 60), d[0x342A], (int16_t)word(0x50), (int16_t)slot_of(0),
+                               (int16_t)slot_of(1), seated };
+  memcpy(s, head, sizeof head);
+  for (int e = 0; e < 7; e++)
+  {
+    const int16_t each[EACH] = { d[0xAE6B + e] ? d[0x734C + e] : 0, (int16_t)word(0x72D8 + 2 * e),
+                                 (int16_t)word(0x730C + 2 * e), d[0x7596 + e], d[0x9E18 + e],
+                                 (int16_t)word(0x74 + 2 * e), d[0x9B06 + e], d[0x8B36 + e] };
+    memcpy(s + HEAD + e * EACH, each, sizeof each);
+  }
+  web_melee_state(s, HEAD + 7 * EACH);
+}
+
+void melee_versus_frame(void)
+{
+  static uint8_t map[320 * 400], known[2][CELLS];
+  const uint8_t *d = ds();
+  if (!ticks || d[0x8B32]) return;
+  uint32_t start = page(2);
+  for (int y = 0; y < 400; y++)
+    for (int x = 0; x < 320; x++) map[y * 320 + x] = vga.attr[pixel(start, x, y) & vga.attr[0x12] & 15] & 0x3F;
+  int active = 1, visible = 1;
+  for (int e = 1; e < 7; e++)
+  {
+    if (!d[0xAE6B + e] || !d[0x734C + e] || d[0x734C + e] == 4) continue;
+    active |= 1 << e;
+    if (melee_visible(d, e)) visible |= 1 << e;
+  }
+  int views[2];
+  for (int role = 0; role < 2; role++)
+  {
+    int e = melee_versus_play == PLAY_GUARDS ? 0 : slot_of(role);
+    views[role] = view_of(e < 0 ? 0 : e);
+  }
+  bool hide = enemies() && castle();
+  int owner = intrusion() ? 1 : 0;
+  if (hide)
+    for (int role = 0; role < 2; role++)
+      for (int c = 0; c < CELLS; c++) known[role][c] = role == owner || seen[role][d[0x3558] % 3][c];
+  web_melee_frame(map, asm_dac[0], d[0x3558], !d[0x57], views[0], views[1], hide ? known[0] : NULL, active, visible,
+                  d + 0x72D8, d + 0x730C, d + 0x9E18);
+}
+
+// Nobody left to fight, where that is the end of it (1000:4712).
+static bool cleared(void)
+{
+  const uint8_t *d = ds();
+  for (int e = 1; e < 7; e++)
+    if (d[0xAE6B + e] && !(second && e == SECOND)) return false;
+  return (!castle() || !intrusion() || d[0x3450] == 0x15) && word(0x3438 + 2 * d[0x3558]) >= word(0x343E + 2 * d[0x3558]);
+}
+
+void melee_versus_setup(void)
+{
+  shared_set_w(0x3A, (uint16_t)melee_versus_mission);
+  shared_set_w(0x36, (uint16_t)melee_versus_level);
+  shared_set_w(0x3C, melee_versus_mission == 5 ? 5 : 0);
+  shared_set_w(0x60, melee_versus_mission == 5 || melee_versus_mission == 0x16);  // the lord, the pirates' leader
+  shared_set_w(0x68, 0x40);  // both swordsmanships, as RP's 1000:02AD
+  shared_set_w(0x6A, 0x40);
+  shared_set_w(0x28, 0);
+  shared_set_w(0x2E, 1);
+}
+
+int melee_versus_fn(uint32_t addr)
+{
+  uint8_t *d = ds();
+  if (through && addr == 0x10000000u + (uint32_t)through)
+  {
+    through = 0;
+    return 0;
+  }
+  switch (addr)
+  {
+  case 0x10009F8A:  // the samurai's direction is read
+  {
+    int c = web_melee_controls(role_at(0), 0);
+    if (c && seated && exchanged) stand_up();
+    d[0x398C] = (uint8_t)(c & RIGHT ? 127 : c & LEFT ? -127 : 0);
+    d[0x398D] = (uint8_t)(c & DOWN ? 127 : c & UP ? -127 : 0);
+    break;
+  }
+  case 0x10009F4E:  // and his button
+    d[0x398E] = 0;
+    d[0x398F] = web_melee_controls(role_at(0), 1) != 0;
+    if (d[0x398F] && seated && exchanged) stand_up();
+    break;
+  case 0x10003BB8:  // once a pass
+  {
+    int elapsed = (uint16_t)(word(0x53) - lastTick);
+    if (!elapsed) break;
+    lastTick = word(0x53);
+    if (elapsed > 60) elapsed = 1;  // (the first)
+    if (!ticks && enemies() && !intrusion()) d[0xAE6B + 6] = 0;  // the intruder is the other player
+    ticks += elapsed;
+    if (melee_versus_play == PLAY_GUARDS)
+    {
+      if (!melee_versus_native) choose(elapsed);
+      if (!guard) waited += elapsed;
+    }
+    else if (second) find_ways(elapsed);
+    report();
+    break;
+  }
+  case 0x1000D87E:  // the loop is over and the results are in the shared block: no wait for the disk with RP.EXE
+  {
+    static const uint8_t from[8] = { 0x4C, 0x4E, 0x54, 0x2A, 0x52, 0x62, 0x56, 0x78 };
+    static int16_t end[11];
+    for (int k = 0; k < 8; k++) end[k] = (int16_t)shared_w(from[k]);
+    end[8] = (int16_t)loser;
+    end[9] = loserFell;
+    end[10] = cleared();
+    web_melee_end(end);
+    *(uint16_t *)(d + 0x4A) = 1;  // its exit code: back to the launcher (it leaves -1, which is a failure here)
+    return skip();
+  }
+  }
+  return melee_versus_play == PLAY_GUARDS ? guards_fn(addr) : samurai_fn(addr);
+}

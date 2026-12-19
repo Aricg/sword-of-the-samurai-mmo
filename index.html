@@ -101,6 +101,7 @@
     <select id="lan-mode" aria-label="Mode">
       <option value="skirmish">Skirmish</option>
       <option value="duel">Duel</option>
+      <option value="melee">Melee</option>
     </select>
     <button class="primary">Join</button>
   </div>
@@ -133,6 +134,7 @@
     <button id="play" class="primary" disabled>Play</button>
     <a id="skirmish" class="button" href="?skirmish=red">Multiplayer skirmish</a>
     <a class="button" href="?duel=red">Multiplayer duel</a>
+    <a class="button" href="?melee=red">Multiplayer melee</a>
   </div>
   <small>
     The files stay in this browser (IndexedDB), with your saved games. Keep the manual at hand for the crest
@@ -208,26 +210,26 @@
       <a id="leave" href="./" hidden>Leave skirmish</a>
     </footer>
   </aside>
-  <aside id="duel" class="panel" hidden aria-label="Duel">
-    <header><span id="duel-title"></span><small id="duel-phase" role="status"></small></header>
+  <aside id="fight" class="panel" hidden aria-label="Fight">
+    <header><span id="fight-title"></span><small id="fight-phase" role="status"></small></header>
     <section>
-      <div id="duel-status" role="status"></div>
-      <div id="duel-invitation"><div id="duel-code"></div><a id="duel-invite" target="_blank" rel="noopener"></a></div>
+      <div id="fight-status" role="status"></div>
+      <div id="fight-invitation"><div id="fight-code"></div><a id="fight-invite" target="_blank" rel="noopener"></a></div>
     </section>
     <section class="fighters" aria-label="Wounds">
-      <div class="blue"><strong id="duel-blue"></strong><small>top</small><span id="duel-blue-wounds"></span></div>
-      <div class="red"><strong id="duel-red"></strong><small>bottom</small><span id="duel-red-wounds"></span></div>
+      <div id="fight-top"><strong></strong><small></small><span></span></div>
+      <div id="fight-bottom"><strong></strong><small></small><span></span></div>
     </section>
-    <section id="duel-lobby">
-      <button id="duel-arena"></button>
-      <button class="begin" id="duel-ready"></button>
+    <section id="fight-lobby">
+      <div id="fight-options"></div>
+      <button class="begin" id="fight-ready"></button>
     </section>
-    <section id="duel-actions" hidden>
-      <div class="actions"><button id="duel-pause"></button><button id="duel-resign">Resign</button></div>
+    <section id="fight-actions" hidden>
+      <div class="actions"><button id="fight-pause"></button><button id="fight-resign">Resign</button></div>
     </section>
     <footer>
-      <p id="duel-help"></p>
-      <a href="./">Leave duel</a>
+      <p id="fight-help"></p>
+      <a href="./">Leave</a>
     </footer>
   </aside>
 </main>

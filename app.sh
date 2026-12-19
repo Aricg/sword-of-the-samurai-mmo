@@ -55,7 +55,7 @@ report() {
     if [[ -n "$port" ]]; then
       if $lan; then
         echo "OpenSamurai LAN is running (PID $pid)."
-        if [[ -r "$log" ]]; then grep -E '^(Red:|Blue:|Duel |Or open )' "$log" || true; fi
+        if [[ -r "$log" ]]; then grep -E '^(Red:|Blue:|Duel |Melee |Or open )' "$log" || true; fi
       else
         echo "OpenSamurai is running at http://localhost:$port/ (PID $pid)."
       fi
@@ -66,8 +66,8 @@ report() {
 }
 
 usage() {
-  echo "Usage: ./app.sh {start [--skirmish|--duel] [--no-sound] [dev options]|stop|status}" >&2
-  echo "       ./app.sh {start|stop|status} --lan [--duel] [--no-open] [--game DIR] [--host IP] [--port N]" >&2
+  echo "Usage: ./app.sh {start [--skirmish|--duel|--melee] [--no-sound] [dev options]|stop|status}" >&2
+  echo "       ./app.sh {start|stop|status} --lan [--duel|--melee] [--no-open] [--game DIR] [--host IP] [--port N]" >&2
   exit 2
 }
 
@@ -75,16 +75,14 @@ case "$action" in
   status) [[ $# -eq 0 ]] || usage; find_servers; report ;;
   start)
     quiet=false
-    skirmish=false
-    duel=false
+    mode=''
     open_game=true
     game_query='play&career&'
     dev_args=()
     while (( $# )); do
       case "$1" in
         --no-sound) quiet=true; shift; continue ;;
-        --skirmish) skirmish=true; shift; continue ;;
-        --duel) duel=true; shift; continue ;;
+        --skirmish|--duel|--melee) mode=${1#--}; shift; continue ;;
         --no-open) open_game=false; if $lan; then shift; continue; fi ;;
         --no-game) game_query='' ;;
         --game)
@@ -100,14 +98,15 @@ case "$action" in
     done
 
     # Every start opens two Chrome windows for testing: Red and Blue for a
-    # skirmish or LAN match, otherwise two copies of the game.
+    # skirmish, duel, melee or LAN match, otherwise two copies of the game.
     report_start() {
       report
       local first second
       if $lan; then
         [[ -r "$log" ]] || return 0
         local prefix=''
-        if $duel; then prefix='Duel '; fi
+        if [[ "$mode" == duel ]]; then prefix='Duel '; fi
+        if [[ "$mode" == melee ]]; then prefix='Melee '; fi
         first=$(sed -n "s/^${prefix}Red: *//p" "$log")
         second=$(sed -n "s/^${prefix}Blue: *//p" "$log")
         [[ -n "$first" && -n "$second" ]] || return 0
@@ -115,9 +114,7 @@ case "$action" in
         local port url
         port=$(server_port "${servers[0]}")
         [[ -n "$port" ]] || { echo "Try again once the server is listening." >&2; return 1; }
-        if $skirmish || $duel; then
-          local mode=skirmish
-          if $duel; then mode=duel; fi
+        if [[ -n "$mode" ]]; then
           first="http://localhost:$port/?$mode=red"
           second="http://localhost:$port/?$mode=blue"
           echo "Local $mode, Red:  $first"

@@ -1,13 +1,13 @@
 #board { position: relative; line-height: 0; }
 #orders { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
-#game:has(:is(#command, #duel):not([hidden])) {
+#game:has(:is(#command, #fight):not([hidden])) {
   display: flex;
   align-items: center;
   gap: 12px;
   --panel: clamp(238px, 21vw, 300px);
   --extra: 0px;
 }
-#game:has(:is(#command, #duel):not([hidden])) #screen { width: min(calc(100vw - var(--panel) - var(--extra) - 24px), 133.3333vh); }
+#game:has(:is(#command, #fight):not([hidden])) #screen { width: min(calc(100vw - var(--panel) - var(--extra) - 24px), 133.3333vh); }
 #game:has(#tuning:not([hidden])) { --panel: clamp(238px, 19vw, 300px); --extra: calc(var(--panel) + 12px); }
 .panel {
   width: var(--panel);
@@ -38,7 +38,7 @@
   padding: 5px 2px;
   width: 100%;
 }
-:is(#command, #duel) .begin { background: #851919; border-color: #f86851; margin-top: 6px; }
+:is(#command, #fight) .begin { background: #851919; border-color: #f86851; margin-top: 6px; }
 .panel button:hover, .panel button:focus-visible { background: #644128; color: white; }
 .actions { display: flex; gap: 6px; }
 #formation { margin-bottom: 6px; }
@@ -52,7 +52,7 @@
 #strength, #land, #enemy-formation { font-size: .92em; }
 #enemy-formation { margin-top: 4px; }
 #strength { display: flex; justify-content: space-between; }
-#help, #duel-help, #tuning p { margin-top: 8px; font-weight: normal; color: #d7c6aa; font-size: .92em; }
+#help, #fight-help, #tuning p { margin-top: 8px; font-weight: normal; color: #d7c6aa; font-size: .92em; }
 #tuning header { color: #78bcff; }
 #tuning h2 { color: #c5ad80; font: inherit; font-size: .9em; text-transform: uppercase; letter-spacing: .06em; margin: 0; }
 #tuning section > div { display: grid; grid-template-columns: 1fr auto; margin-top: 6px; }
@@ -102,8 +102,8 @@
   #tuning p { margin: 0; }
 }
 @media (max-width: 800px) and (orientation: portrait), (max-width: 640px) {
-  #game:has(:is(#command, #duel):not([hidden])) { flex-direction: column; gap: 6px; }
-  #game:has(:is(#command, #duel):not([hidden])) #screen { width: 100vw; }
+  #game:has(:is(#command, #fight):not([hidden])) { flex-direction: column; gap: 6px; }
+  #game:has(:is(#command, #fight):not([hidden])) #screen { width: 100vw; }
   #command { width: 100vw; max-height: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; }
 }
 @media (max-width: 740px) {
@@ -137,4 +137,4 @@
 #lan-status:empty { display: none; }
 .fighters > div { display: grid; grid-template-columns: 1fr 1fr auto; align-items: baseline; }
 .fighters span { letter-spacing: .15em; }
-#duel a { color: #ffe56c; overflow-wrap: anywhere; }
+#fight a { color: #ffe56c; overflow-wrap: anywhere; }

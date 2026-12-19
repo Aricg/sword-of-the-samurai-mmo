@@ -1,4 +1,4 @@
-// A duel in two pages. Default: local tabs on the dev server; --built: vite preview; --lan RED_DUEL_URL: two
+// A duel and a melee in two pages. Default: local tabs on the dev server; --built: vite preview; --lan RED_DUEL_URL: two
 // isolated profiles on a running LAN server.
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
 import { createServer, preview } from "vite";
 import WebSocket from "ws";
-import { Control, playPath, screenBytes, type DuelState } from "../src/duel/protocol.ts";
+import { Control, playPath, screenBytes, type FightState } from "../src/fight/protocol.ts";
 
 const dir = "test/generated/shots";
 mkdirSync(dir, { recursive: true });
@@ -22,7 +22,7 @@ const code = lan?.hash.slice(1);
 // A bare connection: what the server answers to raw messages.
 async function raw() {
   const socket = new WebSocket(base.replace("http", "ws") + playPath, { origin: base });
-  const states: DuelState[] = [], errors: string[] = [], screens: number[] = [];
+  const states: FightState[] = [], errors: string[] = [], screens: number[] = [];
   socket.on("message", (data: Buffer, binary) => {
     if (binary) {
       assert.equal(data.length, screenBytes);
@@ -95,21 +95,21 @@ try {
   const context = await profile(), guest = lan ? await profile() : context;
   const red = await context.newPage();
   await red.goto(lan?.href ?? base + "/?duel");
-  await red.locator("#duel-title").getByText("Red fighter").waitFor();
+  await red.locator("#fight-title").getByText("Red fighter").waitFor();
   const openOther = async () => {
     if (lan) {
       const p = await guest.newPage();
-      await p.goto((await red.getAttribute("#duel-invite", "href"))!);
+      await p.goto((await red.getAttribute("#fight-invite", "href"))!);
       return p;
     }
     const tab = context.waitForEvent("page");
-    await red.click("#duel-invite");
+    await red.click("#fight-invite");
     return tab;
   };
   let blue = await openOther();
-  await blue.locator("#duel-title").getByText("Blue fighter").waitFor();
-  const phase = (p: Page, text: string) => p.locator("#duel-phase").getByText(text, { exact: true }).waitFor();
-  const state = (p: Page) => p.evaluate(() => (window.openSamurai as unknown as { duel(): DuelState }).duel());
+  await blue.locator("#fight-title").getByText("Blue fighter").waitFor();
+  const phase = (p: Page, text: string) => p.locator("#fight-phase").getByText(text, { exact: true }).waitFor();
+  const state = (p: Page) => p.evaluate(() => (window.openSamurai as unknown as { fight(): FightState }).fight());
   const screen = (p: Page) => p.evaluate(() => (document.getElementById("screen") as HTMLCanvasElement).toDataURL());
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
   const hold = async (p: Page, keys: string[], ms: number) => {
@@ -118,10 +118,10 @@ try {
     for (const key of keys) await p.keyboard.up(key);
   };
 
-  await blue.click("#duel-arena");
+  await blue.click("#fight-options button");
   await red.getByText("Arena: Musashi vs Kojiro").waitFor();
-  await red.click("#duel-arena");
-  await red.click("#duel-ready");
+  await red.click("#fight-options button");
+  await red.click("#fight-ready");
   await blue.getByText("Red is ready").waitFor();
   await blue.keyboard.press("Enter");
   await phase(red, "Duel");
@@ -165,20 +165,75 @@ try {
   assert.equal(await screen(red), await screen(blue));
   await blue.screenshot({ path: dir + "/duel-blue.png" });
 
-  await red.click("#duel-arena");
+  await red.click("#fight-options button");
   await red.keyboard.press("Enter");
-  await blue.getByText("Red wants a rematch").waitFor();
-  await blue.click("#duel-ready");
+  await blue.getByText("Red is ready").waitFor();
+  await blue.click("#fight-ready");
   await phase(blue, "Duel");
   assert.deepEqual([(await state(red)).round, (await state(red)).wounds], [2, [0, 0]]);
   await pause(800);
   await red.screenshot({ path: dir + "/duel-arena.png" });
   blue.once("dialog", d => d.accept());
-  await blue.click("#duel-resign");
+  await blue.click("#fight-resign");
   await phase(red, "Victory");
+
+  // Two allies in a melee: each his own samurai, his own screen and his own colour.
+  await Promise.all([red.close(), blue.close()]);
+  const meleeUrl = new URL(lan?.href ?? base + "/");
+  meleeUrl.search = "?melee=red";
+  const one = await context.newPage();
+  await one.goto(meleeUrl.href);
+  await one.locator("#fight-title").getByText("Red samurai").waitFor();
+  const url = (await one.getAttribute("#fight-invite", "href"))!, two = await guest.newPage();
+  await two.goto(url);
+  await two.locator("#fight-title").getByText("Blue samurai").waitFor();
+  const option = (name: string) => one.locator("#fight-options button", { hasText: name });
+  const begin = async () => {
+    await one.click("#fight-ready");
+    await two.getByText("Red is ready").waitFor();
+    await two.click("#fight-ready");
+    await phase(two, "Melee");
+    await pause(700);
+  };
+  await begin();
+  await one.screenshot({ path: dir + "/melee-together.png" });
+  await hold(one, ["ArrowUp"], 500);
+  await one.locator("#fight-resign").waitFor();
+  one.once("dialog", d => d.accept());
+  await one.click("#fight-resign");
+  await phase(two, "Defeat");
+  assert.equal((await state(two)).result!.winner, "nobody");
+
+  // Two enemies: the owner seated in his castle, the intruder at its door, neither told how the other does.
+  await option("Play").click();
+  await two.getByText("Play: Against each other").waitFor();
+  await begin();
+  const [intruder, owner] = [await state(one), await state(two)];
+  assert.deepEqual([intruder.role, owner.role, intruder.wounds[1], owner.wounds[0]], [0, 1, null, null]);
+  const shownBy = performance.now() + 8000, begun = performance.now();
+  while (await screen(one) === await screen(two)) {
+    assert.ok(performance.now() < shownBy, "both see the same");
+    await pause(50);
+  }
+  console.log("The two enemies' first screens came %d ms after the start.", Math.round(performance.now() - begun + 700));
+  await one.screenshot({ path: dir + "/melee-intruder.png" });
+  await two.screenshot({ path: dir + "/melee-owner.png" });
+  await two.close();
+  await phase(one, "Paused");
+  const back = await guest.newPage();
+  await back.goto(url);
+  await phase(back, "Paused");
+  await back.locator("#fight-title").getByText("Blue owner").waitFor();
+  await back.keyboard.press("Enter");
+  await phase(back, "Melee");
+  const sitting = await screen(back);
+  await hold(back, ["ArrowDown"], 900);
+  await hold(back, ["ArrowRight"], 600);
+  assert.notEqual(await screen(back), sitting);
+  await back.screenshot({ path: dir + "/melee-owner-up.png" });
   assert.deepEqual(errors, []);
   console.log(lan ? "LAN profiles passed" : built ? "Preview passed" : "Local tabs passed",
-    "— seats, stale and invalid input, arenas, movement, reconnect, a fight to the fall, rematch and resign.");
+    "— seats, stale and invalid input, arenas, movement, reconnect, a fight to the fall, rematch, resign, and melees together and against each other.");
 } finally {
   await browser.close();
   await server?.close();

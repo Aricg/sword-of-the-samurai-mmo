@@ -56,7 +56,8 @@ server.listen(port, host, () => {
   const base = "http://" + host + ":" + port + "/";
   console.log("Red:  " + base + "?skirmish=red#" + code);
   console.log("Blue: " + base + "?skirmish=blue#" + code);
-  console.log("Duel Red:  " + base + "?duel=red#" + code);
-  console.log("Duel Blue: " + base + "?duel=blue#" + code);
+  for (const mode of ["Duel", "Melee"])
+    for (const side of ["Red", "Blue"])
+      console.log((mode + " " + side + ": ").padEnd(12) + base + "?" + mode.toLowerCase() + "=" + side.toLowerCase() + "#" + code);
   console.log("Or open " + base + " and enter " + code);
 });

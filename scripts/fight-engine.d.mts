@@ -1,0 +1,27 @@
+import type { MeleeMap } from "./melee-screens.ts";
+
+export type FightGame = { files: { name: string; data: Uint8Array }[]; wasm: WebAssembly.Module };
+export type FightClock = { now(): number; wait(until: number): number };
+/** background: 0 the village, 1 outside, 2 inside; wounded: 1 the bottom fighter, 2 the top one. */
+export type DuelSetup = { background?: number; wounded?: number; seed?: number };
+/**
+ * mission and play: src/fight/protocol.ts's places and Play; level: 0 to 3; alone: two enemies without guards or
+ * bandits; blue: role 0 wears blue; nativeGuards: the defender directs nobody.
+ */
+export type MeleeSetup = { mission?: number; play?: number; level?: number; alone?: boolean; blue?: boolean; seed?: number;
+  nativeGuards?: boolean };
+export function loadFights(gameDir: string): FightGame;
+export function runDuel(game: FightGame, setup: DuelSetup, host: {
+  clock: FightClock;
+  controls(): number;
+  step(fight: Int16Array): void;
+  frame(pixels: Uint8Array, palette: Uint8Array): void;
+}): Promise<void>;
+export function runMelee(game: FightGame, setup: MeleeSetup, host: {
+  clock: FightClock;
+  controls(role: number, strike: boolean): number;
+  cycle(): boolean;
+  step(state: Int16Array): void;
+  end(results: Int16Array): void;
+  frame(pixels: Uint8Array, palette: Uint8Array, melee: MeleeMap): void;
+}): Promise<void>;

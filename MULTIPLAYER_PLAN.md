@@ -18,7 +18,7 @@ Winning promotion never erases the other players.
 | Milestone | Playable result | Proof before moving on |
 | --- | --- | --- |
 | [1. Duel](#1-ship-the-duel-first) ✅ playable | Two browsers fight a standalone duel | Either fighter can move, parry, wound and win under human control |
-| [2. Melee](#2-ship-melee-with-a-human-defender) | One player infiltrates, one directs a guard at a time | A mission ends correctly through death, escape or success, with other guards still acting |
+| [2. Melee](#2-ship-melee-with-a-human-defender) ✅ playable | Two samurai, allied or enemies, or a samurai against a director of guards | A mission ends correctly through death, escape or success, with other guards still acting |
 | [3. Starting province](#3-build-a-shared-campaign-around-local-rivals) | Several players and AI rivals share one lord and calendar | A late join, a challenge, a save and a restart preserve every household |
 | [4. All encounters](#4-connect-all-three-encounters-to-the-world) | Challenges, raids and armies affect the same world | One battle → melee → duel sequence updates both sides exactly once |
 | [5. Full campaign](#5-complete-the-campaign) | Multiple provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
@@ -128,6 +128,23 @@ result. Compare the AI path against an unchanged single-player run. Include
 Kenjutsu Training and Musashi vs Kojiro.
 
 ## 2. Ship melee with a human defender
+
+**Status: playable (2026-12-19).** See [HANDOFF.md](HANDOFF.md#melees). The
+first build followed the plan below: the defender had nobody to play until a
+guard was alerted, so both screens followed the samurai for 55 to 100% of a
+stealth mission, and it looked as if both played the same character. Now each
+player has a samurai of his own from the start, together or against each other.
+Directing guards is kept as a third way to play. For the campaign, an attack on
+a rival's castle should use *Against each other*.
+
+Still open:
+
+- [ ] Enter a duel after a melee that asks for one, carrying a wound. The
+  request and the wound are already reported (`MeleeOutcome`).
+- [ ] Play the melee with its stairs when the two are enemies.
+- [ ] Try it between two real computers.
+
+The plan as first written:
 
 Start with the Outpost of Ishiyama Hongan-ji. The attacker controls the
 samurai in slot 0 with the existing arrows and Space to attack or interact.

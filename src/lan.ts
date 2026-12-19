@@ -1,7 +1,7 @@
 // The LAN bundle needs only the multiplayer clients.
 import { BattleView } from "./battle/view.ts";
 import { joinSkirmish } from "./battle/skirmish-client.ts";
-import { joinDuel } from "./duel/client.ts";
+import { joinFight } from "./fight/client.ts";
 
 const el = (id: string) => document.getElementById(id)!;
 const form = el("lan-join") as HTMLFormElement;
@@ -9,7 +9,8 @@ const input = el("lan-code") as HTMLInputElement;
 const status = el("lan-status");
 const mode = el("lan-mode") as HTMLSelectElement;
 const params = new URLSearchParams(location.search);
-mode.value = params.has("duel") ? "duel" : "skirmish";
+const fight = (["duel", "melee"] as const).find(m => params.has(m));
+mode.value = fight ?? "skirmish";
 const code = location.hash.slice(1).toUpperCase();
 el("setup").hidden = true;
 form.hidden = false;
@@ -27,9 +28,9 @@ function retry(reason: string) {
   input.focus();
 }
 if (!code) input.focus();
-else if (params.has("duel")) {
-  status.textContent = "Connecting to the duel…";
-  joinDuel(params, retry, code);
+else if (fight) {
+  status.textContent = "Connecting to the " + fight + "…";
+  joinFight(fight, params, retry, code);
 } else {
   status.textContent = "Connecting to the skirmish…";
   let matchKey: (code: string) => void;

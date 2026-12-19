@@ -1,0 +1,46 @@
+--- meleeexe_core.c
++++ meleeexe_core.c
+@@ -43922,2 +43922,43 @@
+ // main (1000:0010), entered with its return address on the stack
+ void ml_main_body(void) { a_1000_0010(); }
++
++// for melee_versus.c, called from a hook: on the program's stack, with its registers kept
++#include "melee_versus.h"
++int melee_call(int routine, int a, int b, int c, int d)
++{
++  Regs saved = R;
++  PUSH((u16)d);
++  PUSH((u16)c);
++  PUSH((u16)b);
++  PUSH((u16)a);
++  PUSH(0);  // the return address (near)
++  switch (routine)
++  {
++  case 0x0A62: a_1000_0a62(); break;
++  case 0x1230: a_1000_1230(); break;
++  case 0x170E: a_1000_170e(); break;
++  case 0x3AD6: a_1000_3ad6(); break;
++  case 0x5950: a_1000_5950(); break;
++  case 0x6DE8: a_1000_6de8(); break;
++  case 0x734A: a_1000_734a(); break;
++  case 0x7788: a_1000_7788(); break;
++  case 0x7F78: a_1000_7f78(); break;
++  case 0x81A2: a_1000_81a2(); break;
++  case 0x83CE: a_1000_83ce(); break;
++  case 0x841E: a_1000_841e(); break;
++  case 0x87E8: a_1000_87e8(); break;
++  case 0x8824: a_1000_8824(); break;
++  case 0x8986: a_1000_8986(); break;
++  case 0x929C: a_1000_929c(); break;
++  case 0xA864: a_1000_a864(); break;
++  case 0xAAAE: a_1000_aaae(); break;
++  case 0xB91E: a_1000_b91e(); break;
++  case 0xBA90: a_1000_ba90(); break;
++  case 0xBE2E: a_1000_be2e(); break;
++  case 0xBEAE: a_1000_beae(); break;
++  case 0xC722: a_1000_c722(); break;
++  }
++  u16 ax = R.ax;
++  R = saved;
++  return ax;
++}

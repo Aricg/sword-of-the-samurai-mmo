@@ -58,24 +58,26 @@
  {
 --- game.c
 +++ game.c
-@@ -18,4 +18,5 @@
+@@ -18,4 +18,6 @@
  #include "rp.h"
  #include "duelexe.h"
 +#include "duel_versus.h"
++#include "melee_versus.h"
  #include "battleexe.h"
  #include "meleeexe.h"
-@@ -1102,5 +1103,13 @@
+@@ -1102,5 +1104,14 @@
    asm_graphics_slot = graphics_slot;
    if (haveJoystick) joystick_calibrate();
 -  int code = run_start();
-+  // two human fighters: straight to the duel, and nothing after it
++  // the play server: straight to the duel or the melee, and nothing after it
 +  if (duel_versus)
 +  {
 +    shared_set_w(SH_DUEL_BACKGROUND, (uint16_t)duel_versus_background);
 +    shared_set_w(SH_WOUNDED, duel_versus_wounded & 1);
 +    shared_set_w(0x2E, 1);  // no crest quiz, as run_start()
 +  }
-+  int code = duel_versus ? run_duel() : run_start();
-+  if (duel_versus) code = code < 0 ? code : 0;
++  if (melee_versus) melee_versus_setup(), meleeexe_cheat = melee_versus_fn;
++  int code = duel_versus ? run_duel() : melee_versus ? run_melee() : run_start();
++  if (duel_versus || melee_versus) code = code < 0 ? code : 0;
    // the launcher: RP and its exit codes (1-3 the action games, which RP runs itself while it hibernates: see
    // rp_rt.c; 4 a new game: START again; 0 the end)

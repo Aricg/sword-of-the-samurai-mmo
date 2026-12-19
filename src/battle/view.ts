@@ -86,13 +86,17 @@ export class BattleView {
       const b = this.current;
       if (!b) return;
       this.pointer = point(e);
+      // Ctrl-click is a Mac's right-click, but Chrome and Safari report the left button.
+      const order = e.button === 2 || (e.button === 0 && e.ctrlKey);
       if ((e.button === 1 || (e.button === 0 && e.altKey)) && this.zoom > 1) {
         this.pan = this.pointer;
         c.setPointerCapture(e.pointerId);
-      } else if (e.button === 0) {
+      } else if (e.button === 0 && !order) {
         this.start = this.pointer;
         c.setPointerCapture(e.pointerId);
-      } else if (e.button === 2 && b.live) {
+      } else if (order && !b.live) {
+        this.report(b.multiplayer ? "Both players must press Ready first" : "Press Enter to start first");
+      } else if (order) {
         const target = b.hit(this.pointer);
         const attack = !!target && target.side !== b.side;
         const sent = b.command(attack ? "attack" : "move", this.pointer, target);

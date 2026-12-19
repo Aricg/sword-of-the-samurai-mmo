@@ -22,8 +22,8 @@ export type Participant = {
 /** One attempt at one step of one action. A restarted step keeps its seed and counts up its attempts. */
 export type StepId = { world: string; action: string; encounter: string; step: number; attempt: number };
 export type DuelStep = { kind: "duel"; background: 0 | 1 | 2;
-  /** 0 to 3, the game's. For an AI's skill, with both swordsmanships and his temperament (RP's shared+312). */
-  difficulty: number; fighters: Record<string, { swordsmanship: number; temperament?: number }> };
+  /** Swordsmanship alone sets an AI's skill; his temperament (RP's shared+312) how bold he is. */
+  fighters: Record<string, { swordsmanship: number; temperament?: number }> };
 export type MeleeStep = { kind: "melee"; mission: number; difficulty: number;
   /** Two enemies by themselves. */
   alone?: boolean;
@@ -71,11 +71,11 @@ export function characterSeed(seed: number, character: string): number {
 }
 
 /**
- * The skill of the original opponent (DUEL 1000:0010), 0 to 7. The program's shift is unsigned: any opponent weaker
- * than his enemy is at his best. (docs/FINDINGS.md 5.14)
+ * An AI duellist's skill, 0 to 7: his own swordsmanship (1 to 128) in eight even bands, whoever he faces. DUEL.EXE
+ * instead compares it with the player's and adds the difficulty, and puts any weaker opponent at top skill.
  */
-export function duelSkill(difficulty: number, own: number, enemy: number): number {
-  return Math.min(7, 2 * difficulty + 32 - Math.clz32((own - enemy & 0xffff) >>> 4));
+export function duelSkill(swordsmanship: number): number {
+  return Math.max(0, Math.min(7, swordsmanship - 1 >> 4));
 }
 
 const same = (a: StepId, b: StepId) =>

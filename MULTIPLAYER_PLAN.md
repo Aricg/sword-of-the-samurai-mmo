@@ -167,9 +167,10 @@ Using those two flags alone could kill the winner's character.
   generalship for types 0–3 and 7 even at neutral difficulty. Test those
   explicitly with asymmetric forces and swap sides.
 - [x] Adapt the duel decision table for either seat. With the seats swapped,
-  the same characters get the same fight. Skill keeps `DUEL.EXE`'s rule, whose
-  unsigned shift puts any opponent weaker than the player at top skill. The AI
-  never withdraws.
+  the same characters get the same fight. The AI never withdraws.
+  **Departure from solo RP:** an AI's skill is its character's own
+  swordsmanship. `DUEL.EXE` compares it with the player's, adds the
+  difficulty and puts any weaker opponent at top skill.
 - [ ] Enter a melee wounded, and see a real mission 5 ask for its duel. The
   wounded handoff is tested with a made-up melee ending and a native duel.
 - [ ] Test AI control from either side. Adapt the

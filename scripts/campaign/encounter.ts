@@ -24,7 +24,7 @@ export function plan(request: EncounterRequest, swap = false): Plan {
     check(skills.every(Boolean), "A duel needs both swordsmanships.");
     const ai = seated.map((p, i) => {
       if (by(p) !== "ai") return undefined;
-      const skill = duelSkill(setup.difficulty, skills[i].swordsmanship, skills[1 - i].swordsmanship);
+      const skill = duelSkill(skills[i].swordsmanship);
       const bias = Math.max(-1, Math.min(0, (skills[i].temperament ?? 0) + (skill >> 1) - 1));
       return { skill, bias, seed: characterSeed(seed, p.character) };
     });

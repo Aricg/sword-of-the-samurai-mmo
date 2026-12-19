@@ -6,7 +6,7 @@ import { duelSkill, EncounterLedger, stepSeed, type DuelStep, type EncounterRequ
 import { ai, fight, human, request, someone, type Seen } from "./encounter-run.ts";
 import { down, game, skip, strike, up } from "./melee-run.ts";
 
-const setup: DuelStep = { kind: "duel", background: 1, difficulty: 1, fighters: { aki: { swordsmanship: 64 }, bun: { swordsmanship: 80 } } };
+const setup: DuelStep = { kind: "duel", background: 1, fighters: { aki: { swordsmanship: 64 }, bun: { swordsmanship: 80 } } };
 const of = (r: { participants: { character: string }[] } | undefined, who: string) => r!.participants.find(p => p.character === who) as any;
 /** Walks into reach and cuts, from either seat. */
 const attack = (_who: string, f: Seen, role: number) => {
@@ -41,8 +41,8 @@ test("the AI plays either seat alike, against a player and against itself", { sk
 });
 
 test("the AI fells somebody who stands still, and never withdraws", { skip }, async () => {
-  for (const difficulty of [0, 3]) {
-    const asked = request([someone("aki", "a", human("p1")), someone("bun", "b", ai)], { ...setup, difficulty });
+  for (const swordsmanship of [1, 128]) {
+    const asked = request([someone("aki", "a", human("p1")), someone("bun", "b", ai)], { ...setup, fighters: { aki: { swordsmanship: 64 }, bun: { swordsmanship } } });
     const { result } = await fight(asked);
     assert.equal(result!.winner, "b");
     assert.deepEqual([of(result, "aki").fate, of(result, "bun").fate], ["fell", "survived"]);
@@ -124,10 +124,21 @@ test("in a castle and at home the native roles follow the mission, not the colou
   }
 });
 
-test("swordsmanship sets the AI's skill as in DUEL.EXE", () => {
-  assert.deepEqual([[0, 64, 64], [0, 80, 64], [0, 96, 64], [0, 128, 64], [1, 64, 64], [3, 100, 64]].map(([d, own, enemy]) => duelSkill(d, own, enemy)),
-    [0, 1, 2, 3, 2, 7]);
-  assert.equal(duelSkill(0, 60, 64), 7, "the original's unsigned shift: any weaker opponent is at his best");
+test("an AI's skill is his own swordsmanship, whoever he faces", () => {
+  assert.deepEqual([1, 16, 17, 64, 65, 112, 113, 128].map(duelSkill), [0, 0, 1, 3, 4, 6, 7, 7]);
+  const skill = (enemy: number) => {
+    const planned = plan(request([someone("aki", "a", human("p1")), someone("bun", "b", ai)],
+      { ...setup, fighters: { aki: { swordsmanship: enemy }, bun: { swordsmanship: 40 } } }));
+    return planned.mode === "duel" && planned.setup.ai![1]!.skill;
+  };
+  assert.deepEqual([1, 40, 128].map(skill), [2, 2, 2]);
+});
+
+test("the better swordsman wins most duels between AIs", { skip }, async () => {
+  const wins = (await Promise.all(Array.from({ length: 24 }, (_, seed) =>
+    fight(request([someone("aki", "strong", ai), someone("bun", "weak", ai)],
+      { ...setup, fighters: { aki: { swordsmanship: 120 }, bun: { swordsmanship: 10 } } }, { seed }))))).filter(r => r.result?.winner === "strong").length;
+  assert.ok(wins > 14, wins + " of 24");
 });
 
 test("a step's seed is its own, and the same when it is restarted", () => {

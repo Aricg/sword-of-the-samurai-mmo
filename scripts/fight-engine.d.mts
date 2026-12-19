@@ -1,9 +1,15 @@
+import type { MeleeEnd } from "../src/campaign/encounter.ts";
 import type { MeleeMap } from "./melee-screens.ts";
 
 export type FightGame = { files: { name: string; data: Uint8Array }[]; wasm: WebAssembly.Module };
 export type FightClock = { now(): number; wait(until: number): number };
-/** background: 0 the village, 1 outside, 2 inside; wounded: 1 the bottom fighter, 2 the top one. */
-export type DuelSetup = { background?: number; wounded?: number; seed?: number };
+/**
+ * background: 0 the village, 1 outside, 2 inside; wounded: 1 the bottom fighter, 2 the top one; ai: the bottom and the
+ * top fighter's, if the original opponent plays him (skill 0 to 7, bias -1 or 0, his own seed); turned: chance decides
+ * simultaneous blows for the other seat.
+ */
+export type DuelSetup = { background?: number; wounded?: number; seed?: number; turned?: boolean;
+  ai?: ({ skill: number; bias: number; seed: number } | undefined)[] };
 /**
  * mission and play: src/fight/protocol.ts's places and Play; level: 0 to 3; alone: two enemies without guards or
  * bandits; blue: role 0 wears blue; nativeGuards: the defender directs nobody.
@@ -25,3 +31,4 @@ export function runMelee(game: FightGame, setup: MeleeSetup, host: {
   end(results: Int16Array): void;
   frame(pixels: Uint8Array, palette: Uint8Array, melee: MeleeMap): void;
 }): Promise<void>;
+export function meleeEnd(results: ArrayLike<number> & Iterable<number>): MeleeEnd;

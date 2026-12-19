@@ -6,7 +6,8 @@
 // browser its event loop back (emscripten_sleep), so the page draws and takes keys meanwhile.
 //
 // main(argc, argv): /game [/NT] [/CAREER] [/FIELDWORK] [/AA|/AI|/AT|/AN]
-// /VERSUS=background [/WOUNDED=bits]: one duel between two human fighters (native/duel_versus.c)
+// /VERSUS=background [/WOUNDED=bits] [/AI0=skill,bias,seed] [/AI1=...] [/TURNED]: one duel between two fighters, the
+// bottom one (0) and the top one (1), human unless /AI says so (native/duel_versus.c)
 // /MELEE=mission [/PLAY=0-2] [/LEVEL=0-3] [/ALONE] [/BLUE] [/NATIVEGUARDS]: one melee of two players (native/melee_versus.c)
 // /CAREER: straight to Career Choices, without the title, its music and the credits (for development)
 #include <emscripten.h>
@@ -364,6 +365,15 @@ int main(int argc, char **argv)
     else if (!strncasecmp(argv[k], "/SEED=", 6)) host.seed = strtoull(argv[k] + 6, NULL, 0); // repeat a run (?seed=N)
     else if (!strncasecmp(argv[k], "/VERSUS=", 8)) duel_versus = true, duel_versus_background = atoi(argv[k] + 8) % 3;
     else if (!strncasecmp(argv[k], "/WOUNDED=", 9)) duel_versus_wounded = atoi(argv[k] + 9) & 3;
+    else if (!strcasecmp(argv[k], "/TURNED")) duel_versus_turned = true;
+    else if (!strncasecmp(argv[k], "/AI0=", 5) || !strncasecmp(argv[k], "/AI1=", 5))
+    {
+      DuelVersusAi *ai = &duel_versus_ai[argv[k][3] - '0'];
+      unsigned seed = 0;
+      ai->on = sscanf(argv[k] + 5, "%d,%d,%u", &ai->skill, &ai->bias, &seed) == 3 && ai->skill >= 0 && ai->skill <= 7;
+      ai->seed = seed;
+      if (!ai->on) { web_quit(-1); return 1; }
+    }
     else if (!strncasecmp(argv[k], "/MELEE=", 7)) melee_versus = true, melee_versus_mission = atoi(argv[k] + 7);
     else if (!strncasecmp(argv[k], "/LEVEL=", 7)) melee_versus_level = atoi(argv[k] + 7) & 3;
     else if (!strncasecmp(argv[k], "/PLAY=", 6)) melee_versus_play = atoi(argv[k] + 6) % 3;

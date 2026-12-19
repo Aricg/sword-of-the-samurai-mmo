@@ -56,6 +56,16 @@ How it works, in `native/melee_versus.c` (`/MELEE=mission /PLAY=0-2 /LEVEL /ALON
 
 Known limits: the blood trail follows slots, so it may jump when a survivor takes over. Melees have not been tried between two real computers.
 
+### Campaign encounters
+
+The host side of the campaign's fights (milestone 3A). There is no UI or room for them yet.
+
+- `src/campaign/encounter.ts` has the request (participants by household and character, side, part, controller, seed), the result (each character's fate and wounds, apart from the mission's outcome) and `EncounterLedger`, which lets one step run at a time and refuses stale controls and duplicate results.
+- `scripts/campaign/encounter.ts`: `plan()` seats the characters in the native roles and refuses what the programs cannot play, `start()` runs the request in `fight-worker.mjs`, and `duelResult()` and `meleeResult()` translate the ending. The shared block's `won` and `fell` never decide a character's fate. Both are set when role 1 falls to an unharmed role 0.
+- `native/duel_versus.c` has the original opponent's decisions for either seat (`/AI0=skill,bias,seed`, `/AI1=`). Each AI has its own random stream, seeded by character, and `/TURNED` mirrors the coin toss for simultaneous blows, so that swapping seats changes nothing for the characters. It has not been compared step by step with the solo duel.
+- Not yet: battles, an AI samurai in a melee, entering a melee wounded.
+- `test/encounter.test.ts` and `test/encounter-melee.test.ts` run scripted requests.
+
 ### Controls and rules
 
 - Red starts at the bottom and Blue at the top. Each player can cycle or mirror their own formation before pressing Ready. Use `?skirmish=red` or `?skirmish=blue` for a particular side. Add `&seed=1` before the fragment on the first connection for repeatable terrain.

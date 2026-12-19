@@ -21,9 +21,14 @@ export async function melee(setup: MeleeSetup, samurai: Player, defender: Player
   const states: Melee[] = [];
   let end: number[] | undefined;
   const stopped = new Promise<void>(resolve => { stop = resolve; });
-  // (the program has no other way out: its clock stays where it is, which leaves it waiting)
+  // (the program has no other way out: the timer it sets next never fires, and leaves the process free to end)
   const clock = { now: () => now, wait(until: number) {
-    if (start && until - start > seconds * 1000) { stop(); return 1000; }
+    if (start && until - start > seconds * 1000) {
+      const timer = globalThis.setTimeout;
+      globalThis.setTimeout = (() => { globalThis.setTimeout = timer; return 0; }) as unknown as typeof setTimeout;
+      stop();
+      return 1000;
+    }
     now = Math.max(now, until);
     return 0;
   } };

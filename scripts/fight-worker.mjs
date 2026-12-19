@@ -1,9 +1,10 @@
 // One duel or melee in its own thread (scripts/fight-room.ts starts it). Messages in: { paused }, { cycle } (the
 // guards' defender asks for another one) and { role, held, tapped, guard } (the roles: src/fight/protocol.ts's
 // sides()). Out: { screen, melee } (a Uint8Array: a duel's 320x200 colour numbers or a melee's 320x400, then the
-// palette), { status } and { winner, how, outcome }, the winner being a role, "draw", "both" or "nobody".
+// palette), { status } and { winner, how, outcome, end }, the winner being a role, "draw", "both" or "nobody",
+// and end what the program told, by role (src/campaign/encounter.ts's DuelEnd and MeleeEnd).
 import { parentPort, workerData } from "node:worker_threads";
-import { runDuel, runMelee } from "./fight-engine.mjs";
+import { meleeEnd, runDuel, runMelee } from "./fight-engine.mjs";
 
 // The fight's clock stops while it is paused, and never catches up after the computer slept or stalled.
 let paused = false, elapsed = 0, last = performance.now();
@@ -66,7 +67,8 @@ if (mode === "duel") await runDuel(game, setup, {
     if (!fell && !withdrew) return;
     overAt = elapsed;
     const lost = fell || withdrew;
-    parentPort.postMessage({ winner: lost === 3 ? "draw" : 2 - lost, how: fell ? "fell" : "withdrew" });
+    parentPort.postMessage({ winner: lost === 3 ? "draw" : 2 - lost, how: fell ? "fell" : "withdrew",
+      end: { wounds: [fight[6], fight[7]], fell, withdrew } });
   },
   // The program fades out after the last pose: keep that pose instead.
   frame(pixels, palette) { if (elapsed <= overAt + 500) show(pixels, palette); },
@@ -92,13 +94,14 @@ else await runMelee(game, setup, {
     tell({ wounds: [first, second], felled, ...setup.play === 2 &&
       { guard: guard ? { slot: guard, wounds: second } : undefined, assignment, choices } });
   },
-  end([won, fell, wounded, duel, escaped, fled, kills, guards, loser, loserFell, cleared]) {
-    const done = won || duel || cleared;
+  end(results) {
+    const end = meleeEnd(results), { loser, loserFell, wounds, ...outcome } = end, { fell } = outcome;
+    const done = outcome.won || outcome.duel || outcome.cleared;
     const result = setup.play === 1
       ? { winner: loser < 0 ? "draw" : 1 - loser, how: loserFell ? "fell" : "withdrew" }
       : { winner: setup.play ? fell || !done ? 1 : 0 : fell || !done ? "nobody" : "both",
         how: fell ? "fell" : done ? "succeeded" : "withdrew" };
-    parentPort.postMessage({ ...result, outcome: { cleared: !!cleared, won: !!won, fell: !!fell, wounded: !!wounded, duel: !!duel, escaped: !!escaped, fled: !!fled, kills, guards } });
+    parentPort.postMessage({ ...result, outcome, end });
   },
   // (30 a second: the program draws each tick a fighter moves)
   frame(pixels, palette, melee) { if (elapsed >= shownAt + 30) show(pixels, palette, melee); },

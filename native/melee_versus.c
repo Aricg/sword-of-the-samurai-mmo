@@ -32,8 +32,8 @@ EM_JS(int, web_melee_cycle, (void), { return Module.onMeleeCycle(); });
 // Each pass that a tick went by: see report() below.
 EM_JS(void, web_melee_state, (const int16_t *s, int n), { Module.onMeleeState(HEAP16.slice(s >> 1, (s >> 1) + n)); });
 // The end, from the shared block: won, fell, wounded, a duel asked for, escaped, ran away, fallen guards, all guards;
-// then, of two enemies, who lost (0 or 1, or -1) and whether he fell; whether no enemy is left.
-EM_JS(void, web_melee_end, (const int16_t *s), { Module.onMeleeEnd(HEAP16.slice(s >> 1, (s >> 1) + 11)); });
+// then, of two enemies, who lost (0 or 1, or -1) and whether he fell; whether no enemy is left; the wounds of role 0 and of role 1's samurai.
+EM_JS(void, web_melee_end, (const int16_t *s), { Module.onMeleeEnd(HEAP16.slice(s >> 1, (s >> 1) + 13)); });
 // The whole map (320x400) and the palette, where each player's view of it starts, the cells each one knows (or null:
 // all that is drawn), and who is where: never to be sent to the players as it is.
 EM_JS(void, web_melee_frame, (const uint8_t *pixels, const uint8_t *palette, int floor, int paused, int first, int second,
@@ -786,11 +786,17 @@ int melee_versus_fn(uint32_t addr)
   case 0x1000D87E:  // the loop is over and the results are in the shared block: no wait for the disk with RP.EXE
   {
     static const uint8_t from[8] = { 0x4C, 0x4E, 0x54, 0x2A, 0x52, 0x62, 0x56, 0x78 };
-    static int16_t end[11];
+    static int16_t end[13];
     for (int k = 0; k < 8; k++) end[k] = (int16_t)shared_w(from[k]);
     end[8] = (int16_t)loser;
     end[9] = loserFell;
     end[10] = cleared();
+    for (int role = 0; role < 2; role++)
+    {
+      int e = melee_versus_play == PLAY_GUARDS ? role ? -1 : 0 : slot_of(role);
+      // (one who fell has left his slot, or has it taken by the next guard)
+      end[11 + role] = (int16_t)(e < 0 ? melee_versus_play == PLAY_GUARDS ? 0 : 2 : wounds[role] > 1 ? 2 : d[0x9E18 + e]);
+    }
     web_melee_end(end);
     *(uint16_t *)(d + 0x4A) = 1;  // its exit code: back to the launcher (it leaves -1, which is a failure here)
     return skip();

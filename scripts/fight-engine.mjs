@@ -44,8 +44,9 @@ async function run({ files, wasm }, what, args, callbacks) {
  * `controls()` gives both fighters' buttons, `step(fight)` the twelve numbers of web_duel_step,
  * `frame(pixels, palette)` a screen: views of the module's memory, to be copied.
  */
-export function runDuel(game, { background = 0, wounded = 0, seed = 1 }, { clock, controls, step, frame }) {
-  return run(game, "duel", ["/VERSUS=" + background, "/WOUNDED=" + wounded, "/SEED=" + seed],
+export function runDuel(game, { background = 0, wounded = 0, seed = 1, ai = [], turned = false }, { clock, controls, step, frame }) {
+  return run(game, "duel", ["/VERSUS=" + background, "/WOUNDED=" + wounded, "/SEED=" + seed,
+    ...[0, 1].flatMap(i => ai[i] ? ["/AI" + i + "=" + [ai[i].skill, ai[i].bias, ai[i].seed]] : []), ...turned ? ["/TURNED"] : []],
     { clock, onDuelControls: controls, onDuelStep: step, onDuelFrame: frame });
 }
 
@@ -60,4 +61,10 @@ export function runMelee(game, { mission = 0x1a, play = 0, level = 1, alone = fa
   return run(game, "melee", ["/MELEE=" + mission, "/PLAY=" + play, "/LEVEL=" + level, "/SEED=" + seed,
     ...alone ? ["/ALONE"] : [], ...blue ? ["/BLUE"] : [], ...nativeGuards ? ["/NATIVEGUARDS"] : []],
     { clock, onMeleeControls: controls, onMeleeCycle: cycle, onMeleeState: step, onMeleeEnd: end, onMeleeFrame: frame });
+}
+
+/** The numbers of web_melee_end by name: src/campaign/encounter.ts's MeleeEnd. */
+export function meleeEnd([won, fell, wounded, duel, escaped, fled, kills, guards, loser, loserFell, cleared, ...wounds]) {
+  return { won: !!won, fell: !!fell, wounded: !!wounded, duel: !!duel, escaped: !!escaped, fled: !!fled, kills, guards,
+    loser, loserFell: !!loserFell, cleared: !!cleared, wounds };
 }

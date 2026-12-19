@@ -103,6 +103,13 @@ then run the same test with an AI opponent on either side. Use the same
 interface for melee and battle before building the world. A scripted host
 can exercise all three without a campaign UI or a running RP session.
 
+**Progress.** The duel checkpoint is done and melee uses the same interface.
+[Requests, results and the ledger](src/campaign/encounter.ts) name characters
+only. [The adapter](scripts/campaign/encounter.ts) maps them to native roles
+and starts the worker. See [Campaign encounters](HANDOFF.md#campaign-encounters).
+**Next:** the battle adapter, AI samurai in a melee, then a room that plays a
+request with real clients.
+
 ### Separate the mission from who plays it
 
 Use RP's handoff at `23BB:0222` and `rp_subgame` in
@@ -116,7 +123,7 @@ with adapters that accept the following data from the host.
 | Melee (3) | Mission, location, persistent layout, objective, participants, guards and their allegiances | Objective, escape, casualties, wounds and fate by participant, any requested duel and its opponents |
 | Battle (2) | Type, ranks, forces and owners, generalship, terrain seed, attack and defense roles | Victory, defeat, retreat or draw, survivors and losses by force |
 
-- [ ] Give each request a world ID, parent action ID, encounter ID, step,
+- [x] Give each request a world ID, parent action ID, encounter ID, step,
   attempt number, seed and objective. For each participant, record household,
   character, side for this step and who controls the role (human or AI). A player
   may direct guards without putting their own character in combat. Allow
@@ -126,11 +133,13 @@ with adapters that accept the following data from the host.
   from character IDs. Map them at the adapter boundary. A castle owner can
   be role 1 during an intrusion and role 0 in a night attack at home.
   Preserve identity across slot changes, controller changes and linked fights.
+  *Done for duel and melee. Battle and client colors remain.*
 - [ ] Have the host choose the setup, assign roles and derive each step's seed
   from the campaign seed, action sequence and step. Validate encounter,
   attempt, role, sequence, phase and controls. Send each player only their
   view. Clients never submit results or choose encounter seeds. Campaign
   fights offer neither rematches nor the solo “Continue as if you won” aid.
+  *Step seeds and input checks exist. No room uses them yet.*
 
 ### Translate results before changing a career
 
@@ -140,7 +149,7 @@ both `won` and `fell` were set while role 1 fell and role 0 was unharmed.
 The [worker](scripts/fight-worker.mjs) already checks the loser separately.
 Using those two flags alone could kill the winner's character.
 
-- [ ] Return a final record for **each participant** alongside the mission
+- [x] Return a final record for **each participant** alongside the mission
   result. Record who fell, withdrew, surrendered or survived and their final
   wounds. Keep guard casualties separate from the defender's character.
   The campaign decides capture, death, inheritance, honor and rewards.
@@ -157,7 +166,13 @@ Using those two flags alone could kill the winner's character.
   one-sided difficulty bonuses. `battle_read_parameters` replaces enemy
   generalship for types 0–3 and 7 even at neutral difficulty. Test those
   explicitly with asymmetric forces and swap sides.
-- [ ] Test AI control from either side. Adapt the duel decision table and
+- [x] Adapt the duel decision table for either seat. With the seats swapped,
+  the same characters get the same fight. Skill keeps `DUEL.EXE`'s rule, whose
+  unsigned shift puts any opponent weaker than the player at top skill. The AI
+  never withdraws.
+- [ ] Enter a melee wounded, and see a real mission 5 ask for its duel. The
+  wounded handoff is tested with a made-up melee ending and a native duel.
+- [ ] Test AI control from either side. Adapt the
   [army general](src/battle/enemy.ts) for mirrored roles. Preserve native
   guard behavior. A samurai needs separate logic to pursue the objective
   or withdraw. Keep unsupported takeovers resumable as described in 3B.
@@ -414,7 +429,7 @@ A second claim on a reserved castle must wait for the first chain to settle.
 
 ## Release checks
 
-- [ ] Fix [the melee test clock](test/melee-run.ts#L24). Reaching the time
+- [x] Fix [the melee test clock](test/melee-run.ts#L24). Reaching the time
   limit leaves WASM waiting on a repeating timer. The review at `2664f15`
   passed all 78 tests with forced exit, but ordinary `npm test` hung.
   Ensure interrupted test fights release their timers and the suite exits

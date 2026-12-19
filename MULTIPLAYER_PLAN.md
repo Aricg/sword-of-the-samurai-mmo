@@ -17,7 +17,7 @@ Winning promotion never erases the other players.
 
 | Milestone | Playable result | Proof before moving on |
 | --- | --- | --- |
-| [1. Duel](#1-ship-the-duel-first) | Two browsers fight a standalone duel | Either fighter can move, parry, wound and win under human control |
+| [1. Duel](#1-ship-the-duel-first) ✅ playable | Two browsers fight a standalone duel | Either fighter can move, parry, wound and win under human control |
 | [2. Melee](#2-ship-melee-with-a-human-defender) | One player infiltrates, one directs a guard at a time | A mission ends correctly through death, escape or success, with other guards still acting |
 | [3. Starting province](#3-build-a-shared-campaign-around-local-rivals) | Several players and AI rivals share one lord and calendar | A late join, a challenge, a save and a restart preserve every household |
 | [4. All encounters](#4-connect-all-three-encounters-to-the-world) | Challenges, raids and armies affect the same world | One battle → melee → duel sequence updates both sides exactly once |
@@ -35,6 +35,13 @@ is built. Changed from this plan: human duels resolve both fighters together in
 `native/duel_versus.c`, because the native loop lets the bottom fighter win every
 simultaneous strike. Chance now decides those. Full compressed frames need only
 27 KB/s, so changed tiles were not needed.
+
+Still open:
+
+- [ ] Measure the memory each active fight uses.
+- [ ] Add a test for a tap shorter than one 100 ms step. The latch is built.
+- [ ] Try a duel between two real computers. LAN play has been tested with two
+  isolated browser profiles on one Mac.
 
 ### Reuse the skirmish host
 

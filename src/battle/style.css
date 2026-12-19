@@ -119,3 +119,13 @@
 #command #layers { flex: 2; }
 #command #zoom { flex: 1; }
 #command .camera { margin: 6px 0 0; font-size: .85em; color: #c5ad80; }
+
+#match { text-align: center; font-size: .94em; color: #dfcc9e; }
+#match-actions, #rematch { margin-top: 6px; }
+#open-opponent, #leave { display: block; margin-top: 6px; color: #ffe56c; }
+#open-opponent { border: 1px solid #b18436; padding: 6px; background: #332512; text-decoration: none; }
+#open-opponent:hover { background: #644128; color: white; }
+#leave { font-size: .88em; text-align: center; color: #d7c6aa; }
+#command[data-army=blue] .begin { background: #123d6a; border-color: #78bcff; }
+#command[data-army=blue] #roster button[aria-pressed=true] { background: #152e45; }
+#command[data-army] #rank { color: #ffe56c; }

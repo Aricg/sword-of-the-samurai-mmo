@@ -2,6 +2,7 @@
 // keyboard and the sound.
 import createOpenSamurai from "./generated/opensamurai.mjs";
 import { BattleView } from "./battle/view.ts";
+import { joinSkirmish } from "./battle/skirmish-client.ts";
 import { MeleeTrail } from "./melee-trail.ts";
 import { packKey } from "./keyboard.ts";
 import { startAudio, type GameAudio } from "./audio.ts";
@@ -20,6 +21,9 @@ const meleeTrail = new MeleeTrail();
 
 // the key events, for native/host.c's pump()
 const events: number[] = [];
+const params = new URLSearchParams(location.search);
+const skirmish = params.has("skirmish");
+let matchKey: ((code: string) => void) | undefined;
 let running = false;
 const fell = $("fell");
 const keyEvent = (e: KeyboardEvent, pressed: boolean) => {
@@ -27,6 +31,13 @@ const keyEvent = (e: KeyboardEvent, pressed: boolean) => {
   if (battle.current?.general && e.code === "Tab") return; // reach the tuning controls
   if (battle.key(e, pressed)) {
     e.preventDefault();
+    return;
+  }
+  if (skirmish) {
+    if (e.metaKey || e.ctrlKey || e.altKey || !/^(Enter|NumpadEnter|Space|KeyR|Arrow\w+)$/.test(e.code)) return;
+    if (e.target instanceof HTMLAnchorElement || e.target instanceof HTMLButtonElement) return;
+    e.preventDefault();
+    if (pressed && !e.repeat) matchKey?.(e.code);
     return;
   }
   const k = packKey({ code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
@@ -81,7 +92,8 @@ const module = await createOpenSamurai({
     yes.focus();
   }),
   onBattleIcons: rgba => battle.loadIcons(new ImageData(rgba, 320)),
-  onBattle: (...args) => battle.update(...args),
+  onBattle: (live, info, units, terrain, visible, orders, figures) =>
+    battle.update(live, info, units, terrain, visible, orders, figures),
   onBattleEnd: () => battle.end(),
   nextEvent: () => events.shift() ?? -1,
   onAudio(samples) {
@@ -116,9 +128,24 @@ await mountGameFiles(module);
 
 // the dev server's game folder (npm run dev: ./OpenSamurai-data unless --game DIR or --no-game), copied in at each load
 const dev = await devGameFolder();
-if (dev) await importGameFiles(module, dev.files);
+// Concurrent skirmish tabs only need the two local graphics files. Leave
+// campaign saves and the shared IndexedDB mount untouched during play.
+const graphics = ["MGRAPHIC.EXE", "ICONS.PIC"];
+if (dev && skirmish) {
+  for (const f of dev.files.filter(f => graphics.includes(f.name.toUpperCase())))
+    module.FS.writeFile(gameDir + "/" + f.name, new Uint8Array(await f.read()));
+} else if (dev) await importGameFiles(module, dev.files);
 
 const showStatus = () => {
+  if (skirmish) {
+    $("skirmish").hidden = true;
+    sound.closest(".row")!.setAttribute("hidden", "");
+    play.textContent = "Join skirmish";
+    const files = listGameFiles(module).map(name => name.toUpperCase());
+    play.disabled = !graphics.every(name => files.includes(name));
+    status.textContent = play.disabled ? "Choose the game folder containing MGRAPHIC.EXE and ICONS.PIC." : "Preparing skirmish…";
+    return;
+  }
   const n = listGameFiles(module).length;
   play.disabled = !hasGame(module);
   status.textContent = dev && hasGame(module) ? `The game from the dev server's folder, ${dev.dir}.`
@@ -134,18 +161,42 @@ picker.addEventListener("change", async () => {
   const n = await importGameFiles(module, pickedFiles(picker.files));
   picker.value = "";
   showStatus();
-  if (hasGame(module)) status.textContent = `Copied ${n} files. ` + status.textContent;
+  if (skirmish && !play.disabled) play.click();
+  else if (hasGame(module)) status.textContent = `Copied ${n} files. ` + status.textContent;
 });
 
 // (Tandy first: the AdLib driver of some copies, ASOUND.SAM, is not the version the game was rebuilt from)
 // ?sound=T|I|A|N and ?title / ?notitle over the last choice (for ?play)
-const params = new URLSearchParams(location.search);
 const launchSound = params.get("sound")?.toUpperCase();
 sound.value = launchSound ?? localStorage.getItem("opensamurai.sound") ?? "T";
 if (!sound.value) sound.value = "T";
 noTitle.checked = params.has("title") ? false : params.has("notitle") ? true : localStorage.getItem("opensamurai.noTitle") === "1";
 
 play.addEventListener("click", async () => {
+  if (skirmish) {
+    play.disabled = true;
+    const fail = (message: string) => {
+      running = false;
+      screen.hidden = setup.hidden = true;
+      ended.hidden = false;
+      ended.querySelector("p")!.textContent = message;
+      ended.querySelector("button")!.textContent = "Retry";
+    };
+    if (!("SharedWorker" in window)) return fail("Two-tab skirmishes need SharedWorker support. Try desktop Chrome.");
+    try {
+      const files = listGameFiles(module);
+      for (const name of graphics) {
+        const file = files.find(f => f.toUpperCase() === name);
+        module.FS.writeFile("/" + name, module.FS.readFile(gameDir + "/" + file));
+      }
+      if (!module._skirmish_icons()) return fail("Could not read the skirmish graphics from your game folder.");
+      matchKey = joinSkirmish(battle, params, fail);
+      running = true;
+    } catch (error) {
+      fail("Could not start the skirmish. " + error);
+    }
+    return;
+  }
   // A sound override is for this launch only; keep the saved choice unless changed in setup.
   if (sound.value !== launchSound) localStorage.setItem("opensamurai.sound", sound.value);
   localStorage.setItem("opensamurai.noTitle", noTitle.checked ? "1" : "0");
@@ -171,7 +222,7 @@ play.addEventListener("click", async () => {
 });
 
 // ?play: straight into the game; &career: straight to Career Choices (native/host.c's /CAREER) (the sound starts at the first key or click, the browser's rule without one)
-if (params.has("play") && hasGame(module)) play.click();
+if (skirmish || (params.has("play") && hasGame(module))) play.click();
 
 // for testing from the console or a driver: the module and the key queue
 Object.assign(globalThis, { openSamurai: { module, events, stats, battle } });

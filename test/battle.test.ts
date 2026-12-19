@@ -1,12 +1,13 @@
 import { gridSize } from "../src/battle/field.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Battle, fx, fy, fieldMorale } from "../src/battle/model.ts";
+import { Battle, fx, fy, fieldMorale, type Side } from "../src/battle/model.ts";
+import { OrderCode, UnitState } from "../src/battle/native.ts";
 
 // Fixture in BATTLE.EXE's native word layout. The actual browser test uses
 // the campaign's real armies and renderer (test/battle-smoke.ts).
-function encounter(playerCount = 2) {
-  const b = new Battle({ enemyAi: false }); // enemy.test.ts covers the AI
+function encounter(playerCount = 2, commander?: Side) {
+  const b = new Battle({ enemyAi: false, commander }); // enemy.test.ts covers the AI
   const info = Int16Array.of(8, 2, 0, 0, 106, 93, 64, 39, 4, 1, 1, 0, 0, 3);
   const records = new Int16Array(32 * 4);
   const terrain = new Int8Array(gridSize);
@@ -25,8 +26,41 @@ function encounter(playerCount = 2) {
     b.read(live, info, records, terrain, visible, out);
     return out;
   };
-  return { b, put, info, visible, terrain, step };
+  return { b, put, info, visible, terrain, records, step };
 }
+
+test("two commanders share the native order buffer without overwriting the other side", () => {
+  const { b: red, info, records, terrain, visible } = encounter(2, "B");
+  const blue = new Battle({ commander: "A" });
+  const orders = new Int16Array(20);
+  const step = () => {
+    orders.fill(0);
+    for (const b of [red, blue]) b.read(1, info, records, terrain, visible, orders);
+  };
+  step();
+  assert.equal(red.general, undefined);
+  assert.equal(blue.general, undefined);
+  red.select(red.troops);
+  blue.select(blue.troops);
+  assert.deepEqual([...red.selected], [1, 2]);
+  assert.deepEqual([...blue.selected], [3, 4]);
+  assert.equal(blue.command("attack", undefined, blue.get(4)), false);
+  assert.ok(red.command("stop"));
+  assert.ok(blue.command("move", { x: 200, y: 300 }));
+  step();
+  assert.deepEqual([orders[0], orders[5], orders[10], orders[15]],
+    [OrderCode.Stop, OrderCode.Stop, OrderCode.March, OrderCode.March]);
+  visible.fill(0);
+  step();
+  assert.deepEqual(red.snapshot().troops.map(u => u.index), [1, 2]);
+  assert.deepEqual(blue.snapshot().troops.map(u => u.index), [3, 4]);
+  for (const b of [red, blue]) for (const u of b.troops)
+    assert.equal(orders[(u.index - 1) * 5 + 4], u.modifier);
+  records[2 * 32 + 1] = UnitState.Gone;
+  step();
+  assert.equal(blue.get(4)!.number, 2);
+  assert.deepEqual([...blue.selected], [4]);
+});
 
 test("placement keeps its own snapshot, terrain and side-specific deployment", () => {
   const { b, info, terrain, visible, step } = encounter();

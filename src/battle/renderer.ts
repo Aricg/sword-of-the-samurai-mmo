@@ -109,6 +109,7 @@ function drawSprites(c: CanvasRenderingContext2D, icons: HTMLCanvasElement, figu
 
 export class Battlefield {
   private ground?: HTMLCanvasElement;
+  private encounter?: Battle;
   private icons = document.createElement("canvas");
   readonly units = document.createElement("canvas");
 
@@ -121,7 +122,10 @@ export class Battlefield {
   }
 
   update(b: Battle) {
-    if (!this.ground || b.tick === 1) this.ground = landscape(b);
+    if (this.encounter !== b || b.tick === 1) {
+      this.encounter = b;
+      this.ground = landscape(b);
+    }
     const c = this.units.getContext("2d")!;
     c.clearRect(0, 0, fieldWidth, fieldHeight);
     drawSprites(c, this.icons, b.figures);

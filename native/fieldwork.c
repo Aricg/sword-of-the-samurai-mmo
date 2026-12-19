@@ -3,10 +3,12 @@
 #include "asm2c.h"
 #include "battleexe_rt.h"
 #include <emscripten.h>
+#include <stdio.h>
 #include <string.h>
 #include "battle.h"
 #include "battleexe.h"
 #include "dsimage.h"
+#include "exe.h"
 #include "game.h"
 
 _Static_assert(sizeof(BattleUnit) == 64, "BATTLE.EXE unit layout");
@@ -22,33 +24,65 @@ EM_JS(void, web_battle_icons, (const uint8_t *rgba), {
   Module.onBattleIcons(new Uint8ClampedArray(HEAPU8.buffer, rgba, 320 * 200 * 4));
 });
 
+// Standalone skirmish tabs skip the campaign. Use BATTLE's palette setup
+// (1000:0CB6), graphics driver and PIC decoder on the player's local files.
+EMSCRIPTEN_KEEPALIVE int skirmish_icons(void)
+{
+  ExeInfo exe;
+  if (!exe_load("/MGRAPHIC.EXE", GAME_GRAPHICS_SEG, &exe)) return 0;
+  battle_attach(far_ptr(BATTLE_DS, 0), GAME_SHARED_SEG, NULL);
+  memcpy(g_ds, battle_tables, BATTLE_TABLES_SIZE);
+  R = (Regs){ .ds = BATTLE_DS, .ss = BATTLE_DS, .sp = g_sp };
+  PUSH(0x14ac); PUSH(3); PUSH(0x27cc); PUSH(0); ba_driver(15);
+  R.sp += 4;
+  PUSH(3); PUSH(0x27cc); PUSH(0); ba_driver(4);
+  R.sp += 2;
+
+  // The whole file fits above the decoder's work area in the data segment.
+  FILE *f = fopen("/ICONS.PIC", "rb");
+  if (!f) return 0;
+  size_t n = fread(DSP(0x8000), 1, 0x7000, f);
+  fclose(f);
+  if (n < 24 || n == 0x7000 || *P16(0x8002) != 320 || *P16(0x8004) != 200) return 0;
+  *P16(0x6470) = 0x8000;
+  *P16(0x2216) = 0x8000 + n;
+  ba_PicHeader();
+  ba_LzwDecodeFar(0, 0xa000, 64000);
+  web_battle_icons(vga_page_rgba(far_ptr(0xa000, 0), true));
+  return 1;
+}
+
 // The original draw order, up to eight figures and a number per rank.
 // Volley records contribute pixels but are never selectable units.
 typedef struct { int16_t x, y, sprite; } Figure;
 _Static_assert(sizeof(Figure) == 6, "browser figure layout");
 static Figure figures[BATTLE_RECORDS * 9];
-static int drawn;
+static Figure blueFigures[BATTLE_RECORDS * 9];
+static int drawn, blueDrawn;
 
-void fieldwork_figure(int x, int y, int sprite)
+void fieldwork_figure(int x, int y, int sprite, int viewers)
 {
-  if (drawn < BATTLE_RECORDS * 9)
+  if ((viewers & 1) && drawn < BATTLE_RECORDS * 9)
     figures[drawn++] = (Figure){ x, y, sprite };
+  if ((viewers & 2) && blueDrawn < BATTLE_RECORDS * 9)
+    blueFigures[blueDrawn++] = (Figure){ x, y, sprite };
 }
 
 // Use the original record layout (battle.h), excluding volley records.
 // Exchange only these arrays and the command buffer with the page.
 EM_JS(void, web_battle, (int live, const int16_t *info, const BattleUnit *units, int count,
                          const int8_t *terrain, const uint8_t *visible, Order *out, int cells,
-                         const Figure *sprites, int n), {
+                         const Figure *sprites, int n, const Figure *blue, int m), {
   Module.onBattle(live, HEAP16.subarray(info >> 1, (info >> 1) + 14),
     HEAP16.subarray(units >> 1, (units >> 1) + count * 32),
     HEAP8.subarray(terrain, terrain + cells), HEAPU8.subarray(visible, visible + cells),
     HEAP16.subarray(out >> 1, (out >> 1) + count * 5),
-    HEAP16.subarray(sprites >> 1, (sprites >> 1) + n * 3));
+    HEAP16.subarray(sprites >> 1, (sprites >> 1) + n * 3),
+    HEAP16.subarray(blue >> 1, (blue >> 1) + m * 3));
 });
 EM_JS(void, web_end_battle, (void), { Module.onBattleEnd(); });
 
-// The page orders red for the player and blue for the enemy AI (src/battle/enemy.ts).
+// A player commands each side in a skirmish. In single player the enemy AI commands blue.
 // Never interrupt melee, turning to an attacker, falling back or a rout.
 static int commandable(const BattleUnit *u)
 {
@@ -63,8 +97,8 @@ static void issue(BattleUnit *units, int count, int i)
   BattleUnit *u = &units[i];
   if (!o.action || !commandable(u)) return;
   int enemy = u->flags & 8;
-  // Both sides can turn, charge or strafe. Red can also stop or march, blue can hold.
-  if (enemy ? o.action != 1 && o.action != 3 && o.action != 12 && o.action != 15
+  // Both sides can turn, charge or strafe. Human commanders can stop or march. The AI can hold.
+  if (enemy && !battle.redRanks ? o.action != 1 && o.action != 3 && o.action != 12 && o.action != 15
             : o.action != 2 && o.action != 3 && o.action != 5 && o.action != 12 && o.action != 15) return;
   if (o.action == 1) // hold: the defender's stance from battle_setup.c, facing unchanged
   {
@@ -140,8 +174,8 @@ void fieldwork_orders(BattleState *b)
   };
   memset(orders, 0, sizeof orders);
   web_battle(b->running, info, b->u + 1, b->units, b->terrain, b->visible, orders + 1,
-             sizeof b->terrain, figures, drawn);
-  drawn = 0;
+             sizeof b->terrain, figures, drawn, blueFigures, blueDrawn);
+  drawn = blueDrawn = 0;
   if (b->running && !b->retreat)
     for (int i = 1; i <= b->units; ++i) issue(b->u, b->units, i);
 }
@@ -212,4 +246,47 @@ int fieldwork_run(uint16_t (*key)(void))
   *P16(0x646E) = b->retreat;
   *P16(0x6686) = b->over;
   return 1;
+}
+
+// The SharedWorker owns a separate WASM instance. It drives the same native
+// battle one step at a time, without the DOS launcher, timer or keyboard.
+EMSCRIPTEN_KEEPALIVE void skirmish_start(uint32_t seed)
+{
+  const BattleParameters p = {
+    .battleType = 8, .rank = 2, .playerSize = 100, .enemySize = 100,
+    .playerGeneralship = 64, .enemyGeneralship = 64, .difficulty = 2, .soundMode = 1
+  };
+  memset(&battle, 0, sizeof battle);
+  shared_set_w(0x5A, p.battleType);
+  battle_read_parameters(&battle, &p);
+  battle_generate_terrain(&battle, seed);
+}
+
+EMSCRIPTEN_KEEPALIVE void skirmish_deploy(int red, int redMirror, int blue, int blueMirror)
+{
+  if (battle.running || (unsigned)red >= 6 || (unsigned)blue >= 6) return;
+  battle.playerFormation = red;
+  battle.playerMirror = redMirror;
+  battle.enemyFormation = blue;
+  battle.enemyMirror = blueMirror;
+  memset(battle.u, 0, sizeof battle.u);
+  battle_place_armies(&battle);
+  battle.redRanks = 0;
+  for (int i = 1; i <= battle.units; ++i)
+    if (!(battle.u[i].flags & 8)) ++battle.redRanks;
+  battle_setup_frame(&battle);
+  fieldwork_orders(&battle);
+}
+
+// 0 = live, 1 = red, 2 = blue, 3 = draw.
+EMSCRIPTEN_KEEPALIVE int skirmish_step(void)
+{
+  static const BattleKeys none;
+  battle.running = 1;
+  if (!battle_step(&battle, &none)) return 0;
+  // The usual drawing pass precedes combat. Publish the survivors after
+  // the final damage check so the loser doesn't keep a phantom last rank.
+  battle_setup_frame(&battle);
+  fieldwork_orders(&battle);
+  return battle.playerHasUnits ? 1 : battle.enemyHasUnits ? 2 : 3;
 }

@@ -94,7 +94,7 @@ export class BattleView {
         c.setPointerCapture(e.pointerId);
       } else if (e.button === 2 && b.live) {
         const target = b.hit(this.pointer);
-        const attack = target?.side === "A";
+        const attack = !!target && target.side !== b.side;
         const sent = b.command(attack ? "attack" : "move", this.pointer, target);
         this.report(!sent ? "Select a free unit" : attack ? "Attack ordered" : "March ordered");
       }
@@ -134,7 +134,7 @@ export class BattleView {
     };
     c.ondblclick = e => {
       const b = this.current, u = b?.hit(point(e));
-      if (b && u?.side === "B") b.select(b.group(u), e.shiftKey);
+      if (b && u?.side === b.side) b.select(b.group(u), e.shiftKey);
       this.render();
     };
     el("command").onclick = e => {
@@ -164,14 +164,14 @@ export class BattleView {
       }
       return false; // clear the game's keyboard selection too
     }
-    // 1-9 select that red unit, 0 the red unit nearest the pointer, as the original's keys do
+    // 1-9 select that friendly unit, 0 the friendly unit nearest the pointer, as the original's keys do
     // (1000:3920). Kept in the overlay, like a click: the game's own selection halts the unit.
     const digit = /^Digit(\d)$/.exec(e.code);
     if (digit && b.live) {
       if (!down || e.repeat) return true;
       const n = Number(digit[1]);
-      const red = b.troops.filter(u => u.side === "B" && u.state !== UnitState.Routed);
-      const u = n ? red.find(v => v.index === n) : this.pointer && red.reduce<Troop | undefined>((best, v) =>
+      const own = b.troops.filter(u => u.side === b.side && u.state !== UnitState.Routed);
+      const u = n ? own.find(v => v.number === n) : this.pointer && own.reduce<Troop | undefined>((best, v) =>
         !best || Math.hypot(v.x - this.pointer!.x, v.y - this.pointer!.y) <
           Math.hypot(best.x - this.pointer!.x, best.y - this.pointer!.y) ? v : best, undefined);
       if (u) b.select([u], e.shiftKey, true);
@@ -205,12 +205,24 @@ export class BattleView {
   }
 
   update(...args: Parameters<Battle["read"]>) {
-    if (!this.battlefield) throw new Error("Missing battle icons. Rebuild WebAssembly with npm run wasm.");
     const b = this.current ??= new Battle({
       enemyAi: !new URLSearchParams(location.search).has("nativeai"), scenario: this.scenario, tuning: this.tuning,
     });
-    el("tuning").hidden = !b.general;
     b.read(...args);
+    this.show(b);
+  }
+
+  show(b: Battle) {
+    if (!this.battlefield) throw new Error("Missing battle icons. Rebuild WebAssembly with npm run wasm.");
+    if (this.current !== b) {
+      this.pointer = this.pan = this.start = undefined;
+      this.feedback = "";
+      this.zoom = 1;
+      this.position(0, 0);
+      label("zoom", "2× zoom");
+    }
+    this.current = b;
+    el("tuning").hidden = !b.general;
     this.battlefield.update(b);
     if (b.tick >= this.feedbackUntil) this.feedback = "";
     this.canvas.hidden = el("command").hidden = false;
@@ -234,23 +246,29 @@ export class BattleView {
     if (!b) return;
     this.draw(b);
     const s = b.setup;
-    label("phase", b.retreat ? "Retreat" : b.live ? "Battle" : "Deployment");
-    label("rank", ["", "Samurai", "Hatamoto", "Daimyo"][s.rank] + " · " +
-      ["Tanto", "Wakizashi", "Katana", "No-dachi"][s.difficulty]);
+    const red = b.side === "B";
+    if (!b.multiplayer) {
+      label("phase", b.retreat ? "Retreat" : b.live ? "Battle" : "Deployment");
+      label("rank", ["", "Samurai", "Hatamoto", "Daimyo"][s.rank] + " · " +
+        ["Tanto", "Wakizashi", "Katana", "No-dachi"][s.difficulty]);
+    }
     for (const side of ["A", "B"] as const) {
       const men = b.troops.filter(u => u.side === side).reduce((n, u) => n + u.men, 0);
       label(side === "B" ? "red-men" : "blue-men", men);
     }
     label("red-gen", s.generalship);
     label("blue-gen", s.enemyGeneralship);
-    label("enemy-formation", "Enemy formation · " + formations[s.enemyFormation] + (s.enemyMirror ? " ↔" : ""));
+    const formation = red ? s.formation : s.enemyFormation;
+    label("enemy-formation", "Enemy formation · " + formations[red ? s.enemyFormation : s.formation] +
+      ((red ? s.enemyMirror : s.mirror) ? " ↔" : ""));
     el("deployment").hidden = b.live;
-    el("battle-actions").hidden = !b.live;
-    label("formation", (s.formation < 3 ? "Defend" : "Attack") + " · " + formations[s.formation] +
-      (s.mirror ? " ↔" : ""));
-    label("feedback", b.retreat ? "Withdrawing" : this.feedback || (b.selected.size ? b.selected.size + " selected" : "Select your red troops"));
+    el("battle-actions").hidden = !b.live || b.finished;
+    label("formation", (formation < 3 ? "Defend" : "Attack") + " · " + formations[formation] +
+      ((red ? s.mirror : s.enemyMirror) ? " ↔" : ""));
+    label("feedback", b.retreat ? "Withdrawing" : this.feedback || (b.selected.size ? b.selected.size + " selected" :
+      red ? "Select your red troops" : "Select your blue troops"));
     const roster = el("roster");
-    const own = b.troops.filter(u => u.side === "B");
+    const own = b.troops.filter(u => u.side === b.side);
     if (roster.childElementCount !== own.length) roster.replaceChildren(...own.map(() => document.createElement("button")));
     own.forEach((u, i) => {
       const row = roster.children[i] as HTMLButtonElement;
@@ -259,7 +277,7 @@ export class BattleView {
       row.title = activity(u) + " · Morale " + u.effective + " · Field " + signed(u.modifier) +
         (u.shock ? " · Rout shock " + u.shock : "");
       const status = u.state === UnitState.Routed ? " ↓" : u.shock ? " ⚠ " + u.shock : "";
-      const name = u.index + " " + kinds[u.kind] + (u.group ? " · " + u.group : "") + status;
+      const name = u.number + " " + kinds[u.kind] + (u.group ? " · " + u.group : "") + status;
       if (row.firstElementChild?.textContent !== name || row.lastElementChild?.textContent !== String(u.men)) {
         const title = document.createElement("span"), count = document.createElement("span");
         title.textContent = name;
@@ -269,7 +287,7 @@ export class BattleView {
     });
     const hover = this.pointer && b.hit(this.pointer);
     const u = hover ?? b.members()[0];
-    label("unit", u ? (u.side === "A" ? "Enemy " : "") + kinds[u.kind] + " · " + activity(u)
+    label("unit", u ? (u.side !== b.side ? "Enemy " : "") + kinds[u.kind] + " · " + activity(u)
       : this.layer === 2 ? "Field morale" : "White line · front");
     label("details", u ? "Men " + u.men + "/" + u.initial + "   Base " + u.morale +
       "\nExposure " + Math.round(u.exposure) + "   Field " + signed(u.modifier) +
@@ -279,11 +297,13 @@ export class BattleView {
     const location = this.pointer ?? u;
     label("land", location ? b.at(location) + (effects[b.terrain[b.cell(location)]] ?? "") : "Point to inspect terrain");
     const strength = location && b.field.influence(location.x, location.y);
-    label("red-strength", strength ? strength.B.toFixed(2) : "You");
-    label("blue-strength", strength ? strength.A.toFixed(2) : "Enemy");
+    label("red-strength", strength ? strength.B.toFixed(2) : red ? "You" : "Enemy");
+    label("blue-strength", strength ? strength.A.toFixed(2) : red ? "Enemy" : "You");
     label("layers", ["Influence", "Front only", "Terrain"][this.layer] + "  V");
-    label("help", b.live ? "Drag to select · Shift adds. Right-click to move or attack. Press − to strafe to the pointer. 1-9 pick a unit, 0 the nearest. Double-click a group. Esc clears. R retreats."
-      : "↑ ↓ cycle · ← → mirror. Enter starts. Point at a rank to inspect it.");
+    label("help", b.finished ? "Both players can choose Rematch for a new field." :
+      b.live ? "Drag to select · Shift adds. Right-click to move or attack. Press − to strafe to the pointer. 1-9 pick a unit, 0 the nearest. Double-click a group. Esc clears. " +
+        (b.multiplayer ? "Space pauses both tabs. You can give orders while paused." : "R retreats.")
+      : "↑ ↓ cycle · ← → mirror. " + (b.multiplayer ? "Press Enter in both tabs to begin." : "Enter starts. Point at a rank to inspect it."));
   }
 
   private draw(b: Battle) {

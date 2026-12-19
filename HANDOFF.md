@@ -10,6 +10,19 @@ The reconstructed C game (`OpenSamurai/source`, unchanged) is compiled to WebAss
 - keyboard input, at about 70 frames a second
 - Tandy sound samples: produced at the same point (around frame 539) and in about the same amount as the native reference
 
+## Two-tab multiplayer skirmish
+
+Run `./app.sh start --skirmish` or open [Multiplayer skirmish](http://localhost:5173/?skirmish) on the local dev server. The first tab takes red at the bottom. Click **Open Blue in a new tab** to command blue at the top. Each tab can cycle or mirror its own formation. Click **Ready** or press Enter in both tabs to start. Both armies start in a defensive formation, so give them orders to engage.
+
+- Select your troops with a click, box, roster row or number. Right-click ground to move or an enemy to attack. Each side's numbering starts at 1. S stops, F faces the front, and minus strafes.
+- Space pauses both tabs. You can queue orders while paused, switch tabs, order the other side and press Space again to resume. The camera and selection stay local.
+- Closing one tab freezes the battle while its seat is vacant. Reopen it from the remaining tab. R or **Resign** concedes after confirmation. Both sides can request a rematch. Closing both tabs ends the session.
+- Use the same browser profile and origin for both tabs. There is one local game per origin and no cross-device play. The direct links are `?skirmish=red` and `?skirmish=blue`. An optional `&seed=1` on the first tab fixes the initial terrain. The setup page also has a **Multiplayer skirmish** link.
+
+The SharedWorker in `src/battle/skirmish-worker.ts` owns a single WASM simulation. It steps at the native battle pace, runs Fieldwork for each commander's visible ranks and combines only their own orders and morale. The worker assigns each port one side. The two views receive separate snapshots and draw lists. Both armies have 175 men, generalship 64 and no difficulty bonus. The enemy general is off. Native reactions, ranged fire, morale, routs and combat remain active.
+
+Skirmishes skip the campaign and audio. Each tab uses the local MGRAPHIC.EXE palette and ICONS.PIC sheet. Rebuild with `npm run wasm` after changing the native bridge. Run `node --import tsx test/skirmish-smoke.ts` for the two-tab Chrome test or add `--built` after `npm run build` to exercise the production site and game folder picker.
+
 ## Fieldwork battles
 
 The [enemy AI handoff](ENEMY_AI_HANDOFF.md) describes blue's general (`src/battle/enemy.ts`), which faces the front, charges exposed red blocks and sends support to isolated allies. It also covers the test hooks `?seed=N`, `?battletype=N`, `&nativeai` and `openSamurai.battle.scenario`.

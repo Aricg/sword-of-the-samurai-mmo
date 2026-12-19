@@ -11,10 +11,14 @@
 +#define BATTLE_MAP_H (FIELD_HEIGHT / 4 + 4)
  #define BATTLE_RECORDS 25        // unit records 0..24 (0 unused)
  #define BATTLE_TABLES_SIZE 0x1B28
-@@ -174,3 +176,7 @@
+@@ -126,2 +128,3 @@
+   int16_t shared36, sharedSound; // shared block values read during the battle (+36 unused here, +310)
++  int16_t redRanks; // local skirmish: offset of blue's first rank (0 in single player)
+ } BattleState;
+@@ -174,3 +177,7 @@
  int battle_step(BattleState *b, const BattleKeys *keys);
  
-+void fieldwork_figure(int x, int y, int sprite);
++void fieldwork_figure(int x, int y, int sprite, int viewers);
 +void fieldwork_orders(BattleState *b);
 +void fieldwork_morale(BattleState *b);
 +
@@ -36,7 +40,7 @@
 +  int sprite = u->spriteBase + (heading >> 13);
    for (int f = 0; f < n; f++)
    {
-@@ -1056,6 +1059,6 @@
+@@ -1056,8 +1059,8 @@
      unsigned r0 = (uint16_t)(((int16_t)(py - 5) >> 2) + 2), r1 = (uint16_t)(((int16_t)(py + 4) >> 2) + 2);
      if (c0 >= BATTLE_MAP_W || r0 >= BATTLE_MAP_H) continue;
 -    if (c1 > 0x53) c1 = 0x53;
@@ -44,18 +48,28 @@
 +    if (c1 > BATTLE_MAP_W - 1) c1 = BATTLE_MAP_W - 1;
 +    if (r1 > BATTLE_MAP_H - 1) r1 = BATTLE_MAP_H - 1;
      offGrid = 0;
-     int draw = 1;
-@@ -1105,4 +1108,5 @@
+-    int draw = 1;
++    int draw = 1, viewers = b->redRanks ? 3 : 1;
+     if (type(u) != 6 && type(u) != 5)
+     {
+@@ -1084,4 +1087,6 @@
+       }
++      else if (b->redRanks)
++        viewers = side(u) ? 2 : 1; // each commander can see their own concealed figures
+       else if (side(u) != 0)
+         draw = 0;  // an enemy hidden in the woods
+     }
+@@ -1105,4 +1110,5 @@
        }
      }
-+    if (draw) fieldwork_figure(px, py, sprite);
++    if (draw) fieldwork_figure(px, py, sprite, viewers);
      int dv = terrain_divisor(b, type(u), px, py);
      if (divisor < dv) divisor = dv;
-@@ -1117,4 +1121,15 @@
+@@ -1117,4 +1123,15 @@
    u->speed = (int16_t)(type_word(type(u), T_SPEED) / divisor);
    u->open = 0;
 +  // 1000:4E3F: the player's number follows its figures in the draw list.
-+  if (!side(u) && type(u) < 5)
++  if ((!side(u) || b->redRanks) && type(u) < 5)
 +  {
 +    int x = u->x >> 4, y = u->y >> 4;
 +    if (n == 1 || n == 3)
@@ -63,11 +77,11 @@
 +      x -= battle_cos_mul(10, u->facing);
 +      y -= battle_sin_mul(10, u->facing);
 +    }
-+    fieldwork_figure(x, y, 96 + u->id);
++    fieldwork_figure(x, y, 96 + u->id - (side(u) ? b->redRanks : 0), side(u) ? 2 : 1);
 +  }
  }
  
-@@ -1131,6 +1146,6 @@
+@@ -1131,6 +1148,6 @@
  static void cursor_move(S *b, int dx, int dy)
  {
 -  b->cursorX = clamp16(b->cursorX + dx * 4, 8, 0x13A);
@@ -76,13 +90,13 @@
 +  b->cursorY = clamp16(b->cursorY + dy * 4, 3, FIELD_HEIGHT - 9);
    render_logic(b);
  }
-@@ -1310,4 +1325,5 @@
+@@ -1310,4 +1327,5 @@
      if (b->u[i].state != 0) unit_pass(b, &b->u[i]);
    render_logic(b);
 +  fieldwork_orders(b);
    // the formation's route units march at the pace of the slowest
    b->groupSpeed = 0x630;
-@@ -1326,4 +1342,5 @@
+@@ -1326,4 +1344,5 @@
      if (b->u[i].state != 0) morale_mods(b, &b->u[i]);
    keys_after(b, keys, 3);
 +  fieldwork_morale(b);

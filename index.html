@@ -45,6 +45,7 @@
   .button,
   select {
     font: inherit;
+    text-decoration: none;
     padding: 7px 14px;
     border-radius: 6px;
     border: 1px solid #555;
@@ -117,6 +118,7 @@
   </div>
   <div class="row">
     <button id="play" class="primary" disabled>Play</button>
+    <a id="skirmish" class="button" href="?skirmish=red">Multiplayer skirmish</a>
   </div>
   <small>
     The files stay in this browser (IndexedDB), with your saved games. Keep the manual at hand for the crest
@@ -143,10 +145,19 @@
   </div>
   <aside id="command" class="panel" hidden aria-label="Battle command">
     <header><span id="phase"></span><small id="rank"></small></header>
+    <section id="match" hidden>
+      <div id="connection" role="status"></div>
+      <a id="open-opponent" target="_blank" rel="noopener"></a>
+      <div id="match-actions" class="actions" hidden>
+        <button id="pause" data-key="Space">Pause</button>
+        <button data-key="KeyR">Resign</button>
+      </div>
+      <button id="rematch" data-key="NumpadEnter" hidden>Rematch</button>
+    </section>
     <section class="armies">
       <div><b>Army</b><b>Men</b><b title="Generalship">Gen.</b></div>
-      <div class="red"><strong>You</strong><span id="red-men"></span><span id="red-gen"></span></div>
-      <div class="blue"><strong title="Visible enemy troops">Enemy</strong><span id="blue-men" title="Men in visible enemy ranks"></span><span id="blue-gen"></span></div>
+      <div class="red"><strong id="red-label">You</strong><span id="red-men"></span><span id="red-gen"></span></div>
+      <div class="blue"><strong id="blue-label">Enemy</strong><span id="blue-men" title="Men in visible enemy ranks"></span><span id="blue-gen"></span></div>
       <p id="enemy-formation"></p>
     </section>
     <section id="deployment">
@@ -154,7 +165,7 @@
       <div class="actions">
         <button data-key="ArrowUp">Cycle ↑</button><button data-key="ArrowLeft">Mirror ↔</button>
       </div>
-      <button class="begin" data-key="Enter">Begin battle ↵</button>
+      <button class="begin" id="begin" data-key="Enter">Begin battle ↵</button>
     </section>
     <section id="battle-actions" hidden>
       <div class="actions">
@@ -179,6 +190,7 @@
       </div>
       <p class="camera">Wheel zoom · Alt-drag pan</p>
       <p id="help"></p>
+      <a id="leave" href="./" hidden>Leave skirmish</a>
     </footer>
   </aside>
 </main>

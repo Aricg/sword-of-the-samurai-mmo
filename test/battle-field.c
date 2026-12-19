@@ -5,14 +5,14 @@
 #include <string.h>
 
 static int figures;
-typedef struct { int x, y, sprite; } Figure;
+typedef struct { int x, y, sprite, viewers; } Figure;
 static Figure drawn[BATTLE_RECORDS * 9];
 void fieldwork_orders(BattleState *b) { figures = 0; }
 void fieldwork_morale(BattleState *b) {}
-void fieldwork_figure(int x, int y, int sprite)
+void fieldwork_figure(int x, int y, int sprite, int viewers)
 {
   assert(figures < BATTLE_RECORDS * 9);
-  drawn[figures++] = (Figure){ x, y, sprite };
+  drawn[figures++] = (Figure){ x, y, sprite, viewers };
 }
 
 static BattleState b;
@@ -63,6 +63,24 @@ static void check_sprites(void)
   figures = 0;
   battle_setup_frame(&b);
   assert(!figures);
+
+  // In a two-tab game each hidden rank and its local number are visible
+  // only to its commander. On open ground the figures are shared.
+  b.redRanks = 1;
+  b.units = b.records = 2;
+  *u = (BattleUnit){ .id = 1, .flags = 1, .state = 1, .men = 6, .x = 320 * 16, .y = 300 * 16 };
+  b.u[2] = (BattleUnit){ .id = 2, .flags = 9, .state = 1, .men = 6, .x = 320 * 16, .y = 100 * 16 };
+  for (int woods = 0; woods < 2; ++woods)
+  {
+    memset(b.terrain, woods ? -9 : 0, sizeof b.terrain);
+    figures = 0;
+    battle_setup_frame(&b);
+    assert(figures == 4);
+    assert(drawn[0].viewers == (woods ? 1 : 3));
+    assert(drawn[1].viewers == 1 && drawn[1].sprite == 97);
+    assert(drawn[2].viewers == (woods ? 2 : 3));
+    assert(drawn[3].viewers == 2 && drawn[3].sprite == 97);
+  }
 }
 
 int main(void)

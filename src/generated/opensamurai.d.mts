@@ -16,6 +16,10 @@ export interface OpenSamuraiModule {
   FS: OpenSamuraiFS;
   IDBFS: unknown;
   callMain(args: string[]): number;
+  _skirmish_icons(): number;
+  _skirmish_start(seed: number): void;
+  _skirmish_deploy(red: number, redMirror: number, blue: number, blueMirror: number): void;
+  _skirmish_step(): number;
 }
 
 export interface MeleeActor {
@@ -42,7 +46,7 @@ export interface OpenSamuraiOptions {
   onBattleIcons(rgba: Uint8ClampedArray<ArrayBuffer>): void;
   /** One rendered placement or battle step. Only orders may be written, synchronously. */
   onBattle(live: number, info: Int16Array, units: Int16Array, terrain: Int8Array,
-    visible: Uint8Array, orders: Int16Array, figures: Int16Array): void;
+    visible: Uint8Array, orders: Int16Array, figures: Int16Array, blueFigures: Int16Array): void;
   onBattleEnd(): void;
   /** The player fell in a duel or melee (1), or lost (2) or retreated from (3) a battle: true to go on as if won. */
   onFell?(kind: number): Promise<boolean>;
@@ -58,4 +62,5 @@ export interface OpenSamuraiOptions {
   noInitialRun?: boolean;
 }
 
-export default function createOpenSamurai(options: OpenSamuraiOptions): Promise<OpenSamuraiModule>;
+export default function createOpenSamurai(options: OpenSamuraiOptions |
+  Pick<OpenSamuraiOptions, "noInitialRun" | "onBattle" | "onAbort">): Promise<OpenSamuraiModule>;

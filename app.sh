@@ -42,7 +42,7 @@ report() {
 }
 
 usage() {
-  echo "Usage: ./app.sh {start [--no-sound] [dev options]|stop|status}" >&2
+  echo "Usage: ./app.sh {start [--skirmish] [--no-sound] [dev options]|stop|status}" >&2
   exit 2
 }
 
@@ -51,12 +51,14 @@ case "${1:-status}" in
   start)
     shift
     quiet=false
+    skirmish=false
     open_game=true
     game_query='play&career&'
     dev_args=()
     while (( $# )); do
       case "$1" in
         --no-sound) quiet=true; shift; continue ;;
+        --skirmish) skirmish=true; shift; continue ;;
         --no-open) open_game=false ;;
         --no-game) game_query='' ;;
         --game)
@@ -73,20 +75,25 @@ case "${1:-status}" in
 
     report_start() {
       report
-      if $quiet; then
+      if $quiet || $skirmish; then
         local port url
         port=$(server_port "${servers[0]}")
         [[ -n "$port" ]] || { echo "Try again once the server is listening." >&2; return 1; }
-        url="http://localhost:$port/?${game_query}sound=N"
-        echo "Sound off: $url"
+        if $skirmish; then
+          url="http://localhost:$port/?skirmish"
+          echo "Two-tab skirmish: $url"
+        else
+          url="http://localhost:$port/?${game_query}sound=N"
+          echo "Sound off: $url"
+        fi
         if $open_game; then open "$url"; fi
       fi
     }
 
     find_servers
     if (( ${#servers[@]} )); then report_start; exit 0; fi
-    # For a quiet launch, open the same URL whether the server is new or reused.
-    if $quiet; then dev_args+=(--no-open); fi
+    # Open the requested URL in report_start for both new and reused servers.
+    if $quiet || $skirmish; then dev_args+=(--no-open); fi
     command -v node >/dev/null || { echo "Node.js is required." >&2; exit 1; }
     [[ -d node_modules/tsx && -d node_modules/vite ]] || { echo "Run npm ci first." >&2; exit 1; }
     pid=$(node -e '

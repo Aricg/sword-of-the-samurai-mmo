@@ -18,10 +18,16 @@ export const ground: Record<number, string> = {
   [-7]: "Marsh", [-9]: "Woods", [-11]: "Castle",
 };
 export type Troop = Unit & {
-  index: number; kind: UnitKind; state: UnitState; men: number; initial: number;
+  index: number; number: number; kind: UnitKind; state: UnitState; men: number; initial: number;
   morale: number; effective: number; exposure: number; modifier: number; shock: number;
   destination: Point; targetId: number; speed: number; facing: number;
 };
+export type Side = Unit["side"]; // A = blue, B = red in Fieldwork
+export type Command = {
+  kind: "move" | "strafe" | "attack" | "stop" | "reform";
+  units: number[]; point?: Point; target?: number;
+};
+export type BattleFrame = Pick<Battle, "tick" | "live" | "setup" | "troops" | "orders" | "terrain" | "visible" | "figures">;
 type Order = {
   action: OrderCode.Stop | OrderCode.Turn | OrderCode.March | OrderCode.MarchKeepingFacing | OrderCode.Charge;
   point?: Point; target?: number; sector?: Sector; turn?: number; sent?: boolean;
@@ -29,7 +35,6 @@ type Order = {
 // Match commandable() in native/fieldwork.c for live player troops.
 const commandable = [UnitState.Defending, UnitState.Idle, UnitState.Selected, UnitState.FormationRoute,
   UnitState.Moving, UnitState.Charging, UnitState.Shooting];
-export const canOrder = (u: Troop) => u.side === "B" && commandable.includes(u.state);
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 
 // 35 is an isolated unit at peace. Nearby support gives at most +10,
@@ -107,6 +112,7 @@ export class Battle {
   forces: Force[] = []; // every unit, hidden blue included: for the AI and diagnostics, never the UI
   tick = 0;
   live = false;
+  finished = false;
   retreat = false;
   setup = { type: 0, rank: 0, difficulty: 0, castle: 0, playerSize: 0, enemySize: 0,
     generalship: 0, enemyGeneralship: 0, formation: 0, enemyFormation: 0, mirror: 0, enemyMirror: 0, season: 0 };
@@ -117,9 +123,18 @@ export class Battle {
   readonly aiField = new Field(fieldScale);
   aiFront: ReturnType<typeof traceFront> = [];
 
-  constructor({ enemyAi = true, scenario, tuning }: { enemyAi?: boolean; scenario?: Scenario; tuning?: EnemyTuning } = {}) {
+  readonly side: Side;
+  readonly multiplayer: boolean;
+  private readonly send?: (order: Command) => void;
+  constructor({ enemyAi = true, scenario, tuning, commander, send }: {
+    enemyAi?: boolean; scenario?: Scenario; tuning?: EnemyTuning;
+    commander?: Side; send?: (order: Command) => void;
+  } = {}) {
     this.field.units = this.aiField.units = []; // discard the prototype's demonstration armies
-    if (enemyAi) this.general = new EnemyGeneral({ tuning });
+    this.side = commander ?? "B";
+    this.multiplayer = commander !== undefined;
+    this.send = send;
+    if (enemyAi && !this.multiplayer) this.general = new EnemyGeneral({ tuning });
     this.scenario = scenario;
   }
   private scenario?: Scenario;
@@ -150,13 +165,31 @@ export class Battle {
   select(units: Troop[], shift = false, toggle = false) {
     if (!shift) this.selected.clear();
     for (const u of units) {
-      if (u.side !== "B") continue;
+      if (u.side !== this.side) continue;
       if (toggle && shift && this.selected.has(u.index)) this.selected.delete(u.index);
       else this.selected.add(u.index);
     }
   }
   group(u: Troop) {
-    return u.group ? this.troops.filter(v => v.group === u.group) : [u];
+    return u.group ? this.troops.filter(v => v.side === u.side && v.group === u.group) : [u];
+  }
+
+  // Only public information for this commander crosses the worker boundary.
+  // The full force list, AI and local selection stay with their owners.
+  snapshot(): BattleFrame {
+    const { tick, live, setup, troops, orders, terrain, visible, figures } = this;
+    return { tick, live, setup, troops, orders, terrain, visible, figures };
+  }
+  receive(frame: BattleFrame) {
+    Object.assign(this, frame);
+    if (!this.live) this.selected.clear();
+    this.refreshField();
+  }
+  private refreshField() {
+    for (const i of this.selected) if (this.get(i)?.side !== this.side) this.selected.delete(i);
+    for (const i of this.orders.keys()) if (!this.get(i)) this.orders.delete(i);
+    this.field.units = this.troops.filter(u => u.state !== UnitState.Routed);
+    this.front = traceFront(this.field, this.pixels);
   }
 
   // Called synchronously by native/fieldwork.c after the original drawing
@@ -181,16 +214,18 @@ export class Battle {
     this.terrain.set(terrain);
     this.visible.set(visible);
     const troops: Troop[] = [], forces: Force[] = [];
+    const numbers = { A: 0, B: 0 };
     for (let k = 0; k < records.length; k += 32) {
       const r = records.subarray(k, k + 32); // BattleUnit (battle.h), in words
       const [index, state, flags, men, facing, x, y, destX, destY] = r;
       const side = flags & 8 ? "A" : "B"; // blue enemy, red player
+      const number = ++numbers[side]; // keep each side's hotkeys stable across casualties
       if (state === UnitState.Gone || !men) continue;
       const kind = flags & 7;
       forces.push({ index, side, kind, state, men, x: x / 16, y: y / 16, facing,
         target: r[15], morale: r[24], exposure: 0, terrainMod: r[13] });
-      if (side === "A" && !visible.includes(index)) continue;
-      troops.push({ index, id: side + index, side, state, kind, men, initial: r[26],
+      if (side !== this.side && !visible.includes(index)) continue;
+      troops.push({ index, number, id: side + index, side, state, kind, men, initial: r[26],
         group: live ? this.get(index)?.group : undefined, hp: 100 * men / r[26], nextHit: 0,
         x: x * fx / 16, y: y * fy / 16, facing: facing * Math.PI / 32768, speed: r[16] / 16,
         destination: { x: destX * fx / 16, y: destY * fy / 16 }, targetId: r[15],
@@ -211,16 +246,13 @@ export class Battle {
     }
     this.troops = troops;
     this.forces = forces;
-    for (const i of this.selected) if (!this.get(i)) this.selected.delete(i);
-    for (const i of this.orders.keys()) if (!this.get(i)) this.orders.delete(i);
-    // Routed formations no longer hold territory.
-    this.field.units = troops.filter(u => u.state !== UnitState.Routed);
-    this.front = traceFront(this.field, this.pixels);
+    this.refreshField();
     for (const u of troops) {
       if (u.state === UnitState.Routed) continue;
       u.exposure = this.field.exposure(u.id).total;
       u.modifier = retreat ? 0 : fieldMorale(u.exposure);
-      if (live) output[(u.index - 1) * 5 + 4] = u.modifier + u.shock;
+      // In a skirmish both commanders write to the same native buffer.
+      if (live && (!this.multiplayer || u.side === this.side)) output[(u.index - 1) * 5 + 4] = u.modifier + u.shock;
     }
     if (!live) return;
     this.flush(output);
@@ -251,11 +283,19 @@ export class Battle {
     return view;
   }
 
-  command(kind: "move" | "strafe" | "attack" | "stop" | "reform", p?: Point, enemy?: Troop) {
-    const group = this.members().filter(canOrder);
-    if (!this.live || this.retreat || !group.length) return false;
+  private canOrder(u: Troop) {
+    return u.side === this.side && commandable.includes(u.state);
+  }
+  command(kind: Command["kind"], p?: Point, enemy?: Troop) {
+    const group = this.members().filter(u => this.canOrder(u));
+    if (!this.live || this.finished || this.retreat || !group.length) return false;
+    if (kind === "attack" && (!enemy || enemy.side === this.side)) return false;
+    if (this.send) {
+      this.send({ kind, units: group.map(u => u.index), point: p, target: enemy?.index });
+      return true;
+    }
     const ids = group.map(u => u.id);
-    if (kind === "attack" && enemy?.side === "A") {
+    if (kind === "attack" && enemy) {
       const line = group.length > 1 && enemy.state !== UnitState.Routed;
       if (line) this.field.attackGroup(ids, enemy.id);
       for (const u of group) {
@@ -296,7 +336,7 @@ export class Battle {
   private flush(output: Int16Array) {
     for (const [i, order] of this.orders) {
       const u = this.get(i)!;
-      if (!canOrder(u)) {
+      if (!this.canOrder(u)) {
         this.orders.delete(i);
         continue;
       }

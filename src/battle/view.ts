@@ -171,7 +171,7 @@ export class BattleView {
     // 1-9 select that friendly unit, 0 the friendly unit nearest the pointer, as the original's keys do
     // (1000:3920). Kept in the overlay, like a click: the game's own selection halts the unit.
     const digit = /^Digit(\d)$/.exec(e.code);
-    if (digit && b.live) {
+    if (digit && (b.live || b.multiplayer)) {
       if (!down || e.repeat) return true;
       const n = Number(digit[1]);
       const own = b.troops.filter(u => u.side === b.side && u.state !== UnitState.Routed);
@@ -269,7 +269,8 @@ export class BattleView {
     el("battle-actions").hidden = !b.live || b.finished;
     label("formation", (formation < 3 ? "Defend" : "Attack") + " · " + formations[formation] +
       ((red ? s.mirror : s.enemyMirror) ? " ↔" : ""));
-    label("feedback", b.retreat ? "Withdrawing" : this.feedback || (b.selected.size ? b.selected.size + " selected" :
+    label("feedback", b.retreat ? "Withdrawing" : this.feedback ||
+      (b.multiplayer && !b.live ? "Both players must press Ready to start" : b.selected.size ? b.selected.size + " selected" :
       red ? "Select your red troops" : "Select your blue troops"));
     const roster = el("roster");
     const own = b.troops.filter(u => u.side === b.side);

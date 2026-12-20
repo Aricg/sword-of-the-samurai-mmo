@@ -136,7 +136,7 @@ export type War = {
   lent: Record<string, number>;
   /** The households of the assault whose heads were wounded on the way. */
   wounded: string[];
-  /** Households with a fight of their own when it began: nobody asks them for help. */
+  /** Households with a fight of their own when it began, or for a murder all that were not in the house: nobody asks them for help. */
   busy?: string[];
   /** Who led the attacker's and the defender's army in the attempt under way: households, or `lord`. */
   commanders?: [string, string];

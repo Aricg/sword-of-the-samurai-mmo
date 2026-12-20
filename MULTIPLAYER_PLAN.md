@@ -630,8 +630,8 @@ the four estate codes nor the number of map tiles defines a player cap.
 - [ ] When the roster outgrows the native tables, evaluate eligible targets in
   groups and rank the choices once per actor. Compare with the local AI
   traces and check that no rival disappears at a group boundary.
-- [ ] (Written, not yet run: no test, smoke test or game has been played with it. Tests for two fights at once are
-  still to be written. Results are applied as they finish, not in turn order, because fights under way share nobody.
+- [ ] (Written. `test/campaign-affairs.test.ts`, which covers fights at once, their rooms, a restart and a full
+  host, has not been run yet. Results are applied as they finish, not in turn order, because fights under way share nobody.
   Whoever has a fight of his own when a raid begins is not asked for help.)
   Use a bounded worker pool and route by encounter ID. Run disjoint fights
   concurrently. Serialize overlapping claims, including a shared ally,

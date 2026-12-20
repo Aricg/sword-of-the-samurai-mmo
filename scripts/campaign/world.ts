@@ -431,6 +431,9 @@ function succeed(world: World, household: string) {
 function march(world: World, household: string, target: string, kind: War["kind"]) {
   const busy = [...new Set(world.affairs.flatMap(a => reserved(world, a)))], action = ++world.challenges;
   world.affairs.push({ kind, action, aggressor: household, target, leader: household, stage: "choose", attempts: 0, stands: {}, lent: {}, wounded: [], cast: [], ...busy.length && { busy } });
+  // (nobody who walks in while a murder is under way learns anything)
+  const war = warOf(world, action)!;
+  if (kind === "murder") war.busy = peers(world).filter(h => h !== household && h !== target && !mayHelp(world, war, h));
   // (RP's rivals try it on its player once each (DS:0604), and on one another again and again. Everyone has the player's place here.)
   const { plotted = [], player } = world.households[household];
   if (kind === "murder" && !player) world.households[household].plotted = [...plotted, target];

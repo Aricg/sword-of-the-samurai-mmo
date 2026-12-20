@@ -174,10 +174,6 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       ctx.fillStyle = "#343324";
       ctx.fillRect(x-4, y+5, 9, 1);
       ctx.drawImage(art.figures[i][4*f.direction + pose], x-9, y-7);
-      ctx.fillStyle = "#120f0b";
-      ctx.fillRect(x-4, y+6, 9, 3);
-      ctx.fillStyle = colours[i];
-      ctx.fillRect(x-3, y+7, 7, 1);
       if (h === mine) {
         // Point from the side so the marker never covers the gate.
         const crowded = map.gates.some(g => x > g.x && x-g.x <= 22 && Math.abs(y-g.y) < 10) ||

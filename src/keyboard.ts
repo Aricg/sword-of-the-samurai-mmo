@@ -91,3 +91,7 @@ export function packKey(k: KeyState, pressed: boolean, repeat: boolean): number 
   if (!bios && !scan) return 0;
   return bios | scan << 16 | (extended ? 1 << 24 : 0) | (pressed ? 1 << 25 : 0) | (repeat ? 1 << 26 : 0);
 }
+
+/** WASD as the arrow key in its place, for the browser's own screens (the game itself takes letters as letters). */
+export const wasd = (code: string) =>
+  ({ KeyW: "ArrowUp", KeyA: "ArrowLeft", KeyS: "ArrowDown", KeyD: "ArrowRight" } as Record<string, string>)[code] ?? code;

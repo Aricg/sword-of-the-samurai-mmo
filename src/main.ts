@@ -4,7 +4,7 @@ import createOpenSamurai from "./generated/opensamurai.mjs";
 import { BattleView } from "./battle/view.ts";
 import { joinSkirmish } from "./battle/skirmish-client.ts";
 import { MeleeTrail } from "./melee-trail.ts";
-import { packKey } from "./keyboard.ts";
+import { packKey, wasd } from "./keyboard.ts";
 import { startAudio, type GameAudio } from "./audio.ts";
 import { devGameFolder, gameDir, hasGame, importGameFiles, listGameFiles, mountGameFiles, persistGameFiles,
   pickedFiles } from "./game-files.ts";
@@ -34,10 +34,11 @@ const keyEvent = (e: KeyboardEvent, pressed: boolean) => {
     return;
   }
   if (skirmish) {
-    if (e.metaKey || e.ctrlKey || e.altKey || !/^(Enter|NumpadEnter|Space|KeyR|Arrow\w+)$/.test(e.code)) return;
+    const code = wasd(e.code);
+    if (e.metaKey || e.ctrlKey || e.altKey || !/^(Enter|NumpadEnter|Space|KeyR|Arrow\w+)$/.test(code)) return;
     if (e.target instanceof HTMLAnchorElement || e.target instanceof HTMLButtonElement) return;
     e.preventDefault();
-    if (pressed && !e.repeat) matchKey?.(e.code);
+    if (pressed && !e.repeat) matchKey?.(code);
     return;
   }
   const k = packKey({ code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey,

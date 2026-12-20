@@ -1,5 +1,6 @@
 // The LAN bundle needs only the multiplayer clients.
 import { BattleView } from "./battle/view.ts";
+import { wasd } from "./keyboard.ts";
 import { joinSkirmish } from "./battle/skirmish-client.ts";
 import { joinEncounter } from "./campaign/client.ts";
 import { joinCampaign } from "./campaign/home.ts";
@@ -44,10 +45,10 @@ else if (chosen === "campaign") {
   const key = (e: KeyboardEvent, down: boolean) => {
     if (!battle.current || e.metaKey || e.altKey || e.ctrlKey) return;
     if (battle.key(e, down)) e.preventDefault();
-    else if (/^(Enter|NumpadEnter|Space|KeyR|Arrow\w+)$/.test(e.code) &&
+    else if (/^(Enter|NumpadEnter|Space|KeyR|Arrow\w+)$/.test(wasd(e.code)) &&
              !(e.target instanceof HTMLAnchorElement || e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
-      if (down && !e.repeat) matchKey(e.code);
+      if (down && !e.repeat) matchKey(wasd(e.code));
     }
   };
   const battle = new BattleView(code => key(new KeyboardEvent("keydown", { code }), true));

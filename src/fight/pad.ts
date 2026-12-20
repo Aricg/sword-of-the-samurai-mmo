@@ -3,6 +3,7 @@ import { Control, pixels, grounds, screenBytes } from "./protocol.ts";
 
 const keys: Record<string, number> = {
   ArrowLeft: Control.Left, ArrowRight: Control.Right, ArrowUp: Control.Up, ArrowDown: Control.Down,
+  KeyA: Control.Left, KeyD: Control.Right, KeyW: Control.Up, KeyS: Control.Down,
   Space: Control.Sword, ShiftLeft: Control.Parry, ShiftRight: Control.Parry, Backspace: Control.Parry,
 };
 
@@ -97,7 +98,7 @@ const goals: Record<number, string> = {
 
 export function duelHelp(role: number) {
   const toward = role ? "↓" : "↑", away = role ? "↑" : "↓";
-  return `Arrows move. Space with ${toward} cuts: add ← or → for the side. Space with ← or → slashes. ` +
+  return `Arrows or WASD move. Space with ${toward} cuts: add ← or → for the side. Space with ← or → slashes. ` +
     `Space with ${away}, then let go, swings over the shoulder: slow, but no guard stops it. ` +
     `Shift guards the centre, with ← or → that side. Four wounds end the duel. Staying at your own edge (${away}) withdraws.`;
 }
@@ -125,5 +126,5 @@ export function meleeHelp({ place, directs, ally, enemy, owner, defends, defende
     (ground === "open" ? "" : "Push twice against a door to open it. ") +
     // (the way out has no door: 1000:6006 ends the melee on a push down from the bottom row, held for most of a second)
     (ground === "castle" && !owner && !defends ? "To leave, hold ↓ in the entrance you came in by: tapping is not enough. " : "") +
-    "Arrows move, Space strikes or shoots. The second wound fells you.";
+    "Arrows or WASD move, Space strikes or shoots. The second wound fells you.";
 }

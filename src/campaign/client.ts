@@ -4,6 +4,7 @@ import { Battle, type BattleFrame } from "../battle/model.ts";
 import { iconSheet } from "../battle/skirmish-client.ts";
 import { colors, decodeFrame } from "../battle/skirmish.ts";
 import { BattleView } from "../battle/view.ts";
+import { wasd } from "../keyboard.ts";
 import { buttons, duelHelp, meleeHelp, painter } from "../fight/pad.ts";
 import { grounds, screenBytes } from "../fight/protocol.ts";
 import type { BattleControl, EncounterInput, EncounterResult, StepId } from "./encounter.ts";
@@ -82,10 +83,10 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
   const key = (e: KeyboardEvent, down: boolean) => {
     if (!view.current || e.metaKey || e.altKey || e.ctrlKey) return;
     if (view.key(e, down)) e.preventDefault();
-    else if (/^(Enter|NumpadEnter|Space|KeyR|Arrow\w+)$/.test(e.code) &&
+    else if (/^(Enter|NumpadEnter|Space|KeyR|Arrow\w+)$/.test(wasd(e.code)) &&
              !(e.target instanceof HTMLAnchorElement || e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
-      if (down && !e.repeat) battleKey(e.code);
+      if (down && !e.repeat) battleKey(wasd(e.code));
     }
   };
   addEventListener("keydown", e => key(e, true), { signal });

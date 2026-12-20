@@ -85,5 +85,5 @@ In every case name, age, debts and grudges can stay.
 - **What sets it off:** a player who takes the castle, or is first in rank when his lord dies. An AI
   who is first becomes lord, and the players serve on.
 - **The end:** 36 years after the players rise, when the first of the lords becomes daimyo.
-- **Later:** with more than four players, a promotion should affect only the group whose lord fell. They then move
-  to a province of their own ([plan](MULTIPLAYER_PLAN.md#5-full-campaign)).
+- **Phase two, not now:** supporting more than the present 16 players, and replacing the rules for
+  more than four as a whole ([plan](MULTIPLAYER_PLAN.md#phase-two-not-now)).

@@ -29,6 +29,9 @@ to playtest. Add a restriction only when a specific objective, character's
 situation or technical limit requires it. Record the reason and revisit it
 as the adapters improve.
 
+**Scope.** This plan is phase one, for up to 16 players. More players, and new rules for groups
+of more than four, are [phase two](#phase-two-not-now), which nobody should start now.
+
 ## Delivery order
 
 | Milestone | Playable result | Proof before moving on |
@@ -611,7 +614,7 @@ of step 5, applied from the fifth player on. Decisions and what is open:
   split into groups. It never rides out against other lords' men.
 - Insults and raids move the lord's favor only between men of the same lord.
 - If any player becomes lord, all the players rise (milestone 5).
-- A seventeenth player can only watch. More need the next province.
+- A seventeenth player can only watch. More than 16 is for [phase two](#phase-two-not-now).
 
 The steps as planned:
 
@@ -678,10 +681,7 @@ A second claim on a reserved castle must wait for the first chain to settle.
 - Nobody has an heir yet, and samurai who live through both reigns are 87, with little swordsmanship left.
   Families come next, with rescue and kidnapping (4A).
 - The daimyo is only news. Provinces, and what is beyond the first of the lords, are step 3.
-- **To fix later, for more than four players:** a promotion affects the whole province. All old lords leave, only
-  the best four households get castles, and players of other lords are moved under the new ones. It should affect only
-  the group whose lord fell: they move to a neighbouring province with four castles of its own, and everybody else
-  stays as he was. This needs several provinces in one campaign (step 1). Agreed with the user on 2026-12-20.
+- How a promotion treats more than four players stays as it is until [phase two](#phase-two-not-now).
 
 1. Connect the 48 provinces and add more road encounters, service, intrigue, courtship, family, hostages and rescue.
    Track each action's availability, AI decision, costs and outcomes against
@@ -696,6 +696,17 @@ A second claim on a reserved castle must wait for the first chain to settle.
    Resolve one world winner and show each household's history, score and
    rank, including rivals who served together. Compare the final scoring
    and victory conditions with the original.
+
+## Phase two: not now
+
+**Do not work on any of this until the user opens phase two.** Phase one keeps what there is: up to
+**16 players** in one province, of whom up to **four** become lords at a promotion.
+
+- Support more than 16 players.
+- Replace the rules for more than four players as a whole: who rises, who serves whom, and where they live.
+  Today a promotion affects the whole province. All old lords leave, the best four households get
+  its castles, and the others are moved under them. The idea so far is that only the group whose lord fell
+  rises, and moves to a neighbouring province with four castles of its own, while everybody else stays as he was.
 
 ## Release checks
 

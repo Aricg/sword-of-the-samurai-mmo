@@ -2,7 +2,7 @@
 // upgrade handler, and a room for each path. A room seats the sockets and owns the game; this file checks where a
 // connection comes from, its pulse and the size and rate of what it sends.
 import { randomInt } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import type { HttpServer as Server } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
@@ -11,7 +11,7 @@ import { encounterPath } from "../src/campaign/protocol.ts";
 import { campaignFightPath, campaignPath } from "../src/campaign/world.ts";
 import { playPath } from "../src/fight/protocol.ts";
 import { battleIcons } from "./battle-engine.ts";
-import { campaignRoom } from "./campaign/campaign-room.ts";
+import { campaignRoom, type CampaignRoom } from "./campaign/campaign-room.ts";
 import { windowArt } from "./campaign/art.ts";
 import { atlas, provinceMaps } from "./campaign/map.ts";
 import { provinces, type Province } from "./campaign/provinces.ts";
@@ -43,7 +43,7 @@ export function chosenEncounter() {
 /** The options of a campaign (--campaign, --province, --seed), for a server that is told them by its environment. */
 export const campaignOptions = { campaign: "OPENSAMURAI_CAMPAIGN", province: "OPENSAMURAI_PROVINCE", seed: "OPENSAMURAI_SEED" } as const;
 /** The room of the campaign the host chose, going on from its file or begun as it was asked for. */
-async function chosenCampaign(dir: string, load: () => FightGame, icons?: Uint8Array): Promise<Room<any> & { fights?: Room<any> }> {
+async function chosenCampaign(dir: string, load: () => FightGame, icons?: Uint8Array, swap: (room: CampaignRoom) => void = () => {}): Promise<Room<any> & { fights?: Room<any> }> {
   const { [campaignOptions.campaign]: name, [campaignOptions.province]: asked, [campaignOptions.seed]: number } = process.env;
   if (!name) return { valid: input => !!input && typeof input === "object" && "type" in input, close() {},
     join: () => "No campaign is under way here. The host starts one with --campaign NAME." };
@@ -62,7 +62,29 @@ async function chosenCampaign(dir: string, load: () => FightGame, icons?: Uint8A
       throw new Error("This campaign has travellers on the map. Start it with the game's folder.");
     const around = maps && atlas(dir, seed, saved?.province ?? home);
     if (around && saved) for (const { walk, died } of Object.values(saved.characters)) if (walk?.province && died === undefined) await around.load(walk.province);
-    return campaignRoom(store, () => createWorld(name, seed, home), load, undefined, icons, maps, around, maps && await windowArt(dir));
+    const art = maps && await windowArt(dir), file = campaignFile(name);
+    let where = saved?.province ?? home, restarting = false, room: CampaignRoom;
+    // A new game at year one in another province. The old save is kept beside it, renamed.
+    const restart = async () => {
+      if (restarting) return "A new game is already being set up.";
+      restarting = true;
+      try {
+        const seed = randomInt(1e9), others = names.filter(p => p !== where), province = others[seed % others.length];
+        const maps = dir !== "none" && existsSync(dir) ? await provinceMaps(dir, province, seed) : undefined;
+        room.end("A new game has begun in " + province + ". Reload to take over a household.");
+        renameSync(file, file.replace(/\.json$/, "-ended-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json"));
+        room = campaignRoom(openStore(file), () => createWorld(name, seed, province), load, undefined, icons, maps, maps && atlas(dir, seed, province), art, restart);
+        where = province;
+        swap(room);
+        console.log("Campaign " + name + " begun again in " + province + " with seed " + seed + ".");
+      } catch (why) {
+        console.error("Could not begin a new game.", why);
+        return "The host could not begin a new game.";
+      } finally {
+        restarting = false;
+      }
+    };
+    return room = campaignRoom(store, () => createWorld(name, seed, home), load, undefined, icons, maps, around, art, restart);
   } catch (why) {
     store.close();
     throw why;
@@ -86,7 +108,10 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
   });
   const encounters = encounterRoom(() => game ??= loadGame(), icons || undefined);
   if (encounter) void host(encounters, encounter);
-  const campaign = await chosenCampaign(dir, () => game ??= loadGame(), icons || undefined);
+  const campaign = await chosenCampaign(dir, () => game ??= loadGame(), icons || undefined, room => {
+    rooms[campaignPath] = room;
+    rooms[campaignFightPath] = room.fights;
+  });
   const rooms: Record<string, Room<any>> = {
     [socketPath]: await skirmishRoom(lan),
     [playPath]: fightRoom(() => game ?? loadGame()),

@@ -312,6 +312,13 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     send({ type: "kick", household: h.id });
   }
 
+  el("restart").onclick = () => {
+    if (!confirm("Start a new game for everyone, at year one in another province? This game ends now for every player.")) return;
+    el("unkicked").textContent = "";
+    kicking = true;
+    send({ type: "restart" });
+  };
+
   el("release").onclick = () => {
     if (!confirm("Give up this household? The AI decides for it from now on, and anyone can take it over. You cannot undo this.")) return;
     send({ type: "release" });
@@ -711,6 +718,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       return item;
     })]));
     const played = households.filter(h => h.player && h !== mine);
+    (el("restart") as HTMLButtonElement).disabled = !connected;
     el("kicks").replaceChildren(...played.length ? played.map(h => {
       const button = make("button", "Kick") as HTMLButtonElement;
       button.disabled = !connected || !!state!.over;

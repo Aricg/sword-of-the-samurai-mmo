@@ -54,6 +54,8 @@
 #campaign-kicks li + li { border-top: 1px solid #624623; }
 #campaign-kicks li > span { flex: 1; }
 #campaign-kicks small { color: #d7c6aa; }
+#campaign-admin h3 { font-size: 1em; margin: 14px 0 2px; color: #ffe56c; }
+#campaign-admin h3 + p { margin: 0 0 8px; color: #d7c6aa; font-size: .92em; }
 #campaign :is(#campaign-family, #campaign-hostages) h3 { font-size: 1em; margin: 10px 0 2px; color: #ffe56c; }
 #campaign :is(#campaign-family, #campaign-hostages) h3:first-child { margin-top: 0; }
 #campaign :is(#campaign-family, #campaign-hostages) ul { margin: 0; padding: 0; list-style: none; }

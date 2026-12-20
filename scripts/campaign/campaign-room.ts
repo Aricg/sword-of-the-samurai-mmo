@@ -13,7 +13,11 @@ import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room
 import type { Store } from "./save.ts";
 import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, elapse, encounterOf, face, fights as takesPart, gateOf, help, householdOf, meet, muster, nextChange, nextFight, order, peers, planning, playerWith, position, release, resolve, settle, stand, startClock, travel, unasked, unseen, view, walk, warOf, whereabouts } from "./world.ts";
 
-export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage> };
+export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage>;
+  /** Closes the room and sends everyone on it away, telling them why. */
+  end(reason: string): void };
+/** Begins a new game in place of this one. Answers why not, if it cannot. */
+export type Restart = () => Promise<string | void>;
 export type Times = {
   /** Duration of a season at normal speed, in milliseconds. */
   turn: number;
@@ -58,13 +62,14 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "agree": return Number.isSafeInteger(m.bargain) && typeof m.accept === "boolean";
     case "face": return Number.isSafeInteger(m.round) && typeof m.fight === "boolean" && (m.encounter === undefined || Number.isSafeInteger(m.encounter));
     case "kick": return text(m.household, 40);
+    case "restart": return true;
     case "release": case "leave": return true;
     default: return false;
   }
 }
 
 /** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. `maps`: the province with one lord's castle, with two and so on. `atlas`: those around it, without which nobody leaves. `art`: RP's pictures, shown in place of the map. */
-export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, maps?: ProvinceMap[], atlas?: Atlas, art?: WindowArt): CampaignRoom {
+export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, maps?: ProvinceMap[], atlas?: Atlas, art?: WindowArt, restart?: Restart): CampaignRoom {
   const saved = store.load();
   let world = saved ?? create();
   const fresh = !saved?.clock;
@@ -406,6 +411,10 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       // (his window stays, as a spectator's)
       for (const s of seats.values()) if (s.player === kicked) delete s.player;
       away.delete(kicked);
+    } else if (message.type === "restart") {
+      if (!restart) return "This host cannot begin a new game.";
+      void restart().then(why => { if (why) send(socket, { type: "refused", message: why }); });
+      return;
     }
     advance();
   }
@@ -448,6 +457,14 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       stopClock();
       fights.close();
       store.close();
+    },
+    end(reason) {
+      this.close();
+      for (const socket of seats.keys()) {
+        send(socket, { type: "error", message: reason });
+        socket.close();
+      }
+      seats.clear();
     },
   };
 }

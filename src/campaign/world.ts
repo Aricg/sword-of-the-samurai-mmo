@@ -344,6 +344,8 @@ export type CampaignMessage =
   | { type: "release" }
   /** Hands another player's household to the AI, for one who left his window open. */
   | { type: "kick"; household: string }
+  /** Ends this game for everyone and begins a new one at year one, in another province. */
+  | { type: "restart" }
   | { type: "leave" };
 
 export type Skills = Pick<Character, "honor" | "troops" | "swordsmanship" | "generalship" | "land">;

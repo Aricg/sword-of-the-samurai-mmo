@@ -86,3 +86,37 @@ test("two allies who walk out gave the mission up alive, and an owner can fall a
   assert.equal(home.result.winner, "a");
   assert.deepEqual(fates(home.result), { owner: ["fell", 2], thief: ["survived", 0] });
 });
+
+test("a samurai enters a melee with the wound he brought, whatever his seat", { skip }, async () => {
+  const hurt = (p: Participant, wounded: boolean) => ({ ...p, wounded });
+  const watch = async (people: Participant[], setup: MeleeStep, seconds: number, swap = false) => {
+    const asked = request(people, setup), planned = plan(asked, swap);
+    assert.ok(planned.mode === "melee");
+    return { asked, planned, ...await melee(planned.setup, idle, idle, seconds) };
+  };
+  const fields: MeleeStep = { kind: "melee", mission: 0x11, difficulty: 1 };
+  const sides = [["a", "a"], ["a", "b"]];
+  for (const [one, other] of sides) for (const who of [0, 1]) for (const swap of [false, true]) {
+    const pair = [hurt(someone("aki", one, p1), who === 0), hurt(someone("bun", other, p2), who === 1)];
+    const { planned, states } = await watch(pair, { ...fields, alone: one !== other }, 1, swap);
+    const expected = planned.seats.map(c => +(c === ["aki", "bun"][who]));
+    for (const m of [states[0], states.at(-1)!]) assert.deepEqual(m.wounds, expected, [one, other, who, swap].join());
+  }
+
+  // the owner's old wound does not get him out of his seat
+  const owner = await watch([someone("thief", "a", p1, { part: "intruder" }), hurt(someone("owner", "b", p2, { part: "owner" }), true)],
+    { kind: "melee", mission: 5, difficulty: 1, alone: true }, 2);
+  assert.ok(owner.states.every(m => m.seated && m.wounds[0] === 0 && m.wounds[1] === 1));
+
+  // against the guards: one more blow fells him, and their director keeps his own wound
+  const people = [hurt(someone("aki", "a", p1), true), hurt(someone("bun", "b", p2, { part: "guards" }), true)];
+  const { asked, planned, states, end } = await watch(people, { kind: "melee", mission: gamblers, difficulty: 1 }, 80);
+  assert.equal(states[0].wounds[0], 1);
+  assert.ok(end, "never ended");
+  assert.deepEqual(fates(meleeResult(asked, planned, meleeEnd(end))), { aki: ["fell", 2], bun: ["survived", 1] });
+
+  // and one who leaves has the wound he came with
+  const left = await play([hurt(someone("aki", "a", p1, { part: "intruder" }), true), someone("bun", "a", p2, { part: "intruder" })],
+    { kind: "melee", mission: 5, difficulty: 1 }, [() => down, idle]);
+  assert.deepEqual(fates(left.result), { aki: ["withdrew", 1], bun: ["withdrew", 0] });
+});

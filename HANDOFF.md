@@ -67,7 +67,7 @@ The host side of the campaign's fights (milestone 3A). There is no UI or room fo
 - Both generalships count as given and difficulty changes nothing (native types 4, 5, 8 and 9). Losses are shared between the households in proportion to their troops. Men who left the field are not lost. RP's own conversion (`23BB:00BA`) divides the losses by the army scale a second time instead of multiplying them back, so it is not used.
 - The native ranks stop after their opening routes, and most battles without a player never ended. An attacking AI now presses on after 64 steps without a loss (`attacks` in `src/battle/enemy.ts`, off in single player). A battle in which nobody falls for 1200 steps, over three minutes, ends undecided.
 - With two commanders both sides strike at once on meeting. The original gives red the first blow, which won red about 60% of even battles. This also applies to the LAN skirmishes.
-- Not yet: an AI samurai in a melee, entering a melee wounded, a room for requests. A frame's `setup` still has both generalships and sizes: hide the enemy's before a room sends it.
+- Not yet: an AI samurai in a melee, a room for requests. A frame's `setup` still has both generalships and sizes: hide the enemy's before a room sends it.
 - `test/encounter*.test.ts` run scripted requests.
 
 ### Controls and rules

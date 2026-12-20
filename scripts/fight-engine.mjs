@@ -56,9 +56,9 @@ export function runDuel(game, { background = 0, wounded = 0, seed = 1, ai = [], 
  * native/melee_versus.c's report() tells, `end` the results of web_melee_end, `frame` the whole map, 320x400, and
  * who is on it, hidden ones too.
  */
-export function runMelee(game, { mission = 0x1a, play = 0, level = 1, alone = false, blue = false, seed = 1, nativeGuards = false },
+export function runMelee(game, { mission = 0x1a, play = 0, level = 1, alone = false, blue = false, seed = 1, nativeGuards = false, wounded = 0 },
     { clock, controls, cycle, step, end, frame }) {
-  return run(game, "melee", ["/MELEE=" + mission, "/PLAY=" + play, "/LEVEL=" + level, "/SEED=" + seed,
+  return run(game, "melee", ["/MELEE=" + mission, "/PLAY=" + play, "/LEVEL=" + level, "/SEED=" + seed, "/WOUNDED=" + wounded,
     ...alone ? ["/ALONE"] : [], ...blue ? ["/BLUE"] : [], ...nativeGuards ? ["/NATIVEGUARDS"] : []],
     { clock, onMeleeControls: controls, onMeleeCycle: cycle, onMeleeState: step, onMeleeEnd: end, onMeleeFrame: frame });
 }

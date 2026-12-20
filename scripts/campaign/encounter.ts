@@ -67,16 +67,16 @@ export function plan(request: EncounterRequest, swap = false): Plan {
   check(samurai.length && samurai.length <= 2 && guards.length <= 1 && participants.length <= 2,
     "A melee takes one or two samurai, or one against whoever directs the guards.");
   check(samurai.every(p => by(p) === "human"), "An AI cannot play a samurai in a melee yet.");
-  check(!participants.some(p => p.wounded), "A samurai cannot start a melee wounded yet.");
   const common = { mission: setup.mission, level: setup.difficulty, seed };
+  const wounds = (a: Participant, b?: Participant) => +!!a.wounded | +!!b?.wounded << 1;
   if (samurai.length === 1) {
     check(!guards.length || guards[0].side !== samurai[0].side, "The guards' director is the samurai's enemy.");
     return { mode: "melee", seats: [samurai[0].character, guards[0]?.character ?? null],
-      setup: { ...common, play: Play.Guards, nativeGuards: !guards.length || by(guards[0]) === "ai" } };
+      setup: { ...common, wounded: wounds(samurai[0]), play: Play.Guards, nativeGuards: !guards.length || by(guards[0]) === "ai" } };
   }
   if (samurai[0].side === samurai[1].side) {
     const [a, b] = swap ? [samurai[1], samurai[0]] : samurai;
-    return { mode: "melee", seats: [a.character, b.character], setup: { ...common, play: Play.Together } };
+    return { mode: "melee", seats: [a.character, b.character], setup: { ...common, wounded: wounds(a, b), play: Play.Together } };
   }
   let seated = swap ? [samurai[1], samurai[0]] : samurai;
   if (place.ground !== "open") {
@@ -86,7 +86,7 @@ export function plan(request: EncounterRequest, swap = false): Plan {
     check(seated.every(Boolean), "Two enemies here are its intruder and its owner.");
   }
   return { mode: "melee", seats: [seated[0].character, seated[1].character],
-    setup: { ...common, play: Play.Against, alone: !!setup.alone } };
+    setup: { ...common, wounded: wounds(seated[0], seated[1]), play: Play.Against, alone: !!setup.alone } };
 }
 
 function record(request: EncounterRequest, winner: string | null, of: (p: Participant) => Pick<EncounterResult["participants"][0], "fate" | "wounds">): EncounterResult {
@@ -116,7 +116,7 @@ export function meleeResult(request: EncounterRequest, { seats, setup }: Plan & 
     : setup.play === Play.Guards ? sideOf(request, seats[1]) : null;
   const result = record(request, winner, p => {
     const role = seats.indexOf(p.character);
-    if (!samurai.includes(p.character)) return { fate: "survived", wounds: 0 };
+    if (!samurai.includes(p.character)) return { fate: "survived", wounds: +!!p.wounded };
     const left = against ? end.loser === role : !done;
     return { fate: fell(p.character) ? "fell" : left ? "withdrew" : "survived", wounds: end.wounds[role] };
   });
@@ -232,7 +232,8 @@ export function start(game: FightGame | undefined, request: EncounterRequest, { 
   check(game, "A duel or melee needs the game's files.");
   const worker = new Worker(new URL("../fight-worker.mjs", import.meta.url),
     { execArgv: [], workerData: { mode: planned.mode, game, setup: planned.setup } });
-  let over = false, finish: (result: EncounterResult) => void, fail: (why: Error) => void, wounds = planned.seats.map(() => 0);
+  let over = false, finish: (result: EncounterResult) => void, fail: (why: Error) => void, 
+    wounds = planned.seats.map(c => +!!request.participants.find(p => p.character === c)?.wounded);
   const result = new Promise<EncounterResult>((resolve, reject) => { finish = resolve; fail = reject; });
   worker.on("message", message => {
     if (over) return;
@@ -264,7 +265,7 @@ export function start(game: FightGame | undefined, request: EncounterRequest, { 
       const directs = planned.mode === "melee" && planned.setup.play === Play.Guards;
       finish(record(request, other?.side ?? null, p => {
         const at = planned.seats.indexOf(p.character);
-        const own = directs && at === 1 ? 0 : wounds[at];
+        const own = directs && at === 1 ? +!!p.wounded : wounds[at];
         return { fate: at === gone ? "surrendered" : planned.mode === "melee" && own >= 2 ? "fell" : "survived", wounds: own };
       }));
     },

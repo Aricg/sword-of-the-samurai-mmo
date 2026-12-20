@@ -1,7 +1,7 @@
 # Multiplayer plan for OpenSamurai Browser
 
 **Start here:** [what to do next in 3A](#continue-here). Last finished work:
-`dcdcc3e`, the army battle adapter.
+entering a melee wounded. Next is step 2.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
 number of rival careers**. Each player runs a household, makes private
@@ -108,7 +108,7 @@ can exercise all three without a campaign UI or a running RP session.
 
 ### Continue here
 
-**State at `dcdcc3e`.** Duels, melees and battles all run from a campaign
+**State.** Duels, melees and battles all run from a campaign
 request, in tests only: no room or UI plays one yet.
 [Campaign encounters](HANDOFF.md#campaign-encounters) explains how each works.
 
@@ -121,13 +121,10 @@ request, in tests only: no room or UI plays one yet.
 
 Suggested order:
 
-1. **Enter a melee wounded.** `plan()` refuses it today. Add an option like
-   the duel's `/WOUNDED=` to [host.c](native/host.c) and
-   [the engine](scripts/fight-engine.mjs), and set the wound at `9E18` + slot
-   in [melee_versus.c](native/melee_versus.c). Two traps there: `begin()`
-   copies slot 0's record, wound included, to the second samurai, and
-   `take_turn()` makes a seated castle owner stand up once he has a wound.
-   Test each seat, all three ways to play and the final wound count.
+1. ✅ **Enter a melee wounded.** `wounded` on a participant now counts in
+   melees too (`/WOUNDED=`: bit 0 for role 0, bit 1 for role 1's samurai). It
+   is set once, after the second samurai is placed, and an owner's old wound
+   no longer makes him stand up. Tested in each seat and all three ways to play.
 2. **See a real mission 5 ask for its duel**, then run that duel from the
    result, with the wound in the right seat. Today's test starts from a
    made-up melee ending. Use one samurai or two allies: the opposing mode
@@ -163,7 +160,9 @@ Suggested order:
   the first blow. Solo play keeps it. The last 110 battles between AIs went
   58 to red, 50 to blue and 2 undecided, at ranks 1 and 2 only.
 
-**Last checks.** The native build, `test-field`, `npm run build` and the
+**Last checks.** After step 1: the native build, `tsc` and the duel request,
+melee request, melee and guard tests passed. The battle tests, standalone duel
+tests and smoke tests were not run again. At `dcdcc3e`: the native build, `test-field`, `npm run build` and the
 skirmish, battle and fight smoke tests passed. Every unit test passed, but the
 two new battle test files ran separately after a fix: the full `npm test` has
 not been repeated in one go. The solo smoke test was not run, and nothing has
@@ -232,9 +231,9 @@ Using those two flags alone could kill the winner's character.
   **Departure from solo RP:** an AI's skill is its character's own
   swordsmanship. `DUEL.EXE` compares it with the player's, adds the
   difficulty and puts any weaker opponent at top skill.
-- [ ] Enter a melee wounded, and see a real mission 5 ask for its duel. The
-  wounded handoff is tested with a made-up melee ending and a native duel.
-  *Steps 1 and 2 above.*
+- [ ] See a real mission 5 ask for its duel. The wounded handoff is tested
+  with a made-up melee ending and a native duel. *Step 2 above. Entering a
+  melee wounded is done.*
 - [ ] Test AI control from either side. *Done for duels and battles, where
   the [army general](src/battle/enemy.ts) leads either army and presses an
   attack.* Preserve native guard behavior. A samurai in a melee needs separate

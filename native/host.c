@@ -364,7 +364,7 @@ int main(int argc, char **argv)
     else if (!strcasecmp(argv[k], "/CAREER")) careerPending = true;
     else if (!strncasecmp(argv[k], "/SEED=", 6)) host.seed = strtoull(argv[k] + 6, NULL, 0); // repeat a run (?seed=N)
     else if (!strncasecmp(argv[k], "/VERSUS=", 8)) duel_versus = true, duel_versus_background = atoi(argv[k] + 8) % 3;
-    else if (!strncasecmp(argv[k], "/WOUNDED=", 9)) duel_versus_wounded = atoi(argv[k] + 9) & 3;
+    else if (!strncasecmp(argv[k], "/WOUNDED=", 9)) duel_versus_wounded = melee_versus_wounded = atoi(argv[k] + 9) & 3;
     else if (!strcasecmp(argv[k], "/TURNED")) duel_versus_turned = true;
     else if (!strncasecmp(argv[k], "/AI0=", 5) || !strncasecmp(argv[k], "/AI1=", 5))
     {

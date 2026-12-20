@@ -21,6 +21,7 @@
 
 bool melee_versus, melee_versus_native, melee_versus_alone, melee_versus_blue;
 int melee_versus_play = PLAY_TOGETHER, melee_versus_mission = 0x1A, melee_versus_level = 1;
+int melee_versus_wounded;
 
 enum { LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, STRIKE = 16, ROWS = 98, COLUMNS = 77, CELLS = 154 };
 enum { SECOND = 1 };  // the second samurai's slot
@@ -330,7 +331,7 @@ static void take_turn(int e)
   {
     exchange();
     turn = role_at(0);
-    if (seated && ds()[0x9E18]) stand_up();
+    if (seated && ds()[0x9E18] > (melee_versus_wounded >> 1 & 1)) stand_up();  // struck, not wounded before
     call(0x1230, 0, 0);
     exchange();
   }
@@ -399,7 +400,12 @@ static int samurai_fn(uint32_t addr)
       for (int c = 0; c < CELLS; c++) d[0x9EFC + (d[0x3558] * 180 + c) * 7] = 1;
     break;
   case 0x100044A4:
-    if (!second && !ticks && loser < 0) begin();
+    if (!second && !ticks && loser < 0)
+    {
+      begin();
+      d[0x9E18] = melee_versus_wounded & 1;
+      d[0x9E18 + SECOND] = melee_versus_wounded >> 1 & 1;
+    }
     else if (arrive) put_beside();
     arrive = false;
     break;
@@ -634,6 +640,9 @@ static int guards_fn(uint32_t addr)
   uint8_t *d = ds();
   switch (addr)
   {
+  case 0x100044A4:  // the floor is ready: the first time, the samurai has the wound he came with
+    if (!ticks) d[0x9E18] = melee_versus_wounded & 1;
+    break;
   case 0x10003E14: drop(); break;  // another floor: other guards in the same slots
   case 0x1000AA24:                 // a new guard in the slot
   case 0x1000AAAE:                 // the old one is gone

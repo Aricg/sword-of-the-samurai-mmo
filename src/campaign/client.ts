@@ -15,7 +15,10 @@ const named = (name: string) => name[0].toUpperCase() + name.slice(1);
 const titles = { duel: "Duel", melee: "Melee", battle: "Battle" };
 
 /** Where a campaign's page shows its player's fight: until `signal`, or until he leaves it himself when it is over. */
-export type Visit = { path: string; credential: string; signal: AbortSignal; leave(): void };
+export type Visit = { path: string; credential: string; signal: AbortSignal; leave(): void; picture?(window: number): HTMLCanvasElement | undefined };
+
+/** How long the ending stays before he is taken home anyway. */
+const endingMs = 8000;
 
 export function joinEncounter(params: URLSearchParams, fail: (reason: string) => void, code?: string, visit?: Visit) {
   const { signal } = visit ?? {};
@@ -63,6 +66,50 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       el(id).blur();
       action();
     };
+
+  /** How it ended, over everything, in RP's picture for it if there is one. A click, a key or the timer takes him home. */
+  const curtain = el("fight-end");
+  let ended: { key: string; timer: ReturnType<typeof setTimeout> } | undefined;
+  const home = () => { if (!curtain.hidden) visit?.leave(); };
+  curtain.onclick = home;
+  addEventListener("keydown", e => {
+    if (curtain.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) home();
+  }, { signal, capture: true });
+  function closeCurtain() {
+    if (ended) clearTimeout(ended.timer);
+    ended = undefined;
+    curtain.hidden = true;
+  }
+  function showEnding() {
+    const { phase, result, kind, id, character } = state!;
+    if (!visit || phase !== "over" || !result) return closeCurtain();
+    const own = result.participants.find(p => p.character === character), side = me()?.side;
+    const shot = !own || result.winner === null ? own?.fate === "fell" ? 0x3d : undefined
+      : kind === "battle" ? result.winner === side ? 0x4b : 0x4c
+      : own.fate === "fell" ? 0x3d : result.winner === side ? 0x37 : undefined;
+    const picture = shot === undefined ? undefined : visit.picture?.(shot), screen = curtain.querySelector("canvas")!;
+    screen.hidden = !picture;
+    if (picture) {
+      // In a frame like RP's windows, as the map shows them.
+      const ctx = screen.getContext("2d")!, x = (320 - picture.width) >> 1, y = (200 - picture.height) >> 1;
+      ctx.fillStyle = "#17110b";
+      ctx.fillRect(0, 0, 320, 200);
+      ctx.fillStyle = "#c9b07a";
+      ctx.fillRect(x-2, y-2, picture.width+4, picture.height+4);
+      ctx.drawImage(picture, x, y);
+    }
+    curtain.querySelector("h2")!.textContent = verdict(result);
+    curtain.querySelector("p")!.textContent = account(result);
+    curtain.hidden = false;
+    const key = JSON.stringify(id);
+    if (ended?.key !== key) {
+      if (ended) clearTimeout(ended.timer);
+      ended = { key, timer: setTimeout(home, endingMs) };
+    }
+  }
 
   const command = (control: BattleControl) => send({ battle: control });
   function battleKey(code: string) {
@@ -145,6 +192,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       : phase === "gathering" ? "Before the " + kind : paused ? "Paused" : titles[kind];
     const stopped = "The fight broke down on the host. It starts over if it can.";
     el("fight").hidden = !!battle;
+    showEnding();
 
     if (battle && field) {
       const commander = own?.part === "commander", live = field.live;
@@ -298,6 +346,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     stop();
     view.end();
     canvas.hidden = el("fight").hidden = true;
+    closeCurtain();
   });
   addEventListener("pageshow", e => { if (e.persisted) location.reload(); }, { signal });
   const page = globalThis as { openSamurai?: object };

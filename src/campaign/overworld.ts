@@ -378,6 +378,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       el("province").hidden = false;
     },
     cancel() { pending = undefined; stop(); },
+    /** RP's window picture, once his art has come. */
+    picture: (window: number) => pictures.get(window),
     art(data: WindowArt) {
       pictures = windowPictures(data);
       caption();

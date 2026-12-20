@@ -79,13 +79,20 @@ test("a round: everyone acts once, the AI for whoever has not decided", () => {
 });
 
 test("the others' AI decides alike whether a household is a player's or not", () => {
-  const alone = createWorld("w", 11, "Kai"), joined = createWorld("w", 11, "Kai");
-  join1(joined, "Aki", "house-3");
-  for (let i = 0; i < 30; i++) {
-    resolve(alone);
-    resolve(joined);
+  let rounds = 0;
+  for (let seed = 0; seed < 12; seed++) {
+    const alone = createWorld("w", seed, "Kai"), joined = createWorld("w", seed, "Kai");
+    join1(joined, "Aki", "house-3");
+    for (;; rounds++) {
+      const before = structuredClone(alone);
+      resolve(alone);
+      // (until somebody sets out against another, which waits for the player, or which his own household would not do for him)
+      if (alone.over || alone.challenges || Object.values(alone.characters).some(c => c.after)) break;
+      resolve(joined);
+      assert.deepEqual(joined.characters, alone.characters, "seed " + seed + ", round " + before.round);
+    }
   }
-  assert.deepEqual(joined.characters, alone.characters);
+  assert.ok(rounds > 30, rounds + " rounds");
 });
 
 test("the lord's reign ends the campaign", () => {
@@ -131,7 +138,7 @@ test("the save: whole or not at all, and never over a file it cannot read", () =
   assert.equal(store.load()!.id, "one");
   store.save(world);
   assert.deepEqual(readdirSync(dir).sort(), ["one.json", "one.json.lock"]);
-  for (const bad of ["{\"version\":2,", "{\"version\":4}", "null"]) {
+  for (const bad of ["{\"version\":2,", "{\"version\":5}", "null"]) {
     writeFileSync(file, bad);
     assert.throws(() => store.load(), /left as it is/);
     assert.equal(readFileSync(file, "utf8"), bad);

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { battleUnseen, commanded, assess, decide, favored, foreseeChallenge, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
+import { battleUnseen, commanded, assess, decide, favored, foreseeChallenge, foreseeRaid, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -76,12 +76,12 @@ test("scores, ranks and leads are RP's, debts and favour included", { skip }, ()
   }));
 });
 
-const challenge = 0x87;
+const challenge = 0x87, raid = 0x86;
 /** Only the actions played here: the others are made as unattractive as they can be. */
 function narrowed() {
   const rows = Array.from({ length: 24 }, (_, i) => i);
   const table = ask(["r 0x308 24", "b 0x338 24", "b 0x350 24", "b 0x368 24"]), code = ask(["r 0x248 96"])[0].filter((_, i) => i % 4 === 0);
-  const ours = (i: number) => code[i] === challenge || Object.values(codes).includes(code[i] as 1);
+  const ours = (i: number) => code[i] === challenge || code[i] === raid || Object.values(codes).includes(code[i] as 1);
   const bytes = (row: number[], other: number) => {
     const b = row.map((v, i) => (ours(i) ? v : other) & 255);
     return rows.filter(i => i % 2 === 0).map(i => b[i] | b[i + 1] << 8).join(" ");
@@ -94,7 +94,7 @@ const born = (province: number) => [working, master].flatMap(block => [0, 1, 2, 
 const values = (province: number) => Object.values(provinces)[province];
 const matrix = (most: number) => Array.from({ length: 4 }, (_, a) => Array.from({ length: 6 }, (_, b) => a !== b && b < 4 ? between(0, most) : 0));
 
-test("the AI chooses what RP's rivals choose, challenges and their targets included", { skip }, () => {
+test("the AI chooses what RP's rivals choose, raids, challenges and their targets included", { skip }, () => {
   const cases = Array.from({ length: 1500 }, (_, i) => ({ all: [person(), person(), person(), person()], who: between(1, 3), reign: between(0, reignLength - 1),
     province: i % 48, ties: { claims: matrix(i % 3 ? 0 : 24), favor: matrix(i % 3 ? 0 : 24) } }))
     // (RP's rivals go on raising rents when the land can give no more)
@@ -107,19 +107,19 @@ test("the AI chooses what RP's rivals choose, challenges and their targets inclu
     const decision = decide(all, who, reign, ties, values(province)), [left, [code], [target]] = answers.slice(4 * i + 1);
     chosen.set(decision.action, (chosen.get(decision.action) ?? 0) + 1);
     // (a challenger sets out first, and insults him when he has arrived)
-    if (decision.action === "challenge") assert.deepEqual([challenge, decision.target], [code, target], JSON.stringify(all[who]));
+    if ("target" in decision) assert.deepEqual([decision.action === "raid" ? raid : challenge, decision.target], [code, target], JSON.stringify(all[who]));
     else assert.deepEqual(numbers(perform(all[who], decision.action)!), left, decision.action + " " + JSON.stringify(all[who]));
   });
-  assert.equal(chosen.size, 6, "every action is chosen by someone: " + JSON.stringify([...chosen]));
+  assert.equal(chosen.size, 7, "every action is chosen by someone: " + JSON.stringify([...chosen]));
 });
 
-test("a challenge is foreseen as RP's rivals foresee it", { skip }, () => {
+for (const [what, code] of [["challenge", challenge], ["raid", raid]] as const) test("a " + what + " is foreseen as RP's rivals foresee it", { skip }, () => {
   const cases = Array.from({ length: 300 }, (_, i) => ({ all: [person(), person(), person(), person()], c: i % 4, t: (i + 1 + i % 3) % 4, province: i % 48,
     ties: { claims: matrix(24), favor: matrix(0) } }));
-  const answers = ask(cases.flatMap(({ all, c, t, province, ties }) => [...roster(all, 3, ties), ...born(province), "w 0x380 0", `c 0x1b280000 ${c} ${challenge} ${t}`,
+  const answers = ask(cases.flatMap(({ all, c, t, province, ties }) => [...roster(all, 3, ties), ...born(province), "w 0x380 0", `c 0x1b280000 ${c} ${code} ${t}`,
     ...all.flatMap((_, i) => [`r ${working + i * size + 0xe} 5`, `r ${working + i * size + 0x34} 4`])]));
   cases.forEach(({ all, c, t, province, ties }, n) => {
-    const [after, owed] = foreseeChallenge(all, c, t, values(province), ties), theirs = answers.slice(9 * n + 1, 9 * n + 9);
+    const [after, owed] = what === "raid" ? foreseeRaid(all, c, t, ties) : foreseeChallenge(all, c, t, values(province), ties), theirs = answers.slice(9 * n + 1, 9 * n + 9);
     assert.deepEqual(after.flatMap((r, i) => [numbers(r), owed!.claims[i].slice(0, 4)]), theirs);
   });
 });
@@ -140,17 +140,18 @@ test("the AI ignores the insults RP's rivals ignore, at their price", { skip }, 
 });
 
 test("a battle between two rivals ends as RP's dice have it", { skip }, () => {
-  const cases = Array.from({ length: 400 }, (_, i) => ({ all: [person(), person(), person(), person()], a: 1 + i % 3, d: 1 + (i + 1) % 3, seed: between(0, 32767) }));
-  // (a rival at home, who owes nothing and whom nobody helps: 177D:39F6 finds nobody who favours him)
-  const answers = ask(cases.flatMap(({ all, a, d, seed }) => [...roster(all, 3), "w 0x380 1", "w 0x246 0", `w ${working + d * size + 0x28} ${d}`, `w ${working + d * size + 0x2c} 0`,
+  const cases = Array.from({ length: 400 }, (_, i) => ({ all: [person(), person(), person(), person()], a: 1 + i % 3, d: 1 + (i + 1) % 3, seed: between(0, 32767), ties: { claims: matrix(i % 2 ? 24 : 0), favor: matrix(0) } }));
+  // (a rival at home, who holds none of the raider's family: 177D:39F6 would free them)
+  const answers = ask(cases.flatMap(({ all, a, d, seed, ties }) => [...roster(all, 3, ties), "w 0x380 1", "w 0x246 0", `w ${working + d * size + 0x28} ${d}`, `w ${working + d * size + 0x2c} 0`,
     `w 0x34fc ${seed} 0`, `c 0x177d3132 ${a} ${d}`, ...[a, d].map(i => `r ${working + i * size + 0xe} 5`)]));
   let won = 0;
-  cases.forEach(({ all, a, d, seed }, i) => {
+  cases.forEach(({ all, a, d, seed, ties }, i) => {
     const [[, window], ...left] = answers.slice(3 * i), battle = battleUnseen([all[a], all[d]], msRandom(seed));
     assert.equal(battle.won, window === 0x85, JSON.stringify(cases[i]));
     won += +battle.won;
     const men = (c: Rival, k: number, w: boolean) => [Math.max(1, battle.kept[k]), commanded(c, w).generalship];
     assert.deepEqual([[left[0][1], left[0][3]], [left[1][1], left[1][3]]], [men(all[a], 0, battle.won), men(all[d], 1, !battle.won)]);
+    assert.deepEqual([left[0][0], left[1][0]], [raided(all[a], ties.claims[d][a]).honor, all[d].honor]);
   });
   assert.ok(won > 100 && won < 300);
 });

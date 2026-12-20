@@ -73,8 +73,8 @@ try {
   await aki.keyboard.press("Enter");
   await aki.locator("#campaign-messages").getByText("You paid for it with your life").waitFor();
   await aki.screenshot({ path: shots + "/usurp-over.png" });
-  const { own, round, over, usurpation } = await state(aki);
-  assert.deepEqual([!!own, round, over, usurpation], [true, 2, false, undefined]);
+  const { own, round, over, war } = await state(aki);
+  assert.deepEqual([!!own, round, over, war], [true, 2, false, undefined]);
   assert.deepEqual(errors, []);
   console.log("The fight for the castle passed.");
 } finally {

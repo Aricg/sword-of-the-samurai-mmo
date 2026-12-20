@@ -98,13 +98,13 @@ export const reignLength = 24;
  * In RP's order: how much a temperament adds (DS:0308), the liking for the action (DS:0338) and what honour adds (DS:0350).
  * Its fourth table (DS:0368) is for the first action it looks at only, the bold deed, which is not played here yet.
  */
-const likings: [Action | "challenge", temperament: number, base: number, honor: number][] = [
-  ["recruit", 0, 24, 1], ["challenge", 15, -16, -3], ["kenjutsu", -15, 24, 1], ["give", -15, 8, 0], ["rents", 0, 16, 1], ["drill", -15, 24, 1],
+const likings: [Action | "raid" | "challenge", temperament: number, base: number, honor: number][] = [
+  ["recruit", 0, 24, 1], ["raid", 15, -16, -3], ["challenge", 15, -16, -3], ["kenjutsu", -15, 24, 1], ["give", -15, 8, 0], ["rents", 0, 16, 1], ["drill", -15, 24, 1],
 ];
-export type Decision = { action: Action } | { action: "challenge"; target: number };
+export type Decision = { action: Action } | { action: "raid" | "challenge"; target: number };
 /**
  * What the usual AI does (106A:01A8): whatever would put him furthest ahead, coloured by who he is. `born`: the province's
- * values, which whoever succeeds a dead man is thought to have. Without them he challenges nobody.
+ * values, which whoever succeeds a dead man is thought to have. Without them he neither raids nor challenges anybody.
  */
 export function decide(all: readonly Rival[], who: number, reign: number, ties?: Ties, born?: ProvinceValues): Decision {
   let best = -30000, choice: Decision = { action: "rest" };
@@ -116,9 +116,9 @@ export function decide(all: readonly Rival[], who: number, reign: number, ties?:
   };
   for (const row of likings) {
     const [action] = row;
-    if (action === "challenge") {
+    if (action === "raid" || action === "challenge") {
       if (born) all.forEach((_, target) => {
-        if (target !== who) weigh({ action, target }, ...foreseeChallenge(all, who, target, born, ties), row);
+        if (target !== who) weigh({ action, target }, ...action === "raid" ? foreseeRaid(all, who, target, ties) : foreseeChallenge(all, who, target, born, ties), row);
       });
       continue;
     }
@@ -144,6 +144,19 @@ export function foreseeChallenge(all: readonly Rival[], challenger: number, targ
   claims[target][challenger] = claims[challenger][target] = 0;
   return [after, { ...ties, claims }];
 }
+/** A raid as its raider imagines it (177D:3132): each costs the other half as many men as he has himself. */
+export function foreseeRaid(all: readonly Rival[], raider: number, target: number, ties?: Ties): [Rival[], Ties | undefined] {
+  const after = [...all], debt = ties?.claims[target][raider] ?? 0;
+  after[target] = bereft(all[target], all[raider].troops >> 1);
+  after[raider] = shamed(bereft(shamed(all[raider], 2 * debt), after[target].troops >> 1), raidShame);
+  if (!ties) return [after, ties];
+  const claims = ties.claims.map(row => [...row]);
+  claims[target][raider] = claims[raider][target] = 0;
+  return [after, { ...ties, claims }];
+}
+/** What attacking a neighbour costs, and what it does to whoever owes him `debt`: RP counts that twice, unlike in a challenge. */
+const raidShame = 16;
+export const raided = <T extends Standing>(c: T, debt: number): T => shamed(shamed(c, 4 * debt), raidShame);
 export const shamed = <T extends Standing>(c: T, loss: number): T => ({ ...c, honor: clamp(c.honor - loss, 1, 112) });
 /** What ignoring an insult costs: more from an honourable man. */
 export const refusalCost = (challenger: Standing) => clamp(challenger.honor, 32);
@@ -164,11 +177,11 @@ export const debtFor = (men: number) => men >> 1;
 export const helpHonor = 4;
 export const honored = <T extends Standing>(c: T, gain: number): T => ({ ...c, honor: Math.max(c.honor, clamp(c.honor + gain, 1, 112)) });
 /**
- * Whom the AI helps when somebody marches on the lord. Not RP's, where nobody else has a say: whoever is in the usurper's
- * debt follows him, the bold take the side their honour leaves them, and of the rest only the most honourable stir.
+ * Whom the AI helps when somebody marches on the lord or on one of his samurai. Not RP's, where nobody else has a say: whoever
+ * owes one of them more than the other (`debt`: to the attacker, below 0 to the defender) follows him, the bold take the side their honour leaves them, and of the rest only the most honourable stir.
  */
 export function takesSide({ honor, temperament }: Rival, debt: number): "assault" | "defense" | "away" {
-  if (debt > 0) return "assault";
+  if (debt) return debt > 0 ? "assault" : "defense";
   if (temperament > 0) return honor >= 64 ? "defense" : "assault";
   return honor >= 96 ? "defense" : "away";
 }

@@ -26,7 +26,7 @@ const text = (value: unknown, most: number) => typeof value === "string" && valu
 function validOrder(input: unknown): input is Order {
   if (!input || typeof input !== "object") return false;
   const { action, target } = input as Record<string, unknown>;
-  return action === "visit" || action === "challenge" ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || actions.includes(action as never));
+  return action === "visit" || action === "challenge" || action === "raid" ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || actions.includes(action as never));
 }
 export function validCampaignMessage(input: unknown): input is CampaignMessage {
   if (!input || typeof input !== "object" || !("type" in input)) return false;
@@ -37,7 +37,7 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "claim": return text(m.name, 20) && /^[\p{L}\p{N}][\p{L}\p{N} '_-]*$/u.test(m.name as string) && text(m.household, 40);
     case "order": return Number.isSafeInteger(m.round) && (m.order === null || validOrder(m.order));
     case "answer": return Number.isSafeInteger(m.challenge) && typeof m.accept === "boolean";
-    case "stand": return Number.isSafeInteger(m.usurpation) && stands.includes(m.stand as never);
+    case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never);
     case "release": case "leave": return true;
     default: return false;
   }
@@ -60,7 +60,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
   const present = () => players().some(here);
   const started = () => Object.keys(world!.orders).length > 0;
 
-  /** Since when those whom a challenge or a usurpation waits for are asked, and the fight under way here. */
+  /** Since when those whom a challenge or a war waits for are asked, and the fight under way here. */
   let askedAt: { action: number; since: number } | undefined, fighting: string | undefined, broken = 0;
   const fights = encounterRoom(load, icons, { identify: credential => playerWith(world!, credential), ready: times.answer, grace: times.grace, waiting: present });
 
@@ -95,8 +95,8 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     clearTimeout(timer);
     timer = undefined;
     if (closed) return;
-    const { challenge, usurpation, resolving } = world!;
-    const asked = challenge?.stage === "answer" ? [challenge.target] : usurpation?.stage === "choose" ? unasked(world!) : undefined;
+    const { challenge, war, resolving } = world!;
+    const asked = challenge?.stage === "answer" ? [challenge.target] : war?.stage === "choose" ? unasked(world!) : undefined;
     if (!asked) askedAt = undefined;
     // With nobody here the world stands still, and with nobody deciding too: a campaign does not play itself.
     if (!present() || world!.over) {
@@ -104,7 +104,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       return publish();
     }
     if (asked) {
-      const { action } = challenge ?? usurpation!;
+      const { action } = challenge ?? war!;
       if (askedAt?.action !== action) askedAt = { action, since: Date.now() };
       const deadline = askedAt.since + times.answer, left = asked.flatMap(h => world!.households[h].player ?? []).filter(p => !covered(p));
       if (!left.length || Date.now() >= deadline) return proceed(w => challenge ? answer(w) : muster(w, true));
@@ -158,7 +158,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     };
     let playing;
     try {
-      if (world!.usurpation?.stage !== "battle") load();
+      if (world!.war?.stage !== "battle") load();
       playing = fights.play(commit(w => nextFight(w, covered)), undefined, settled);
     } catch (why) {
       return failed(why);
@@ -205,7 +205,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       commit(w => answer(w, message.accept));
     } else if (message.type === "stand") {
       const household = player && householdOf(world!, player);
-      if (!household || world!.usurpation?.action !== message.usurpation || !unasked(world!).includes(household)) return;
+      if (!household || world!.war?.action !== message.war || !unasked(world!).includes(household)) return;
       commit(w => stand(w, household, message.stand));
     } else if (message.type === "release") {
       if (!player) return;

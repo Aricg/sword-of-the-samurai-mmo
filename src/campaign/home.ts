@@ -49,7 +49,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const rows: { order: Order; label: string; detail: string }[] = [];
     if (!home) rows.push({ order: { action: "home" }, label: "Ride home", detail: "" }, { order: { action: "rest" }, label: "Wait here", detail: "" });
     if (option({ action: "usurp" })) rows.push({ order: { action: "usurp" }, label: "Take Lord " + state!.lord.name + "’s place by force", detail: "all your men, and your life" });
-    else for (const action of actions) {
+    else if (home) for (const action of actions) {
       const o = option({ action });
       rows.push({ order: { action }, label: labels[action], detail: o ? changes(o.change) : closed[action] });
     }
@@ -57,6 +57,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     for (const h of others) {
       const o = option({ action: "challenge", target: h.id });
       if (o) rows.push({ order: o.order, label: "Insult " + family(h), detail: ["he loses " + o.refusal + " honor or fights", changes(o.change)].filter(Boolean).join(", ") });
+    }
+    for (const h of others) {
+      const o = option({ action: "raid", target: h.id });
+      if (o) rows.push({ order: o.order, label: "Raid " + family(h), detail: ["all your men in battle", changes(o.change)].filter(Boolean).join(", ") });
     }
     for (const h of others) {
       const o = option({ action: "visit", target: h.id });
@@ -75,7 +79,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   el("refuse").onclick = () => answer(false);
 
   for (const side of ["assault", "defense", "away"] as Stand[]) el("stand-" + side).onclick = () => {
-    if (state?.usurpation) send({ type: "stand", usurpation: state.usurpation.action, stand: side });
+    if (state?.war) send({ type: "stand", war: state.war.action, stand: side });
   };
 
   /** His fight, in this page's place until he comes back from it. `left`: the last one he did come back from. */
@@ -124,24 +128,28 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   function told(n: News): string {
     const { households, own, lord } = state!, house = (id: string) => households.find(h => h.id === id)!;
     const mine = (id: string) => id === own?.household, name = (p: Person) => house(p.household).name + " " + p.name;
-    const castle = "Lord " + lord.name + "’s castle";
+    const castle = "Lord " + lord.name + "’s castle", whose = (p: Person) => mine(p.household) ? "your" : name(p) + "’s";
     const who = mine(n.household) ? "You" : n.household === "lord" ? "Lord " + lord.name : name({ household: n.household, name: n.who });
-    const him = "whom" in n ? mine(n.whom.household) ? "you" : name(n.whom) : "";
+    const him = "whom" in n && n.whom ? mine(n.whom.household) ? "you" : name(n.whom) : "";
     switch (n.kind) {
       case "claimed": return n.player + " now decides for the house of " + house(n.household).name + ".";
       case "released": return n.player + " has given up the house of " + house(n.household).name + ".";
-      case "covered": return n.usurpation ? "You did not choose a side in time, and your men stayed at home." : n.insult ? "You did not answer the insult in time. Your steward did." : "You did not decide in time. Your steward did.";
+      case "covered": return n.war ? "You did not choose a side in time, and your men stayed at home." : n.insult ? "You did not answer the insult in time. Your steward did." : "You did not decide in time. Your steward did.";
       case "ill": return who + " has fallen ill.";
       case "worse": return who + " is getting worse.";
       case "died": return who + " has died.";
       case "visited": return who + " rode to " + (n.to === "lord" ? castle : (mine(n.to) ? "your" : "the " + house(n.to).name) + " estate") + ".";
       case "returned": return who + " rode home.";
-      case "missed": return "You came to insult " + him + ", but he had left.";
+      case "missed": return "You came to " + (n.raid ? "raid " : "insult ") + him + ", but he had left.";
       case "refused": return him[0].toUpperCase() + him.slice(1) + " insulted " + (who === "You" ? "you" : who) + ", who pretended not to hear. The whole province knows.";
       case "parted": return "The duel between " + (who === "You" ? "you" : who) + " and " + him + " did not take place.";
       case "changed": return "It left you with " + changes(n.change) + ".";
       case "rose": return who + " marched on " + castle + ".";
-      case "sided": return who + " sent " + n.men + (n.men === 1 ? " man " : " men ") + (n.stand === "assault" ? "to help in the assault." : "to defend the lord.");
+      case "raided": return who + " marched on " + whose(n.whom) + " estate.";
+      case "fought": return n.won === null ? "The battle between " + (who === "You" ? "you" : who) + " and " + him + " ended with nobody the winner."
+        : n.won ? who + " beat " + (him === "you" ? "your" : him + "’s") + " men at " + (him === "you" ? "your" : "the") + " estate."
+        : him[0].toUpperCase() + him.slice(1) + " beat " + (who === "You" ? "your" : who + "’s") + " men back.";
+      case "sided": return who + " sent " + n.men + (n.men === 1 ? " man " : " men ") + (n.stand === "assault" ? "to help in the " + (him ? "raid." : "assault.") : "to defend " + (him || "the lord") + ".");
       case "stormed": {
         const dead = n.fell.map(p => mine(p.household) ? "You" : name(p)), lost = dead.length ? " " + dead.join(" and ") + " fell." : "";
         return (n.stage === "battle" ? n.won ? "The lord’s army is beaten, and the way into " + castle + " is open." : "The assault on " + castle + " was beaten back."
@@ -149,7 +157,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
           : n.won ? who + " won the duel with Lord " + lord.name + "." : who + " lost the duel with Lord " + lord.name + ".") + lost;
       }
       case "executed": return who + " paid for it with " + (who === "You" ? "your" : "his") + " life.";
-      case "dispersed": return "The fight for " + castle + " was never finished, and everyone went home.";
+      case "dispersed": return (him ? "The battle between " + (who === "You" ? "you" : who) + " and " + him : "The fight for " + castle) + " was never finished, and everyone went home.";
       case "usurped": return who + " killed Lord " + lord.name + " and took his castle. His reign is over.";
       case "succeeded": return house(n.household).name + " " + n.by + " takes over the house of " + house(n.household).name + (mine(n.household) ? ". You decide for him now." : ".");
       case "duelled": {
@@ -166,18 +174,19 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     skills.flatMap(([s]) => change[s] ? [skillNames[s] + " " + (change[s]! > 0 ? "+" : "−") + Math.abs(change[s]!)] : []).join(", ");
 
   function status(): string {
-    const { households, own, over, challenge, usurpation, victor } = state!;
+    const { households, own, over, challenge, war, victor } = state!;
     if (!connected) return "Reconnecting…";
     if (over && victor) return (victor === own?.household ? "You have" : family(households.find(h => h.id === victor)!) + " has") + " taken Lord " + state!.lord.name + "’s place. These are the final ranks.";
     if (over) return "Lord " + state!.lord.name + " is dead. These are his samurai’s final ranks.";
     const left = deadline === undefined ? "" : " " + Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) + " s";
-    if (usurpation) {
-      const { stage, leader } = usurpation, plan = own ? " You can plan the next season." : "";
+    if (war) {
+      const { stage, leader, target } = war, plan = own ? " You can plan the next season." : "";
       const who = leader === own?.household ? "You" : family(households.find(h => h.id === leader)!);
-      if (own?.asked) return who + " marches on the lord’s castle. Your side:" + left;
-      if (stage === "choose") return (who === "You" ? "You march" : who + " marches") + " on the castle. The others are choosing their sides:" + left + "." + plan;
+      const raided = households.find(h => h.id === target), where = !raided ? "the lord’s castle" : target === own?.household ? "your estate" : "the estate of " + family(raided);
+      if (own?.asked) return who + " marches on " + where + ". Your side:" + left;
+      if (stage === "choose") return (who === "You" ? "You march" : who + " marches") + " on " + where + ". The others are choosing their sides:" + left + "." + plan;
       if (own?.fight) return "Your fight is under way.";
-      return { battle: "The armies are fighting before the castle.", melee: who + (who === "You" ? " are" : " is") + " in the castle, looking for the lord.",
+      return { battle: "The armies are fighting before " + where + ".", melee: who + (who === "You" ? " are" : " is") + " in the castle, looking for the lord.",
         duel: who + (who === "You" ? " are" : " is") + " fighting a duel with the lord." }[stage] + plan;
     }
     if (challenge) {
@@ -224,23 +233,36 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         el("refuse").querySelector("small")!.textContent = loss + ", and everyone hears of it";
         if (fresh) el("insult").scrollIntoView({ block: "nearest" });
       }
-      const { asked } = own, rising = state!.usurpation, called = asked && el("rising").hidden;
+      const { asked } = own, rising = state!.war, called = asked && el("rising").hidden;
       el("rising").hidden = !asked;
       if (asked && rising) {
-        const by = family(households.find(h => h.id === rising.usurper)!), men = asked.men + (asked.men === 1 ? " man" : " men");
-        el("risen").textContent = by + " marches on Lord " + lord.name + "’s castle";
-        el("sides").textContent = "A battle, the way to the lord, then a duel with him. If " + by + " wins, this reign ends with that house first among you. " +
+        const by = family(households.find(h => h.id === rising.aggressor)!), men = asked.men + (asked.men === 1 ? " man" : " men");
+        const raided = households.find(h => h.id === rising.target), raider = households.find(h => h.id === rising.aggressor)!;
+        // (an army whose master is the AI's follows a player who helps it)
+        const lend = (leads: boolean) => "lend " + men + (leads ? " and lead the whole army, if no other player does. " : ". ");
+        const label = (id: string, text: string) => { el("stand-" + id).firstChild!.textContent = text; };
+        el("risen").textContent = by + " marches on " + (raided ? family(raided) + "’s estate" : "Lord " + lord.name + "’s castle");
+        label("assault", raided ? "Join the raid" : "Join the assault");
+        label("defense", "Defend " + (raided ? family(raided) : "the lord"));
+        const small = (id: string, text: string) => { el("stand-" + id).querySelector("small")!.textContent = text; };
+        if (raided) {
+          el("sides").textContent = "One battle before the estate. Men who fall are lost whatever the outcome, and whoever leads an army off the field loses " + asked.shame +
+            " honor. Whomever you help will owe you a debt of " + asked.owed + " for your men. Nobody learns your choice before all have chosen.";
+          small("assault", lend(!raider.player));
+          small("defense", lend(!raided.player) + "Honor +" + asked.reward);
+        } else el("sides").textContent = "A battle, the way to the lord, then a duel with him. If " + by + " wins, this reign ends with that house first among you. " +
           "Men who fall are lost whatever the outcome, and in the castle you can be killed. Nobody learns your choice before all have chosen.";
-        el("stand-assault").querySelector("small")!.textContent = "lend " + men + " and enter the castle. " + by + " will owe you for them. If it fails: Honor −" + asked.shame;
-        el("stand-defense").querySelector("small")!.textContent = "lend " + men + " and lead the lord’s army or his guards, if no other player does. If he lives: Honor +" + asked.reward;
-        el("stand-away").querySelector("small")!.textContent = "it is not your fight";
+        if (!raided) small("assault", "lend " + men + " and enter the castle. " + by + " will owe you for them. If it fails: Honor −" + asked.shame);
+        if (!raided) small("defense", "lend " + men + " and lead the lord’s army or his guards, if no other player does. If he lives: Honor +" + asked.reward);
+        small("away", "it is not your fight");
         if (called) el("rising").scrollIntoView({ block: "nearest" });
       }
       const rows = state!.over ? [] : choices(), risky = rows.some(r => r.order.action === "challenge");
-      const revolt = rows.some(r => r.order.action === "usurp");
-      el("risk").hidden = !(risky || revolt) || !!insulted || !!asked;
+      const revolt = rows.some(r => r.order.action === "usurp"), raid = rows.some(r => r.order.action === "raid");
+      el("risk").hidden = !(risky || revolt || raid) || !!insulted || !!asked;
       el("risk").textContent = (revolt ? "To take his place you must beat his army of " + lord.men + " men, find him in his castle and kill him in a duel. If any of it fails you die, and a kinsman takes over the house. " +
-        "Each of the others can help you, help him or stay at home. If you win, the reign ends with you first. " : "") + (risky ? "He can ignore an insult or demand a duel. " + fate(stakes) : "");
+        "Each of the others can help you, help him or stay at home. If you win, the reign ends with you first. " : "") + (risky ? "He can ignore an insult or demand a duel. " + fate(stakes) : "") +
+        (raid ? " A raid is a battle of your men against his, and each of the others can send men to either of you. It can only cost him men, as it can you. Whoever leads his army off the field loses " + stakes.flight + " honor." : "");
       // (the focus stays where it is, for the keyboard)
       const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.value : "";
       el("actions").replaceChildren(...rows.map(({ order, label, detail, open }, i) => {

@@ -60,13 +60,13 @@ test("everyone chooses in private, and then the armies meet", () => {
   const { world, ids } = risen();
   const seen = (h?: string) => view(world, h && ids[h], () => true, nobody, 1);
   assert.deepEqual([world.round, unasked(world), seen("house-1").own!.asked], [1, houses.slice(1), undefined]);
-  assert.deepEqual(seen("house-2").own!.asked, { men: 30, reward: 4, shame: 32 });
+  assert.deepEqual(seen("house-2").own!.asked, { men: 30, reward: 4, shame: 32, owed: 15 });
   stand(world, "house-2", "assault");
-  assert.deepEqual([seen("house-3").usurpation!.stands, seen("house-2").own!.asked], [{}, undefined]);
+  assert.deepEqual([seen("house-3").war!.stands, seen("house-2").own!.asked], [{}, undefined]);
   assert.ok(!news(world, "sided").length);
-  assert.match(release(world, ids["house-2"]) as string, /castle/);
+  assert.match(release(world, ids["house-2"]) as string, /fighting/);
   choose(world, { "house-3": "defense", "house-4": "away" });
-  assert.deepEqual([world.usurpation!.stage, world.usurpation!.lent, seen().usurpation!.stands["house-3"]], ["battle", { "house-2": 30, "house-3": 30 }, "defense"]);
+  assert.deepEqual([world.war!.stage, world.war!.lent, seen().war!.stands["house-3"]], ["battle", { "house-2": 30, "house-3": 30 }, "defense"]);
   order(world, "house-4", { action: "drill" });
   assert.equal(seen("house-4").planning, 2);
 
@@ -94,7 +94,7 @@ test("with an ally and a defender: battle, castle, duel, and the reign ends", ()
   assert.deepEqual(parts(step(world, "assault", { "house-1": ["survived", 1] })), [["house-1", "assault", "intruder", "human"], ["house-2", "assault", "intruder", "human"]]);
   const duel = step(world, "assault", { "house-1": ["survived", 3], lord: ["fell", 4] });
   assert.deepEqual([parts(duel), duel.participants.map(p => !!p.wounded)], [[["house-1", "assault", "fighter", "human"], ["lord", "defense", "fighter", "ai"]], [true, false]]);
-  assert.deepEqual([world.over, world.victor, world.usurpation, world.resolving, head(world, "lord").died], [true, "house-1", undefined, undefined, 1]);
+  assert.deepEqual([world.over, world.victor, world.war, world.resolving, head(world, "lord").died], [true, "house-1", undefined, undefined, 1]);
   assert.equal(world.ties.find(t => t.from === "house-2" && t.to === "house-1")!.debt, 15);
   const end = view(world, ids["house-4"], () => true, nobody, null);
   assert.equal(end.households[0].rank, 1);
@@ -102,14 +102,14 @@ test("with an ally and a defender: battle, castle, duel, and the reign ends", ()
   assert.deepEqual(world.settled.map(s => [s.action, s.step, s.winner]), [[1, 0, "assault"], [1, 1, "assault"], [1, 2, "assault"]]);
 });
 
-test("a failure anywhere costs the usurper his life, his allies their honor, and serves the lord's men", () => {
+test("a failure anywhere costs the aggressor his life, his allies their honor, and serves the lord's men", () => {
   for (const at of [0, 1, 2]) for (const fate of ["survived", "fell", "withdrew", "surrendered"] as Fate[]) {
     if (!at && fate === "fell") continue;
     const { world, ids } = risen();
     choose(world, { "house-2": "assault", "house-3": "defense", "house-4": "away" });
     for (let i = 0; i < at; i++) step(world, "assault");
     step(world, fate === "survived" ? null : "defense", { "house-1": [fate, 0] });
-    assert.equal(world.usurpation, undefined);
+    assert.equal(world.war, undefined);
     assert.deepEqual(houses.map(h => world.households[h].character), ["house-1-2", "house-2-1", "house-3-1", "house-4-1"], at + fate);
     assert.deepEqual(houses.slice(1).map(h => head(world, h).honor), [28, 64, 60]);
     assert.equal(news(world, "executed").length, +(fate !== "fell"));
@@ -125,10 +125,10 @@ test("an ally can go on alone, give up or fall without ending it for the others"
   step(world, "assault");
   // house-2 gives up: the same step again, with house-3.
   step(world, null, { "house-2": ["surrendered", 0] });
-  assert.deepEqual([world.usurpation!.stage, world.usurpation!.stands["house-2"], head(world, "house-2").honor], ["melee", "away", 28]);
+  assert.deepEqual([world.war!.stage, world.war!.stands["house-2"], head(world, "house-2").honor], ["melee", "away", 28]);
   // The usurper falls in the castle, and house-3 reaches the lord wounded.
   const again = step(world, "assault", { "house-1": ["fell", 2], "house-3": ["survived", 1] });
-  assert.deepEqual([again.attempt, parts(again)[1][0], world.usurpation!.leader, world.households["house-1"].character], [2, "house-3", "house-3", "house-1-2"]);
+  assert.deepEqual([again.attempt, parts(again)[1][0], world.war!.leader, world.households["house-1"].character], [2, "house-3", "house-3", "house-1-2"]);
   const duel = step(world, "assault", { lord: ["fell", 4] });
   assert.ok(duel.participants[0].household === "house-3" && duel.participants[0].wounded);
   assert.equal(world.victor, "house-3");
@@ -137,7 +137,7 @@ test("an ally can go on alone, give up or fall without ending it for the others"
   choose(other, { "house-2": "assault", "house-3": "away", "house-4": "defense" });
   step(other, "assault");
   step(other, "assault", { "house-2": ["fell", 2] });
-  assert.deepEqual([other.usurpation!.leader, other.usurpation!.stands["house-2"], other.households["house-2"].character], ["house-1", "away", "house-2-2"]);
+  assert.deepEqual([other.war!.leader, other.war!.stands["house-2"], other.households["house-2"].character], ["house-1", "away", "house-2-2"]);
   // Both fall in the duel: the reign ends with no victor.
   step(other, null, { "house-1": ["fell", 4], lord: ["fell", 4] });
   assert.deepEqual([other.over, other.victor, other.households["house-1"].character], [true, undefined, "house-1-2"]);
@@ -148,17 +148,17 @@ test("without allies a defender directs the castle's guards, and AI households t
   Object.assign(head(world, "house-2"), { temperament: 1, honor: 70 });
   Object.assign(head(world, "house-4"), { temperament: 1, honor: 40 });
   stand(world, "house-3", "defense");
-  assert.deepEqual(world.usurpation!.stands, { "house-2": "defense", "house-3": "defense", "house-4": "assault" });
+  assert.deepEqual(world.war!.stands, { "house-2": "defense", "house-3": "defense", "house-4": "assault" });
   step(world, "assault");
   // (a player's part goes before an AI's)
   assert.deepEqual(parts(step(world, "assault"))[1], ["house-3", "defense", "guards", "human"]);
   const alone = risen(["house-1"]).world;
-  assert.deepEqual([alone.usurpation!.stage, Object.values(alone.usurpation!.stands)], ["battle", ["away", "away", "away"]]);
+  assert.deepEqual([alone.war!.stage, Object.values(alone.war!.stands)], ["battle", ["away", "away", "away"]]);
   step(alone, "assault");
   assert.equal(nextFight(alone, nobody).participants.length, 1);
   callOff(alone);
-  assert.ok(!alone.usurpation && head(alone, "house-1").at === "estate-1");
-  for (const bad of [{ type: "stand", usurpation: 1, stand: "x" }, { type: "stand", stand: "away" }, { type: "order", round: 0, order: { action: "usurp", target: "lord" } }])
+  assert.ok(!alone.war && head(alone, "house-1").at === "estate-1");
+  for (const bad of [{ type: "stand", war: 1, stand: "x" }, { type: "stand", stand: "away" }, { type: "order", round: 0, order: { action: "usurp", target: "lord" } }])
     assert.ok(!validCampaignMessage(bad));
 });
 
@@ -172,10 +172,10 @@ test("what no player has a hand in is decided at once, by dice", () => {
     const away = (p: string) => p === ids["house-1"];
     // (somebody who only lends his men does not make it a fight to be played, his own way into the castle does)
     assert.deepEqual([unseen(world, nobody), unseen(world, away)], [false, true]);
-    let steps = 0, stage = world.usurpation!.stage;
-    while (world.usurpation) {
-      stage = world.usurpation.stage;
-      assert.equal(unseen(world, away), stage === "battle" || (stage === "duel" && world.usurpation.leader === "house-1"));
+    let steps = 0, stage = world.war!.stage;
+    while (world.war) {
+      stage = world.war.stage;
+      assert.equal(unseen(world, away), stage === "battle" || (stage === "duel" && world.war.leader === "house-1"));
       decideUnseen(world);
       steps++;
     }
@@ -249,9 +249,9 @@ test("battle, castle and duel between two players, with a restart between the st
   const keys = begun("chain"), times = { turn: 60_000, answer: 60_000, grace: 60_000 };
   let room = host("chain", times), [a, b] = keys.map(k => enter(room, k));
   assert.ok(b.now.own!.asked && !a.now.own!.asked && a.now.remaining! > 0);
-  b.seat.receive({ type: "stand", usurpation: 9, stand: "away" });
-  assert.equal(b.now.usurpation!.stage, "choose");
-  b.seat.receive({ type: "stand", usurpation: 1, stand: "defense" });
+  b.seat.receive({ type: "stand", war: 9, stand: "away" });
+  assert.equal(b.now.war!.stage, "choose");
+  b.seat.receive({ type: "stand", war: 1, stand: "defense" });
   assert.deepEqual([a.now.own!.fight, b.now.own!.fight], ["1.0", "1.0"]);
   let [one, two] = keys.map(k => fighter(room, k));
   await until(() => one.battle() && two.battle(), "the battlefield");
@@ -280,12 +280,12 @@ test("battle, castle and duel between two players, with a restart between the st
   one.send({ act: "surrender" });
   await until(() => a.now.round === 1, "the end");
   assert.ok(["executed", "succeeded"].every(kind => a.now.news.some(n => n.kind === kind && n.household === "house-1")));
-  assert.ok(!a.now.over && !a.now.usurpation && a.now.own!.household === "house-1" && b.now.own!.skills.honor === 64);
+  assert.ok(!a.now.over && !a.now.war && a.now.own!.household === "house-1" && b.now.own!.skills.honor === 64);
 });
 
 test("a commander who goes away: the battle begins again with the AI in his place", { skip, timeout: 60000 }, async () => {
   const keys = begun("gone"), room = host("gone", { turn: 60_000, answer: 1500, grace: 400 }), [a, b] = keys.map(k => enter(room, k));
-  b.seat.receive({ type: "stand", usurpation: 1, stand: "defense" });
+  b.seat.receive({ type: "stand", war: 1, stand: "defense" });
   const [one, two] = keys.map(k => fighter(room, k));
   await until(() => one.battle(), "the battlefield");
   // (nobody readies: after a while the armies fight as they stand)
@@ -295,5 +295,5 @@ test("a commander who goes away: the battle begins again with the AI in his plac
   assert.ok(one.now.paused);
   await until(() => one.now.id.attempt === 1 && one.now.phase === "fight", "the next attempt");
   assert.deepEqual(one.now.people.filter(p => p.part === "commander").map(p => !!p.player), [true, false]);
-  assert.ok(a.now.usurpation!.stage === "battle" && a.now.own!.fight);
+  assert.ok(a.now.war!.stage === "battle" && a.now.own!.fight);
 });

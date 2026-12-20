@@ -124,26 +124,30 @@ test("whoever flees or surrenders lives with the shame, and a debt to the other 
 });
 
 test("the AI insults, answers and fights by the same rules, but never risks a late player's life", () => {
-  let challenges = 0;
+  let duels = 0, refusals = 0;
   for (let seed = 0; seed < 40; seed++) {
     const world = createWorld("w", seed, "Kai"), copy = createWorld("w", seed, "Kai");
     claim(copy, "Aki", "house-1");
-    while (!world.over) resolve(world);
+    while (!world.over) {
+      resolve(world);
+      for (const n of world.news) if (n.round === world.round - 1) duels += +(n.kind === "duelled"), refusals += +(n.kind === "refused");
+    }
     while (!copy.over) {
       const { challenge } = copy;
       if (challenge) {
-        assert.equal(challenge.target, "house-1", "nothing but his own answer stops the world");
+        assert.equal(challenge.target, "house-1", "no insult but his own stops the world");
         answer(copy);
         if (copy.challenge) callOff(copy);
       }
+      // (raids have tests of their own: campaign-raid.test.ts)
+      if (copy.war) callOff(copy);
       assert.equal(head(copy, "house-1").after, undefined);
       resolve(copy);
     }
     for (const n of copy.news) assert.ok(!(n.kind === "visited" && n.household === "house-1"));
-    challenges += world.challenges;
     for (const h of houses) assert.ok(head(world, h).died === undefined && Object.values(world.offices).some(o => o.holder === world.households[h].character));
   }
-  assert.ok(challenges > 15, challenges + " challenges");
+  assert.ok(duels > 0 && duels + refusals > 5, duels + " duels, " + refusals + " refusals");
 });
 
 // With connections.

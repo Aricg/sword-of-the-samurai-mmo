@@ -147,8 +147,10 @@ case "$action" in
 
     find_servers
     if (( ${#servers[@]} )) && [[ "$mode" == encounter ]]; then
-      report
-      echo "The encounter is chosen when the server starts. Stop this one first." >&2
+      flag=''
+      if $lan; then flag=' --lan'; fi
+      echo "A $kind server is already running, and the encounter is chosen when it starts." >&2
+      echo "Run ./app.sh stop$flag first, then this command again." >&2
       exit 1
     fi
     if (( ${#servers[@]} )); then report_start; exit 0; fi

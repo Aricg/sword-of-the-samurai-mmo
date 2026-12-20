@@ -22,4 +22,10 @@ Every code update ends with a deploy: commit, `git push origin main`, then pull 
 ssh root@64.177.60.182 'cd /opt/samurai/app && sudo -u samurai git pull --ff-only && sudo -u samurai env HOME=/opt/samurai npm ci --no-audit --no-fund && systemctl restart samurai && sleep 40 && journalctl -u samurai -n 1 -o cat'
 ```
 
-The last line prints how to join; friends open `http://samurai.test/` and land in the campaign. After native changes, rsync the rebuilt `src/generated/opensamurai.mjs` and `.wasm` to `/opt/samurai/app/src/generated/` before restarting, because they are gitignored. Leave `/opt/samurai/app/campaigns/` alone. It holds the live saves.
+Then verify. It must print the new commit and `active`:
+
+```sh
+ssh root@64.177.60.182 'cd /opt/samurai/app && sudo -u samurai git log -1 --oneline && systemctl is-active samurai'
+```
+
+Run `git` as `samurai` on the VPS: as root it fails with "dubious ownership". Tell the user the deployed hash. The deploy's last line prints how to join; friends open `http://samurai.test/` and land in the campaign. After native changes, rsync the rebuilt `src/generated/opensamurai.mjs` and `.wasm` to `/opt/samurai/app/src/generated/` before restarting, because they are gitignored. Leave `/opt/samurai/app/campaigns/` alone. It holds the live saves.

@@ -1,5 +1,8 @@
 # Multiplayer plan for OpenSamurai Browser
 
+**Start here:** [what to do next in 3A](#continue-here). Last finished work:
+`dcdcc3e`, the army battle adapter.
+
 **Goal.** Bring the three playable LAN games into **one campaign with any
 number of rival careers**. Each player runs a household, makes private
 decisions and competes for advancement. The AI runs unclaimed households.
@@ -103,13 +106,68 @@ then run the same test with an AI opponent on either side. Use the same
 interface for melee and battle before building the world. A scripted host
 can exercise all three without a campaign UI or a running RP session.
 
-**Progress.** Duels, melees and battles all run from a campaign request.
-[Requests, results and the ledger](src/campaign/encounter.ts) name characters
-only. [The adapter](scripts/campaign/encounter.ts) maps them to native roles
-and starts the fight. [Battles](scripts/campaign/battle.ts) run on the host's
-thread. See [Campaign encounters](HANDOFF.md#campaign-encounters).
-**Next:** AI samurai in a melee and entering one wounded, then a room that
-plays a request with real clients.
+### Continue here
+
+**State at `dcdcc3e`.** Duels, melees and battles all run from a campaign
+request, in tests only: no room or UI plays one yet.
+[Campaign encounters](HANDOFF.md#campaign-encounters) explains how each works.
+
+| File | What it has |
+| --- | --- |
+| [src/campaign/encounter.ts](src/campaign/encounter.ts) | Request, result, step seeds and `EncounterLedger`. Names characters, never seats or colors |
+| [scripts/campaign/encounter.ts](scripts/campaign/encounter.ts) | `plan()` seats the characters and refuses unsupported requests, `start()` runs one, the `…Result()` functions translate its ending |
+| [scripts/campaign/battle.ts](scripts/campaign/battle.ts) | The battle itself, on the host's thread. Duels and melees use [the worker](scripts/fight-worker.mjs) |
+| `test/encounter*.test.ts` | Scripted requests. Helpers: `encounter-run.ts`, `melee-run.ts`, `battle-run.ts` |
+
+Suggested order:
+
+1. **Enter a melee wounded.** `plan()` refuses it today. Add an option like
+   the duel's `/WOUNDED=` to [host.c](native/host.c) and
+   [the engine](scripts/fight-engine.mjs), and set the wound at `9E18` + slot
+   in [melee_versus.c](native/melee_versus.c). Two traps there: `begin()`
+   copies slot 0's record, wound included, to the second samurai, and
+   `take_turn()` makes a seated castle owner stand up once he has a wound.
+   Test each seat, all three ways to play and the final wound count.
+2. **See a real mission 5 ask for its duel**, then run that duel from the
+   result, with the wound in the right seat. Today's test starts from a
+   made-up melee ending. Use one samurai or two allies: the opposing mode
+   skips the lord's meeting.
+3. **Give an AI a samurai in a melee.** `plan()` refuses this too. It must
+   pursue the objective, fight, take stairs and leave, in either role, using
+   only what its character can see. The tests' scripted players (`brawler`,
+   `wanderer`) are a starting point for its controls, not an AI. Read
+   [MELEE_AI_HANDOFF.md](MELEE_AI_HANDOFF.md) first. Start in the open, then
+   castles. Make sure every AI-only melee ends.
+4. **Build a room that plays a request with real clients**, beside the rooms
+   in [play-server.ts](scripts/play-server.ts). Keep the standalone rooms
+   unchanged. It needs:
+   - a seat for each human in the request, inputs checked by the ledger,
+     and no rematch, seed or option choices from clients
+   - melee screens cut per player with [MeleeScreens](scripts/melee-screens.ts):
+     `start()` passes on the worker's full map and hidden actors
+   - the enemy's generalship and army size removed from a battle frame's
+     `setup`, which still includes both
+   - a way for the guards' director to take another guard: the worker accepts
+     `cycle`, but `EncounterInput` and `Running` have no such control
+   - client colors chosen apart from roles (`plan()` never sets the melee's
+     `blue`), and the swapped-color acceptance test
+
+**Also open.**
+
+- Melees use a fixed swordsmanship of 64 for everyone (`melee_versus_setup`).
+  `MeleeStep` has no field for the characters' own.
+- A battle ends undecided after 1200 steps (over three minutes) without a
+  loss, so a defender can wait out a passive attacker. The user has been told
+  and has not decided whether to keep it: `undecided` in `battle.ts`.
+- Battles between two commanders, LAN skirmishes included, no longer give red
+  the first blow. Solo play keeps it. The last 110 battles between AIs went
+  58 to red, 50 to blue and 2 undecided, at ranks 1 and 2 only.
+
+**Last checks.** The native build, `test-field`, `npm run build` and the
+skirmish, battle and fight smoke tests passed. Every unit test passed, but the
+two new battle test files ran separately after a fix: the full `npm test` has
+not been repeated in one go. The solo smoke test was not run, and nothing has
+been played between two computers.
 
 ### Separate the mission from who plays it
 
@@ -140,7 +198,7 @@ with adapters that accept the following data from the host.
   attempt, role, sequence, phase and controls. Send each player only their
   view. Clients never submit results or choose encounter seeds. Campaign
   fights offer neither rematches nor the solo “Continue as if you won” aid.
-  *Step seeds and input checks exist. No room uses them yet.*
+  *Step seeds and input checks exist. No room uses them yet: step 4 above.*
 
 ### Translate results before changing a career
 
@@ -176,10 +234,11 @@ Using those two flags alone could kill the winner's character.
   difficulty and puts any weaker opponent at top skill.
 - [ ] Enter a melee wounded, and see a real mission 5 ask for its duel. The
   wounded handoff is tested with a made-up melee ending and a native duel.
-- [ ] Test AI control from either side. The
-  [army general](src/battle/enemy.ts) leads either army and presses an attack. Preserve native
-  guard behavior. A samurai needs separate logic to pursue the objective
-  or withdraw. Keep unsupported takeovers resumable as described in 3B.
+  *Steps 1 and 2 above.*
+- [ ] Test AI control from either side. *Done for duels and battles, where
+  the [army general](src/battle/enemy.ts) leads either army and presses an
+  attack.* Preserve native guard behavior. A samurai in a melee needs separate
+  logic to pursue the objective or withdraw: step 3 above. Keep unsupported takeovers resumable as described in 3B.
 
 **Acceptance.** Run each adapter with swapped assignments, human opponents,
 allies where supported, and AI roles. Include a fallen ally whose partner
@@ -187,7 +246,8 @@ finishes, a dead guard whose controller survives, asymmetric armies and a
 wounded intruder entering a duel in either seat. Swap colors while holding
 roles and inputs fixed and verify the same characters receive the same
 results. Reject duplicate results and stale input from a previous step.
-Start with serial encounters.
+Start with serial encounters. *Still to show: swapped colors, the wounded
+intruder from a real melee, an AI samurai in a melee, and real clients.*
 
 ## 3B. Campaign foundation
 

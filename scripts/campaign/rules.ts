@@ -98,23 +98,90 @@ export const reignLength = 24;
  * In RP's order: how much a temperament adds (DS:0308), the liking for the action (DS:0338) and what honour adds (DS:0350).
  * Its fourth table (DS:0368) is for the first action it looks at only, the bold deed, which is not played here yet.
  */
-const likings: [Action, temperament: number, base: number, honor: number][] = [
-  ["recruit", 0, 24, 1], ["kenjutsu", -15, 24, 1], ["give", -15, 8, 0], ["rents", 0, 16, 1], ["drill", -15, 24, 1],
+const likings: [Action | "challenge", temperament: number, base: number, honor: number][] = [
+  ["recruit", 0, 24, 1], ["challenge", 15, -16, -3], ["kenjutsu", -15, 24, 1], ["give", -15, 8, 0], ["rents", 0, 16, 1], ["drill", -15, 24, 1],
 ];
-/** What the usual AI does at home (106A:01A8): whatever would put him furthest ahead, coloured by who he is. */
-export function decide(all: readonly Rival[], who: number, reign: number, ties?: Ties): Action {
-  let best = -30000, choice: Action = "rest";
-  for (const [action, temperament, base, honor] of likings) {
-    const { temperament: temper } = all[who];
-    const after = foresee(all[who], action);
-    if (!after) continue;
-    const { lead } = assess(all.map((c, i) => i === who ? after : c), reign, ties)[who];
-    const liking = div(temperament * temper * (reignLength - reign), reignLength) + (div(after.honor, 8) - 11) * honor + base + 128;
+export type Decision = { action: Action } | { action: "challenge"; target: number };
+/**
+ * What the usual AI does (106A:01A8): whatever would put him furthest ahead, coloured by who he is. `born`: the province's
+ * values, which whoever succeeds a dead man is thought to have. Without them he challenges nobody.
+ */
+export function decide(all: readonly Rival[], who: number, reign: number, ties?: Ties, born?: ProvinceValues): Decision {
+  let best = -30000, choice: Decision = { action: "rest" };
+  const weigh = (decision: Decision, after: readonly Rival[], owed: Ties | undefined, [, temperament, base, honor]: typeof likings[number]) => {
+    const { lead } = assess(after, reign, owed)[who];
+    const liking = div(temperament * all[who].temperament * (reignLength - reign), reignLength) + (div(after[who].honor, 8) - 11) * honor + base + 128;
     const value = div(liking * (lead + 3000), 128);
-    if (value > best) [best, choice] = [value, action];
+    if (value > best) [best, choice] = [value, decision];
+  };
+  for (const row of likings) {
+    const [action] = row;
+    if (action === "challenge") {
+      if (born) all.forEach((_, target) => {
+        if (target !== who) weigh({ action, target }, ...foreseeChallenge(all, who, target, born, ties), row);
+      });
+      continue;
+    }
+    const after = foresee(all[who], action);
+    if (after) weigh({ action }, all.map((c, i) => i === who ? after : c), ties, row);
   }
   return choice;
 }
+/** What is left of somebody who may die, `risk` of 128, and who has no heir (133F:1456). `born`: what his successor is thought to bring. */
+function atRisk<T extends Rival>(c: T, risk: number, born?: ProvinceValues): T {
+  const left = (v: number) => div(v * (128 - risk), 128), [swordsmanship, generalship, honor, land] = (born ?? [0, 0, 0, 0]).map(v => div(v * risk, 128));
+  return { ...c, honor: left(c.honor) + honor, troops: left(c.troops) + (born ? div((born[2] * born[2] >> 7) * risk, 128) : 0),
+    swordsmanship: left(c.swordsmanship) + swordsmanship, generalship: left(c.generalship) + generalship, land: left(c.land) + land };
+}
+/** A challenge as its challenger imagines it (177D:1AB4): a duel, each one's chances as his swordsmanship, and what he owes settled. */
+export function foreseeChallenge(all: readonly Rival[], challenger: number, target: number, born: ProvinceValues, ties?: Ties): [Rival[], Ties | undefined] {
+  const c = all[challenger], t = all[target], sum = c.swordsmanship + t.swordsmanship + 1, after = [...all];
+  after[target] = atRisk(t, div(c.swordsmanship * 128, sum), born);
+  after[challenger] = atRisk(c, div(t.swordsmanship * 128, sum));
+  if (!ties) return [after, ties];
+  const debt = ties.claims[target][challenger], claims = ties.claims.map(row => [...row]);
+  if (debt > 0) after[challenger] = shamed(after[challenger], 2 * debt);
+  claims[target][challenger] = claims[challenger][target] = 0;
+  return [after, { ...ties, claims }];
+}
+export const shamed = <T extends Standing>(c: T, loss: number): T => ({ ...c, honor: clamp(c.honor - loss, 1, 112) });
+/** What ignoring an insult costs: more from an honourable man. */
+export const refusalCost = (challenger: Standing) => clamp(challenger.honor, 32);
+/** Leaving a duel alive without having won it. */
+export const flightCost = 32;
+/** What a duel teaches whoever wins it, and costs whoever lives through his defeat. */
+export const duelLesson = 4;
+export const taught = <T extends Standing>(c: T, lesson: number): T => ({ ...c, swordsmanship: clamp(c.swordsmanship + lesson) });
+
+/** RP computes in sixteen bits, and its rivals decide by what is left. */
+const word = (v: number) => v << 16 >> 16;
+/** How far he is behind everyone ahead of him (133F:09CA), more as the reign goes on. Never above 0. */
+function deficit(all: readonly Standing[], who: number, reign: number): number {
+  const scores = all.map(score);
+  return scores.reduce((sum, other, j) => {
+    const gap = scores[who] - other;
+    return gap < 0 || (gap === 0 && who > j) ? sum + div(word(gap * reign), 8) : sum;
+  }, 0);
+}
+/** Whether the AI ignores the insult (177D:16D0), which depends on no chance. An honourable man minds the loss of face less than the duel. */
+export function refuses(all: readonly Rival[], challenger: number, target: number, reign: number, born: ProvinceValues): boolean {
+  const c = all[challenger], t = all[target];
+  const ashamed = shamed(t, clamp(c.honor, 32 + 6 * difficulty));
+  const refusal = div(word((128 - ashamed.honor) * deficit(all.map((r, i) => i === target ? ashamed : r), target, reign)), 128);
+  const after = [...all];
+  after[target] = atRisk(t, div(c.swordsmanship * 128, c.swordsmanship + t.swordsmanship + 1), born);
+  // (by now the target's swordsmanship is the imagined one)
+  const skill = after[target].swordsmanship;
+  after[challenger] = atRisk(c, div(skill * 128, c.swordsmanship + skill + 1));
+  return refusal > div(word(deficit(after, target, reign) * after[target].honor), 128);
+}
+/** RP's Katana, the third of four. */
+const difficulty = 2;
+/** A duel nobody watches (177D:19F6): whether the challenger wins. The loser dies. */
+export const challengerWins = (c: Standing, t: Standing, random: (n: number) => number) => {
+  const other = random(t.swordsmanship);
+  return random(c.swordsmanship) > other;
+};
 /** The AI thinks more of training than it brings while its skill is low. */
 function foresee(c: Rival, action: Action): Rival | undefined {
   const after = perform(c, action), skill = action === "kenjutsu" ? "swordsmanship" : action === "drill" ? "generalship" : undefined;

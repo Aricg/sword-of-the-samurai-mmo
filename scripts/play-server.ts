@@ -8,7 +8,7 @@ import type { HttpServer as Server } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
 import { socketPath } from "../src/battle/skirmish.ts";
 import { encounterPath } from "../src/campaign/protocol.ts";
-import { campaignPath } from "../src/campaign/world.ts";
+import { campaignFightPath, campaignPath } from "../src/campaign/world.ts";
 import { playPath } from "../src/fight/protocol.ts";
 import { battleIcons } from "./battle-engine.ts";
 import { campaignRoom } from "./campaign/campaign-room.ts";
@@ -17,7 +17,7 @@ import { encounterRoom } from "./campaign/room.ts";
 import { campaignFile, openStore } from "./campaign/save.ts";
 import { host, scenarios } from "./campaign/scenarios.ts";
 import { createWorld } from "./campaign/world.ts";
-import { loadFights } from "./fight-engine.mjs";
+import { loadFights, type FightGame } from "./fight-engine.mjs";
 import { fightRoom } from "./fight-room.ts";
 import { skirmishRoom } from "./skirmish-server.ts";
 
@@ -41,7 +41,7 @@ export function chosenEncounter() {
 /** The options of a campaign (--campaign, --province, --seed), for a server that is told them by its environment. */
 export const campaignOptions = { campaign: "OPENSAMURAI_CAMPAIGN", province: "OPENSAMURAI_PROVINCE", seed: "OPENSAMURAI_SEED" } as const;
 /** The room of the campaign the host chose, going on from its file or begun as it was asked for. */
-function chosenCampaign(): Room<any> {
+function chosenCampaign(load: () => FightGame): Room<any> & { fights?: Room<any> } {
   const { [campaignOptions.campaign]: name, [campaignOptions.province]: asked, [campaignOptions.seed]: number } = process.env;
   if (!name) return { valid: input => !!input && typeof input === "object" && "type" in input, close() {},
     join: () => "No campaign is under way here. The host starts one with --campaign NAME." };
@@ -54,7 +54,7 @@ function chosenCampaign(): Room<any> {
     if (saved && ((province && saved.province !== province) || (number && saved.seed !== Number(number))))
       throw new Error("The campaign " + name + " has begun in " + saved.province + " with seed " + saved.seed + ". Leave out --province and --seed to go on with it, or choose another name.");
     const seed = number ? Number(number) : randomInt(1e9);
-    return campaignRoom(store, () => createWorld(name, seed, province ?? names[seed % names.length]));
+    return campaignRoom(store, () => createWorld(name, seed, province ?? names[seed % names.length]), load);
   } catch (why) {
     store.close();
     throw why;
@@ -74,11 +74,13 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
   const icons = await battleIcons(dir).catch(why => { if (encounter) throw why; });
   const encounters = encounterRoom(() => game ??= loadGame(), icons || undefined);
   if (encounter) void host(encounters, encounter);
+  const campaign = chosenCampaign(() => game ??= loadGame());
   const rooms: Record<string, Room<any>> = {
     [socketPath]: await skirmishRoom(lan),
     [playPath]: fightRoom(() => game ?? loadGame()),
     [encounterPath]: encounters,
-    [campaignPath]: chosenCampaign(),
+    [campaignPath]: campaign,
+    ...campaign.fights && { [campaignFightPath]: campaign.fights },
   };
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: true });
   server.on("upgrade", (req, socket, head) => {

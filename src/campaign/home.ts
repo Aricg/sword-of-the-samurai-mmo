@@ -1,6 +1,8 @@
 // The campaign's page: the household a player decides for, his lord's other samurai and what is told of them.
 import "./home.css";
-import { actions, campaignPath, type Action, type CampaignMessage, type CampaignReply, type CampaignView, type HouseholdView, type News, type Skills } from "./world.ts";
+import { joinEncounter } from "./client.ts";
+import type { EncounterState } from "./protocol.ts";
+import { actions, campaignFightPath, campaignPath, sameOrder, type Action, type CampaignMessage, type CampaignReply, type CampaignView, type HouseholdView, type News, type Order, type Person, type Skills } from "./world.ts";
 
 const el = (id: string) => document.getElementById("campaign-" + id)!;
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = "", ...children: Node[]) {
@@ -28,7 +30,7 @@ const stored = {
 };
 
 export function joinCampaign(params: URLSearchParams, fail: (reason: string) => void, code?: string) {
-  let state: CampaignView | undefined, socket: WebSocket, connected = false, leaving = false, attempts = 0, returning = false;
+  let state: CampaignView | undefined, socket: WebSocket, connected = false, leaving = false, attempts = 0, returning = false, secret: string | null = null;
   let name = params.get("campaign") ?? "", deadline: number | undefined;
   const page = document.getElementById("campaign")!, player = el("player") as HTMLInputElement;
   const send = (message: CampaignMessage) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); };
@@ -40,14 +42,58 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     url.searchParams.set("campaign", who);
     history.replaceState(null, "", url);
   }
-  function choose(action: Action) {
+  /** What he can choose from, numbered as the keys that choose it. Away from home there is little to do. */
+  function choices() {
+    const { own, households } = state!, mine = households.find(h => h.id === own!.household)!, home = mine.host === mine.id;
+    const option = (order: Order) => own!.options.find(o => sameOrder(o.order, order));
+    const rows: { order: Order; label: string; detail: string }[] = [];
+    if (!home) rows.push({ order: { action: "home" }, label: "Ride home", detail: "" }, { order: { action: "rest" }, label: "Wait here", detail: "" });
+    else for (const action of actions) {
+      const o = option({ action });
+      rows.push({ order: { action }, label: labels[action], detail: o ? changes(o.change) : closed[action] });
+    }
+    const others = households.filter(h => h !== mine);
+    for (const h of others) {
+      const o = option({ action: "challenge", target: h.id });
+      if (o) rows.push({ order: o.order, label: "Insult " + family(h), detail: ["he loses " + o.refusal + " honor or fights", changes(o.change)].filter(Boolean).join(", ") });
+    }
+    for (const h of others) {
+      const o = option({ action: "visit", target: h.id });
+      if (o) rows.push({ order: o.order, label: "Ride to " + family(h), detail: h.host === h.id ? h.estate : "he is away" });
+    }
+    return rows.map(row => ({ ...row, open: !!option(row.order) }));
+  }
+  function choose(order: Order) {
     const own = state?.own;
-    if (!own || !connected || !own.options.some(o => o.action === action)) return;
-    send({ type: "order", round: state!.round, action: own.order === action ? null : action });
+    if (!own || !connected || !own.options.some(o => sameOrder(o.order, order))) return;
+    send({ type: "order", round: state!.planning, order: sameOrder(own.order, order) ? null : order });
+  }
+  const answer = (accept: boolean) => { if (state?.challenge) send({ type: "answer", challenge: state.challenge.action, accept }); };
+  el("accept").onclick = () => answer(true);
+  el("refuse").onclick = () => answer(false);
+
+  /** His duel, in this page's place until he comes back from it. `left`: the last one he did come back from. */
+  let bout: AbortController | undefined, left = 0;
+  const fighting = () => (globalThis as { openSamurai?: { encounter?(): EncounterState | undefined } }).openSamurai?.encounter?.();
+  function comeBack() {
+    left = Number(fighting()?.id.action ?? state!.challenge?.action ?? 0);
+    bout?.abort();
+    bout = undefined;
+    render();
+  }
+  function goAndFight() {
+    const { own, challenge } = state!;
+    if (own?.duel && !bout && secret && challenge!.action !== left) {
+      bout = new AbortController();
+      joinEncounter(params, () => {}, code, { path: campaignFightPath, credential: secret, signal: bout.signal, leave: comeBack });
+    } else if (bout && !own?.duel) {
+      // (how it ended is told on the other connection, perhaps a little later)
+      const { signal } = bout;
+      setTimeout(() => { if (!signal.aborted && !state?.own?.duel && fighting()?.phase !== "over") comeBack(); }, 2000);
+    }
   }
   el("release").onclick = () => {
     if (!confirm("Give up this household? The AI decides for it from now on, and anyone can take it over. You cannot undo this.")) return;
-    stored.forget(keyOf(state!.world, name));
     send({ type: "release" });
   };
   el("claim").onsubmit = e => {
@@ -60,21 +106,38 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   };
   addEventListener("keydown", e => {
     if (page.hidden || e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.target instanceof HTMLInputElement) return;
-    const action = /^Digit[1-9]$/.test(e.code) ? actions[Number(e.code[5]) - 1] : undefined;
-    if (action) choose(action);
+    if (/^Digit[1-9]$/.test(e.code) && state?.own) {
+      const row = choices()[Number(e.code[5]) - 1];
+      if (row) choose(row.order);
+    }
   });
 
   const family = (h: HouseholdView) => h.name + " " + h.character;
   function told(n: News): string {
-    const h = state!.households.find(h => h.id === n.household), own = n.household === state!.own?.household;
-    const who = own ? "You" : h ? family(h) : "Lord " + state!.lord.name;
+    const { households, own, lord } = state!, house = (id: string) => households.find(h => h.id === id)!;
+    const mine = (id: string) => id === own?.household, name = (p: Person) => house(p.household).name + " " + p.name;
+    const who = mine(n.household) ? "You" : n.household === "lord" ? "Lord " + lord.name : name({ household: n.household, name: n.who });
+    const him = "whom" in n ? mine(n.whom.household) ? "you" : name(n.whom) : "";
     switch (n.kind) {
-      case "claimed": return n.player + " now decides for the house of " + h!.name + ".";
-      case "released": return n.player + " has given up the house of " + h!.name + ".";
-      case "covered": return "You did not decide in time. Your steward did.";
+      case "claimed": return n.player + " now decides for the house of " + house(n.household).name + ".";
+      case "released": return n.player + " has given up the house of " + house(n.household).name + ".";
+      case "covered": return n.insult ? "You did not answer the insult in time. Your steward did." : "You did not decide in time. Your steward did.";
       case "ill": return who + " has fallen ill.";
       case "worse": return who + " is getting worse.";
       case "died": return who + " has died.";
+      case "visited": return who + " rode to " + (mine(n.to) ? "your" : "the " + house(n.to).name) + " estate.";
+      case "returned": return who + " rode home.";
+      case "missed": return "You came to insult " + him + ", but he had left.";
+      case "refused": return him[0].toUpperCase() + him.slice(1) + " insulted " + (who === "You" ? "you" : who) + ", who pretended not to hear. The whole province knows.";
+      case "parted": return "The duel between " + (who === "You" ? "you" : who) + " and " + him + " did not take place.";
+      case "changed": return "It left you with " + changes(n.change) + ".";
+      case "succeeded": return house(n.household).name + " " + n.by + " takes over the house of " + house(n.household).name + (mine(n.household) ? ". You decide for him now." : ".");
+      case "duelled": {
+        const [first, second] = n.fates, people = [who, him[0].toUpperCase() + him.slice(1)];
+        const fate = { fell: "fell", withdrew: "fled", surrendered: "surrendered", survived: "walked away" };
+        return who + " insulted " + him + " and they fought. " + (first === "fell" && second === "fell" ? "Both fell."
+          : n.won === null ? "Nobody won." : people[+n.won] + " " + fate[n.fates[+n.won]] + ".");
+      }
       case "acted": return who + " " + { recruit: "recruited " + n.amount + (n.amount === 1 ? " man." : " men."), kenjutsu: "practiced kenjutsu.",
         drill: "drilled the army.", give: "gave land to the peasants.", rents: "raised the peasants’ rents.", rest: "did nothing." }[n.action];
     }
@@ -83,19 +146,28 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     skills.flatMap(([s]) => change[s] ? [skillNames[s] + " " + (change[s]! > 0 ? "+" : "−") + Math.abs(change[s]!)] : []).join(", ");
 
   function status(): string {
-    const { households, own, over } = state!;
+    const { households, own, over, challenge } = state!;
     if (!connected) return "Reconnecting…";
     if (over) return "Lord " + state!.lord.name + " is dead. These are his samurai’s final ranks.";
-    const waiting = households.filter(h => h.player && !h.decided && !h.covered && h.id !== own?.household);
     const left = deadline === undefined ? "" : " " + Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) + " s";
+    if (challenge) {
+      const [challenger, target] = [challenge.challenger, challenge.target].map(id => households.find(h => h.id === id)!), plan = own ? " You can plan the next season." : "";
+      if (own?.insulted) return family(challenger) + " has insulted you. Your answer:" + left;
+      if (challenge.stage === "answer") return family(target) + " has been insulted by " + (challenger.id === own?.household ? "you" : family(challenger)) + " and has to answer:" + left + "." + plan;
+      if (own?.duel) return "Your duel is being fought.";
+      return family(challenger) + " and " + family(target) + " are fighting a duel." + plan;
+    }
+    const waiting = households.filter(h => h.player && !h.decided && !h.covered && h.id !== own?.household);
     if (own && !own.order) return left ? "The others are waiting for you:" + left : "Decide what to do this season.";
     if (waiting.length) return "Waiting for " + waiting.map(h => h.player + (h.here ? "" : " (away)")).join(" and ") + (left ? ":" + left : ".");
     return own ? "The season passes." : "";
   }
 
+  const fate = ({ flight, lesson }: { flight: number; lesson: number }) => "The fourth wound kills, and a kinsman with skills of his own takes over the house. " +
+    "Whoever flees or surrenders lives, and loses " + flight + " honor. The winner gains " + lesson + " swordsmanship, and a loser who lives loses as much.";
   function render() {
     const { own, households, lord, year, turn, turns, news, province } = state!, mine = households.find(h => h.id === own?.household);
-    page.hidden = false;
+    page.hidden = !!bout;
     document.title = (mine ? family(mine) + " · " : "") + "OpenSamurai campaign";
     el("title").textContent = province;
     el("date").textContent = "Year " + year + ", season " + turn + " of " + turns + " · under Lord " + lord.name + " of " + lord.seat;
@@ -104,24 +176,37 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     el("claim").hidden = !!own || state!.over;
     if (own && mine) {
       el("name").textContent = family(mine);
-      el("about").textContent = mine.years + " years old, at " + mine.estate + ", " + (ranks[mine.rank - 1] ?? mine.rank + "th") + " among the lord’s samurai";
+      el("about").textContent = mine.years + " years old, at " + (mine.host === mine.id ? mine.estate : "the " + mine.at) + ", " + (ranks[mine.rank - 1] ?? mine.rank + "th") + " among the lord’s samurai";
       el("skills").replaceChildren(...skills.flatMap(([s, label]) => {
         const bar = make("i");
         bar.style.setProperty("--of", own.skills[s] / 1.28 + "%");
         return [make("dt", label), bar, make("dd", String(own.skills[s]))];
       }));
-      el("question").textContent = state!.over ? "The campaign is over" : own.order ? "You have decided" : "What will you do?";
+      el("question").textContent = state!.over ? "The campaign is over" : own.order ? "You have decided" : state!.planning > state!.round ? "What will you do next season?" : "What will you do?";
+      const { insulted, stakes } = own, loss = insulted ? changes(insulted.refusal) || "nothing left to lose" : "";
+      const fresh = insulted && el("insult").hidden;
+      el("insult").hidden = !insulted;
+      if (insulted) {
+        const by = family(households.find(h => h.id === insulted.by)!);
+        el("insulted").textContent = by + " insults your ancestors to your face";
+        el("stakes").textContent = fate(stakes);
+        el("accept").querySelector("small")!.textContent = "you fight him with your own hands";
+        el("refuse").querySelector("small")!.textContent = loss + ", and everyone hears of it";
+        if (fresh) el("insult").scrollIntoView({ block: "nearest" });
+      }
+      const rows = state!.over ? [] : choices(), risky = rows.some(r => r.order.action === "challenge");
+      el("risk").hidden = !risky || !!insulted;
+      el("risk").textContent = risky ? "He can ignore an insult or demand a duel. " + fate(stakes) : "";
       // (the focus stays where it is, for the keyboard)
       const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.value : "";
-      el("actions").replaceChildren(...(state!.over ? [] : actions.map((action, i) => {
-        const option = own.options.find(o => o.action === action), button = make("button", "", "", make("span", i + 1 + "  " + labels[action]),
-          make("small", !option ? closed[action] : changes(option.change)));
-        button.value = action;
-        button.disabled = !option || !connected;
-        button.ariaPressed = String(own.order === action);
-        button.onclick = () => choose(action);
+      el("actions").replaceChildren(...rows.map(({ order, label, detail, open }, i) => {
+        const button = make("button", "", "", make("span", (i < 9 ? i + 1 : " ") + "  " + label), make("small", detail));
+        button.value = "target" in order ? order.action + " " + order.target : order.action;
+        button.disabled = !open || !connected;
+        button.ariaPressed = String(sameOrder(own.order, order));
+        button.onclick = () => choose(order);
         return button;
-      })));
+      }));
       if (focus) el("actions").querySelector<HTMLButtonElement>(`[value="${CSS.escape(focus)}"]`)?.focus();
     } else {
       const free = households.filter(h => !h.player);
@@ -135,7 +220,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     }
     el("households").replaceChildren(...[...households].sort((a, b) => a.rank - b.rank).map(h => make("li", "", h === mine ? "own" : "",
       make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over ? h.decided ? "decided" : "deciding" : ""),
-      make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : h.covered ? ", away: the AI decides" : ", away")) + " · " + h.estate + " · " + h.years + " years"))));
+      make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : h.covered ? ", away: the AI decides" : ", away")) + " · " + (h.host === h.id ? h.estate : "visiting the " + h.at) + " · " + h.years + " years"))));
     el("messages").replaceChildren(...[...news].reverse().map(n => make("li", "", n.household === own?.household ? "own" : "",
       make("time", Math.floor(n.round / turns) + 1 + "." + (n.round % turns + 1) + " "), document.createTextNode(told(n)))));
   }
@@ -145,6 +230,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   function end(reason: string) {
     leaving = true;
+    bout?.abort();
     socket.close();
     page.hidden = true;
     fail(reason);
@@ -159,9 +245,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (current !== socket) return;
       const reply: CampaignReply = JSON.parse(data);
       if (reply.type === "error") return end(reply.message);
-      if (reply.type === "welcome") return stored.set(keyOf(state!.world, name), reply.credential);
+      if (reply.type === "welcome") return stored.set(keyOf(state!.world, name), secret = reply.credential);
       if (reply.type === "refused") {
         if (reply.forget) {
+          secret = null;
           stored.forget(keyOf(state!.world, name));
           render();
         }
@@ -169,16 +256,24 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         return;
       }
       attempts = 0;
+      if (connected && state?.own && !reply.own) {
+        // He gave it up.
+        stored.forget(keyOf(reply.world, name));
+        secret = null;
+        returning = true;
+      }
       connected = true;
       document.getElementById("setup")!.hidden = document.getElementById("lan-join")!.hidden = true;
       if (!state) player.value = name;
       state = reply;
       deadline = reply.remaining === null ? undefined : Date.now() + reply.remaining;
-      const credential = !reply.own && !returning && name ? stored.get(keyOf(reply.world, name)) : null;
+      const credential = !reply.own && !returning && name ? secret ?? stored.get(keyOf(reply.world, name)) : null;
       if (credential) {
         returning = true;
+        secret = credential;
         return send({ type: "return", credential });
       }
+      goAndFight();
       el("refused").textContent = "";
       render();
     };

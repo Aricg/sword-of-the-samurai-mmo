@@ -52,7 +52,7 @@ test("a household is taken over as it is, by one player only, and given back", (
   assert.equal(playerWith(world, aki.credential), aki.player);
   assert.equal(playerWith(world, "guess"), undefined);
   assert.ok(!JSON.stringify(world).includes(aki.credential), "the host keeps no credential, only its hash");
-  order(world, "house-2", "give");
+  order(world, "house-2", { action: "give" });
   release(world, aki.player);
   assert.deepEqual([householdOf(world, aki.player), playerWith(world, aki.credential), world.orders], [undefined, undefined, {}]);
   join1(world, "Bun", "house-2");
@@ -61,7 +61,7 @@ test("a household is taken over as it is, by one player only, and given back", (
 test("a round: everyone acts once, the AI for whoever has not decided", () => {
   const world = createWorld("w", 3, "Satsuma"), { player } = join1(world, "Aki", "house-1");
   join1(world, "Bun", "house-2");
-  order(world, "house-1", "rest");
+  order(world, "house-1", { action: "rest" });
   const before = structuredClone(world);
   resolve(world);
   const { age: _, ...rested } = head(world, "house-1"), { age, ...was } = head(before, "house-1");
@@ -103,12 +103,12 @@ test("the lord's reign ends the campaign", () => {
 test("a player is shown his own affairs and only what is told of the others", () => {
   const world = createWorld("w", 9, "Hizen"), aki = join1(world, "Aki", "house-1");
   join1(world, "Bun", "house-2");
-  order(world, "house-1", "give");
-  order(world, "house-2", "drill");
+  order(world, "house-1", { action: "give" });
+  order(world, "house-2", { action: "drill" });
   const seen = (player?: string) => view(world, player, p => p === aki.player, () => false, null);
   const mine = seen(aki.player), text = JSON.stringify(mine);
-  assert.deepEqual([mine.own!.household, mine.own!.order, mine.own!.options.find(o => o.action === "give")!.change.land], ["house-1", "give", -16]);
-  assert.ok(!text.includes("\"order\":\"drill\""));
+  assert.deepEqual([mine.own!.household, mine.own!.order, mine.own!.options.find(o => o.order.action === "give")!.change.land], ["house-1", { action: "give" }, -16]);
+  assert.ok(!JSON.stringify({ ...mine, own: undefined }).includes("drill"));
   assert.deepEqual(mine.households.map(h => [h.decided, h.here, !!h.advantage]), [[true, true, false], [true, false, false], [false, false, true], [false, false, true]]);
   for (const h of mine.households) assert.deepEqual(Object.keys(h).filter(k => ["honor", "troops", "land", "temperament", "key"].includes(k)), []);
   for (const { key } of Object.values(world.players)) assert.ok(!text.includes(key) && !text.includes(aki.credential));
@@ -131,11 +131,15 @@ test("the save: whole or not at all, and never over a file it cannot read", () =
   assert.equal(store.load()!.id, "one");
   store.save(world);
   assert.deepEqual(readdirSync(dir).sort(), ["one.json", "one.json.lock"]);
-  for (const bad of ["{\"version\":1,", "{\"version\":2}", "null"]) {
+  for (const bad of ["{\"version\":2,", "{\"version\":3}", "null"]) {
     writeFileSync(file, bad);
     assert.throws(() => store.load(), /left as it is/);
     assert.equal(readFileSync(file, "utf8"), bad);
   }
+  // A campaign begun before there were challenges goes on.
+  const { challenges: _, settled: __, ...old } = world, names = world.news.map(({ who: ___, ...n }) => n);
+  writeFileSync(file, JSON.stringify({ ...old, version: 1, orders: { "house-4": "give" }, news: names }));
+  assert.deepEqual(store.load(), JSON.parse(JSON.stringify({ ...world, orders: { "house-4": { action: "give" } } })));
   // (process 1 always runs)
   writeFileSync(file + ".lock", "1");
   assert.throws(() => openStore(file), /already running/);

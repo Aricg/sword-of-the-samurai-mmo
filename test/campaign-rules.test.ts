@@ -4,8 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { assess, decide, favored, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
-import type { Action } from "../src/campaign/world.ts";
+import { assess, decide, favored, foreseeChallenge, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -77,29 +76,67 @@ test("scores, ranks and leads are RP's, debts and favour included", { skip }, ()
   }));
 });
 
-test("the AI chooses what RP's rivals choose", { skip }, () => {
+const challenge = 0x87;
+/** Only the actions played here: the others are made as unattractive as they can be. */
+function narrowed() {
   const rows = Array.from({ length: 24 }, (_, i) => i);
-  // Only the actions played here: the others are made as unattractive as they can be.
   const table = ask(["r 0x308 24", "b 0x338 24", "b 0x350 24", "b 0x368 24"]), code = ask(["r 0x248 96"])[0].filter((_, i) => i % 4 === 0);
-  const ours = (i: number) => Object.values(codes).includes(code[i] as 1);
+  const ours = (i: number) => code[i] === challenge || Object.values(codes).includes(code[i] as 1);
   const bytes = (row: number[], other: number) => {
     const b = row.map((v, i) => (ours(i) ? v : other) & 255);
     return rows.filter(i => i % 2 === 0).map(i => b[i] | b[i + 1] << 8).join(" ");
   };
-  const narrowed = ["w 0x308 " + table[0].map((v, i) => ours(i) ? v : 0).join(" "), "w 0x338 " + bytes(table[1], -128),
+  return ["w 0x308 " + table[0].map((v, i) => ours(i) ? v : 0).join(" "), "w 0x338 " + bytes(table[1], -128),
     "w 0x350 " + bytes(table[2], 0), "w 0x368 " + bytes(table[3], 0)];
-  const cases = Array.from({ length: 600 }, () => ({ all: [person(), person(), person(), person()], who: between(1, 3), reign: between(0, reignLength - 1) }))
+}
+/** The rivals' province, whose values a successor is thought to have. */
+const born = (province: number) => [working, master].flatMap(block => [0, 1, 2, 3].map(i => `w ${block + i * size + 0xa} ${province + 1}`));
+const values = (province: number) => Object.values(provinces)[province];
+const matrix = (most: number) => Array.from({ length: 4 }, (_, a) => Array.from({ length: 6 }, (_, b) => a !== b && b < 4 ? between(0, most) : 0));
+
+test("the AI chooses what RP's rivals choose, challenges and their targets included", { skip }, () => {
+  const cases = Array.from({ length: 1500 }, (_, i) => ({ all: [person(), person(), person(), person()], who: between(1, 3), reign: between(0, reignLength - 1),
+    province: i % 48, ties: { claims: matrix(i % 3 ? 0 : 24), favor: matrix(i % 3 ? 0 : 24) } }))
     // (RP's rivals go on raising rents when the land can give no more)
     .filter(({ all, who }) => all[who].land < 128);
-  const answers = ask(cases.flatMap(({ all, who, reign }) => [...roster(all, reign), ...narrowed, `c 0x106a01a8 ${who}`,
-    `r ${master + who * size + 0xe} 5`]));
-  const chosen = new Map<Action, number>();
-  cases.forEach(({ all, who, reign }, i) => {
-    const action = decide(all, who, reign);
-    chosen.set(action, (chosen.get(action) ?? 0) + 1);
-    assert.deepEqual(numbers(perform(all[who], action)!), answers[2 * i + 1], action + " " + JSON.stringify(all[who]));
+  const tables = narrowed();
+  const answers = ask(cases.flatMap(({ all, who, reign, province, ties }) => [...roster(all, reign, ties), ...born(province), ...tables, `c 0x106a01a8 ${who}`,
+    `r ${master + who * size + 0xe} 5`, `r ${master + who * size + 0x2e} 1`, `r ${master + who * size + 4} 1`]));
+  const chosen = new Map<string, number>();
+  cases.forEach(({ all, who, reign, province, ties }, i) => {
+    const decision = decide(all, who, reign, ties, values(province)), [left, [code], [target]] = answers.slice(4 * i + 1);
+    chosen.set(decision.action, (chosen.get(decision.action) ?? 0) + 1);
+    // (a challenger sets out first, and insults him when he has arrived)
+    if (decision.action === "challenge") assert.deepEqual([challenge, decision.target], [code, target], JSON.stringify(all[who]));
+    else assert.deepEqual(numbers(perform(all[who], decision.action)!), left, decision.action + " " + JSON.stringify(all[who]));
   });
-  assert.equal(chosen.size, 5, "every action is chosen by someone");
+  assert.equal(chosen.size, 6, "every action is chosen by someone: " + JSON.stringify([...chosen]));
+});
+
+test("a challenge is foreseen as RP's rivals foresee it", { skip }, () => {
+  const cases = Array.from({ length: 300 }, (_, i) => ({ all: [person(), person(), person(), person()], c: i % 4, t: (i + 1 + i % 3) % 4, province: i % 48,
+    ties: { claims: matrix(24), favor: matrix(0) } }));
+  const answers = ask(cases.flatMap(({ all, c, t, province, ties }) => [...roster(all, 3, ties), ...born(province), "w 0x380 0", `c 0x1b280000 ${c} ${challenge} ${t}`,
+    ...all.flatMap((_, i) => [`r ${working + i * size + 0xe} 5`, `r ${working + i * size + 0x34} 4`])]));
+  cases.forEach(({ all, c, t, province, ties }, n) => {
+    const [after, owed] = foreseeChallenge(all, c, t, values(province), ties), theirs = answers.slice(9 * n + 1, 9 * n + 9);
+    assert.deepEqual(after.flatMap((r, i) => [numbers(r), owed!.claims[i].slice(0, 4)]), theirs);
+  });
+});
+
+test("the AI ignores the insults RP's rivals ignore, at their price", { skip }, () => {
+  const cases = Array.from({ length: 800 }, (_, i) => ({ all: [person(), person(), person(), person()], c: 1 + i % 3, t: 1 + (i + 1) % 3, reign: between(0, reignLength - 1), province: i % 48 }));
+  const answers = ask(cases.flatMap(({ all, c, t, reign, province }) => [...roster(all, reign), ...born(province), "w 0x853a 2", "w 0x380 1", `c 0x177d16d0 ${c} ${t}`,
+    `r ${working + t * size + 0xe} 5`]));
+  let refused = 0;
+  cases.forEach(({ all, c, t, reign, province }, i) => {
+    const [[, window], left] = answers.slice(2 * i), no = refuses(all, c, t, reign, values(province));
+    assert.equal(no, window === 0x58, JSON.stringify(cases[i]));
+    if (!no) return;
+    refused++;
+    assert.deepEqual(numbers(shamed(all[t], refusalCost(all[c]))), left);
+  });
+  assert.ok(refused > 100 && refused < 700, refused + " of 800 refused");
 });
 
 test("families, age and what is not open to everyone", () => {

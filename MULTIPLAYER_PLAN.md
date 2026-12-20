@@ -1,10 +1,10 @@
 # Multiplayer plan for OpenSamurai Browser
 
-**Start here:** [3C](#3c-first-playable-campaign), after reading
-[what 3B left for it](#continue-here-for-3c). Last finished work: the campaign's
-world, with four households, private turns, AI, saves and reconnecting, but
-no fights yet. Next are travel, visits and challenges, which ask the encounter
-room for their duels. Step 5 of [3A](#continue-here) needs two computers.
+**Start here:** [4A](#4a-campaign-warfare), after reading
+[what 3C left for it](#continue-here-for-4a). Last finished work: the first
+playable campaign, with rides, insults, refusals and duels. It has been tested
+with scripts and in Chrome, but people have not played it yet. Do that first: the
+timers and the pace are guesses. Step 5 of [3A](#continue-here) needs two computers.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
 number of rival careers**. Each player runs a household, makes private
@@ -34,8 +34,8 @@ as the adapters improve.
 | [2. Melee](#2-standalone-melee) ✅ playable | Two allies, two enemies or a samurai against directed guards | Each player controls their own role and the mission resolves |
 | [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
-| [3C. First playable campaign](#3c-first-playable-campaign) **next** | Training, travel, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
-| [4A. Campaign warfare](#4a-campaign-warfare) | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
+| [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, travel, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
+| [4A. Campaign warfare](#4a-campaign-warfare) **next** | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
@@ -152,12 +152,14 @@ Suggested order:
 
 **For 3B.**
 
-- A seat is claimed by player name (`?encounter=aki`) and the join code. Anyone
-  with the code can take an absent player's seat. The private reconnect
-  credential belongs in `join()` in `room.ts`.
-- A lost player pauses the fight until he is back. Nobody takes over for him
-  after a grace period yet. An ally who only lends troops is not waited for.
-- `EncounterLedger` is in memory: a restarted host forgets what was settled.
+- In the scripted encounters a seat is claimed by player name (`?encounter=aki`)
+  and the join code. A campaign passes `Company` to the room, which then knows
+  its players by their credentials.
+- A lost player pauses the fight until he is back. In a campaign's duel the AI
+  takes over for him after a grace period. In melees and battles it cannot yet.
+  An ally who only lends troops is not waited for.
+- `EncounterLedger` is in memory. The campaign keeps its own record of what was
+  settled (`World.settled`).
 - A room plays one encounter at a time.
 
 **Also open.**
@@ -260,10 +262,10 @@ on two computers.*
 
 ## 3B. Campaign foundation
 
-### Continue here for 3C
+### What 3B built
 
 **State.** `./app.sh start --campaign NAME [--province X] [--seed N] [--lan]`
-runs a campaign at rank one: five actions at home or none, for one lord's reign
+runs a campaign at rank one, for one lord's reign
 (180 rounds, 36 years). It ends with the lord's death and
 the final ranks. [How it works](HANDOFF.md#campaign).
 
@@ -288,19 +290,8 @@ the final ranks. [How it works](HANDOFF.md#campaign).
 - The countdown (90 s) starts with the first decision of a round. An absent
   player is waited for 60 s. Both are guesses to be playtested.
 
-**What 3C needs.**
-
-- The save has no pending encounter and no applied results. `EncounterLedger`
-  is still in memory. Add both to `World` in one version with the duel.
-- `World.ties` (debt, favor) exists and counts in the ranks, but nothing
-  creates a tie yet. Hostages, family, rank, wounds and alliances have no
-  field yet: add each with the rule that uses it.
-- A challenge is a decision in the middle of a round. `resolve()` runs a
-  round in one go and has to be able to stop for an answer or a duel.
-- RP's AI also weighs bold deeds against the actions at home (`DS:0368`), and
-  raised rents count towards unrest (`DS:061C`). Neither is ported.
-- The encounter room seats by player name. A campaign should pass it the
-  player its own credential has already identified.
+**Still missing.** RP's AI also weighs bold deeds against the actions at home
+(`DS:0368`), and raised rents count towards unrest (`DS:061C`). Neither is ported.
 
 ### Establish one source of truth
 
@@ -323,7 +314,7 @@ and the turn order pointing at the wrong people.
   Record service to a lord, favor, debts, hostages, alliances and rivalries
   separately. A promotion changes office, an heir changes character, and a
   reconnect changes socket. All three preserve the household.
-- [ ] (Home, standings and news done. No travel map yet.)
+- [ ] (Home, rides, challenges, standings and news done. No travel map yet.)
   Render each player's home options, status scroll, travel map, messages
   and available actions from their own view. Show who shares their lord,
   who is AI-controlled and where the nearest rivals live. Keep private orders,
@@ -347,25 +338,25 @@ and the turn order pointing at the wrong people.
 
 ### Keep one calendar
 
-- [ ] (Home actions, AI choices and scores compared function by function with
-  `test/rp-oracle.c`. Actor selection, refusals and AI challenges are open.)
+- [ ] (Home actions, AI choices, challenges, refusals and scores compared function
+  by function with `test/rp-oracle.c`. Actor selection is open.)
   Capture seeded rank-one turns with `rp_tickHook`, `rp_tick` and `rp_trace`
   from `OpenSamurai/source/rp.h`. Trace actor selection at `106A:0048`, turn
   handling at `106A:01A8`, choices, targets, costs, random draws and effects.
   Include a refusal and an AI-versus-AI action. Extend traces as ranks open.
-- [ ] (Home actions ported. Challenges and relationships are open.)
+- [ ] (Home actions and challenges ported. Hostages and alliances are open.)
   Map a temporary native roster to world IDs and back, including the lord,
   relevant peers and relationships. Extract legal AI choices. Port rules
   tied to a single-player screen or index and compare with the traces.
   Keep unrelated AI decisions stable when only the human controller changes.
   Use RP's shortcuts for AI-only events.
-- [ ] (Done for home actions. Challenge responses are open.)
+- [x]
   Let eligible players plan concurrently, submit one action or pass, then
   resolve serially in deterministic rotating order. Show outstanding decisions
   and deadlines. Use AI for missed decisions, including challenge responses.
   Recheck targets and costs at resolution. If an earlier action invalidates
   a choice, offer a replacement without charging twice.
-- [ ] (Ages and the reign done. Cooldowns, travel and fights are open.)
+- [ ] (Ages, the reign, rides and duels done. No action here has a cooldown yet.)
   Give peers equal opportunities. Preserve action durations and cooldowns.
   Advance age, family, events and reign timers once per world tick. Compare
   the pace with solo RP. Keep maps and planning available during a fight.
@@ -378,11 +369,11 @@ and the turn order pointing at the wrong people.
   missed turns. An explicit release makes that AI household joinable again.
   Transfer control only at a safe boundary. Suspend the world when everyone
   leaves.
-- [ ] Briefly freeze a fight on disconnect, clear held input and hand the
+- [ ] (Done for duels.) Briefly freeze a fight on disconnect, clear held input and hand the
   missing role to AI after the grace period. Allow the player to reclaim
   control after resolution. If an AI cannot yet play that role, save the
   pending encounter and surface it in the lobby for reconnect.
-- [ ] (World, reservations and orders done. Encounters are open.)
+- [ ] (Done for single-step encounters. Chains come with 4A.)
   Store a versioned, atomic host save outside the game directory. Include
   world state, player reservations, turn order, pending choices, random
   streams, encounter IDs and applied results. Save before each fight and
@@ -395,20 +386,19 @@ and the turn order pointing at the wrong people.
 transfer that household to a fourth player. Race two claims for the same
 estate. Disconnect and reconnect, save, restart and verify the date,
 occupants, relationships, pending orders and each player's private view.
-*Passes in `test/campaign-room.test.ts` and, in Chrome, `test/campaign-smoke.ts`.
-There are no relationships to verify before 3C.*
+*Passes in `test/campaign-room.test.ts` and, in Chrome, `test/campaign-smoke.ts`.*
 
 ## 3C. First playable campaign
 
-- [ ] Enable training, local travel, visits, challenges, acceptance, refusal
+- [x] Enable training, local travel, visits, challenges, acceptance, refusal
   and duels. Use the same action checks for humans and AI. Let a human
   challenged by a rival decide privately. Show each party the stakes before
   their decision and publish the resulting standings.
-- [ ] Compare challenge consequences with RP's `177D:16D0` and
+- [x] Compare challenge consequences with RP's `177D:16D0` and
   `OpenSamurai/docs/FINDINGS.md` §5.14. Check favor, debts, honor, desertion,
   swordsmanship, withdrawal and the consequences of falling. Apply the same
   rules to either human seat. Record any deliberate departures from solo RP.
-- [ ] Reserve both participants until resolution. In one atomic save, record
+- [x] Reserve both participants until resolution. In one atomic save, record
   the applied action and encounter IDs, each career's changes and the next
   pending step. Ignore a duplicate result or a result from a superseded
   attempt. Publish the outcome after saving it.
@@ -417,7 +407,41 @@ There are no relationships to verify before 3C.*
 and an AI. Repeat with the challenger and target swapped and with an AI
 opponent. Restart before the duel and after settlement, resubmit the result
 and verify every cost, wound, obligation and reward applied once. The other
-players keep their careers and can plan their next actions.
+players keep their careers and can plan their next actions. *Shown in
+`test/campaign-challenge.test.ts` and, in Chrome, `test/campaign-smoke.ts`.
+Still to show: people playing it.*
+
+### Continue here for 4A
+
+**State.** [How it plays and how a challenge runs](HANDOFF.md#campaign).
+
+**Departures from solo RP, on purpose.**
+
+- A ride takes a round and the insult the next one, for everyone. RP's rivals
+  need two turns too, but its player walks there within one.
+- The lord's favor moves 12 towards every challenger. RP does this for its player
+  only.
+- Whoever falls dies. RP's player can be captured and released, depending on
+  the difficulty, but its rivals never are.
+- The dead man's household goes on under a kinsman, rolled like RP's newcomers but
+  at 15 and with the family's advantage. His player keeps it. RP brings in a
+  stranger, unless there is an heir. Heirs come with families in milestone 5.
+- Where RP depends on the difficulty, the AI here uses Katana's value.
+- The AI rides to its target's estate even if he is away. RP follows him.
+
+**What 4A needs.**
+
+- `World.challenge` holds one challenge of one step. A chain needs the encounter's
+  kind, its step, the participants' parts and what they bring from the step
+  before. `nextDuel()` and `settle()` are the only places that know of duels.
+- One encounter at a time stops the round for everybody, though they can plan.
+- `standIn()` works in duels only. Until melees and battles can hand a role to
+  the AI, a campaign's fight has to wait for a lost player or be played again.
+- Nothing creates a debt yet. `conclude()` already settles one: troops lent in a
+  defense are RP's first source (`177D:08D5`).
+- Wounds are kept in `World.settled` and have no effect later, as in RP.
+- The AI starts about one challenge in a campaign (144 simulated without
+  players), nearly all in the first half, and ignores about a third of those.
 
 ## 4A. Campaign warfare
 

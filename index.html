@@ -226,12 +226,13 @@
       <div id="fight-options"></div>
       <button class="begin" id="fight-ready"></button>
     </section>
+    <section id="fight-back-home" hidden><button class="begin" id="fight-back">Back to your household ↵</button></section>
     <section id="fight-actions" hidden>
       <div class="actions"><button id="fight-pause"></button><button id="fight-resign">Resign</button></div>
     </section>
     <footer>
       <p id="fight-help"></p>
-      <a href="./">Leave</a>
+      <a id="fight-leave" href="./">Leave</a>
     </footer>
   </aside>
 </main>
@@ -248,8 +249,17 @@
     <dl id="campaign-skills"></dl>
   </section>
   <section id="campaign-turn" aria-labelledby="campaign-question">
+    <div id="campaign-insult" role="group" aria-labelledby="campaign-insulted" hidden>
+      <h2 id="campaign-insulted"></h2>
+      <p id="campaign-stakes"></p>
+      <div class="row">
+        <button id="campaign-accept">Challenge him to a duel<small></small></button>
+        <button id="campaign-refuse">Pretend you did not hear<small></small></button>
+      </div>
+    </div>
     <h2 id="campaign-question"></h2>
     <div id="campaign-actions"></div>
+    <p id="campaign-risk" hidden></p>
     <p id="campaign-refused" role="alert"></p>
   </section>
   <form id="campaign-claim" aria-labelledby="campaign-arrive">

@@ -34,7 +34,8 @@ static uint16_t frame;
 static int16_t history[2][16], target[2], mode[2];
 static MsRand chance[2];  // a stream of its own, so that its choices do not depend on its seat
 
-// Both fighters' controls for this step: the bottom one's in bits 0-7, the top one's in 8-15.
+// Both fighters' controls for this step: the bottom one's in bits 0-7, the top one's in 8-15. The AI takes a fighter over
+// for good with bit 16 (the top one: 21), his skill in the next three and 1 in the fourth for a bias of -1.
 EM_JS(int, web_duel_controls, (void), { return Module.onDuelControls(); });
 // The fight as the step begins: x, y, state, wounds and retreat of each, then who fell and who withdrew (bits).
 EM_JS(void, web_duel_step, (const int16_t *fight), { Module.onDuelStep(HEAP16.slice(fight >> 1, (fight >> 1) + 12)); });
@@ -213,6 +214,12 @@ void duel_versus_step(uint16_t bp)
   if (fell || withdrew) return;
 
   int controls = web_duel_controls();
+  for (int i = 0; i < 2; i++)
+  {
+    int taken = controls >> (16 + 5 * i);
+    if (taken & 1 && !duel_versus_ai[i].on)
+      duel_versus_ai[i].on = true, duel_versus_ai[i].skill = taken >> 1 & 7, duel_versus_ai[i].bias = -(taken >> 4 & 1);
+  }
   frame++;
   Act acts[2];
   for (int i = 0; i < 2; i++) history[i][frame & 15] = STATE[i];

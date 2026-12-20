@@ -2,7 +2,7 @@
 // as a whole, so that a host that stops halfway leaves the world as it was before or after, never in between.
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { World } from "../../src/campaign/world.ts";
+import type { Action, World } from "../../src/campaign/world.ts";
 
 export type Store = { load(): World | undefined; save(world: World): void; close(): void };
 
@@ -26,6 +26,13 @@ function lock(path: string) {
   }
 }
 
+/** Version 1 had neither challenges nor anywhere to ride to. */
+function fromFirst(world: World): World {
+  const orders = Object.entries(world.orders as unknown as Record<string, Action>).map(([household, action]) => [household, { action }]);
+  const news = world.news.map(n => ({ ...n, who: world.characters[world.households[n.household].character].name }));
+  return { ...world, version: 2, orders: Object.fromEntries(orders), news, challenges: 0, settled: [] };
+}
+
 export function openStore(file: string): Store {
   mkdirSync(dirname(file), { recursive: true });
   lock(file + ".lock");
@@ -40,7 +47,8 @@ export function openStore(file: string): Store {
       let world: World;
       try { world = JSON.parse(text); }
       catch { throw new Error(file + " is damaged. It was left as it is."); }
-      if (world?.version !== 1) throw new Error(file + " is from another version of the game. It was left as it is.");
+      if ((world as { version?: number } | null)?.version === 1) world = fromFirst(world);
+      if (world?.version !== 2) throw new Error(file + " is from another version of the game. It was left as it is.");
       return world;
     },
     save(world) {

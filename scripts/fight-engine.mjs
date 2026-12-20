@@ -41,7 +41,7 @@ async function run({ files, wasm }, what, args, callbacks) {
 
 /**
  * Runs a duel to its end. `clock` has now() and wait(until), in milliseconds: see native/host.c's web_wait.
- * `controls()` gives both fighters' buttons, `step(fight)` the twelve numbers of web_duel_step,
+ * `controls()` gives both fighters' buttons (and whom the AI takes over: native/duel_versus.c), `step(fight)` the twelve numbers of web_duel_step,
  * `frame(pixels, palette)` a screen: views of the module's memory, to be copied.
  */
 export function runDuel(game, { background = 0, wounded = 0, seed = 1, ai = [], turned = false }, { clock, controls, step, frame }) {

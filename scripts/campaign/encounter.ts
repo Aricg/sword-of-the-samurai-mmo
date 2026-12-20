@@ -1,6 +1,6 @@
 // A campaign's duel, melee or battle on the native programs: who takes which of their two roles, and whose each result is.
 import { Worker } from "node:worker_threads";
-import { characterSeed, duelSkill, type BattleControl, type BattleEnd, type DuelEnd, type EncounterRequest, type EncounterResult,
+import { characterSeed, duelSkill, type BattleControl, type BattleEnd, type DuelEnd, type DuelStep, type EncounterRequest, type EncounterResult,
   type MeleeEnd, type Participant } from "../../src/campaign/encounter.ts";
 import type { BattleFrame, Side } from "../../src/battle/model.ts";
 import { places, Play, type FightState } from "../../src/fight/protocol.ts";
@@ -31,6 +31,11 @@ export function plan(request: EncounterRequest, swap = false, colors?: Colors): 
   if (planned.mode === "melee") planned.setup.blue = colors?.[planned.seats[0]] === "A";
   return planned;
 }
+/** How the AI fights for somebody in a duel. */
+function duellist({ swordsmanship, temperament = 0 }: DuelStep["fighters"][string]) {
+  const skill = duelSkill(swordsmanship);
+  return { skill, bias: Math.max(-1, Math.min(0, temperament + (skill >> 1) - 1)) };
+}
 function seat(request: EncounterRequest, swap: boolean): Plan {
   const { participants, setup, seed } = request;
   check(new Set(participants.map(p => p.character)).size === participants.length, "A character can be in a fight only once.");
@@ -40,12 +45,7 @@ function seat(request: EncounterRequest, swap: boolean): Plan {
     const seated = swap ? [participants[1], participants[0]] : participants;
     const skills = seated.map(p => setup.fighters[p.character]);
     check(skills.every(Boolean), "A duel needs both swordsmanships.");
-    const ai = seated.map((p, i) => {
-      if (by(p) !== "ai") return undefined;
-      const skill = duelSkill(skills[i].swordsmanship);
-      const bias = Math.max(-1, Math.min(0, (skills[i].temperament ?? 0) + (skill >> 1) - 1));
-      return { skill, bias, seed: characterSeed(seed, p.character) };
-    });
+    const ai = seated.map((p, i) => by(p) === "ai" ? { ...duellist(skills[i]), seed: characterSeed(seed, p.character) } : undefined);
     return { mode: "duel", seats: [seated[0].character, seated[1].character], setup: { background: setup.background, seed, ai,
       wounded: +!!seated[0].wounded | +!!seated[1].wounded << 1, turned: seated[0].character > seated[1].character } };
   }
@@ -193,6 +193,8 @@ export type Running = {
   /** The guards' director takes another one. */
   cycle(character: string): void;
   surrender(character: string): void;
+  /** The AI goes on for him, to the end of a duel. In other fights it cannot. */
+  standIn(character: string): void;
   pause(paused: boolean): void;
   /** Ends it without a result. */
   stop(): void;
@@ -248,6 +250,7 @@ function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle"
     result,
     input: unfit,
     cycle: unfit,
+    standIn: unfit,
     command(character, control) {
       const at = role(character);
       act(() => {
@@ -317,6 +320,11 @@ export function start(game: FightGame | undefined, request: EncounterRequest,
     result,
     command: unfit,
     input(character, held, tapped, guard = 0) { worker.postMessage({ role: role(character), held, tapped, guard }); },
+    standIn(character) {
+      const { setup } = request;
+      check(setup.kind === "duel", "The AI takes over in duels only.");
+      worker.postMessage({ role: role(character), ai: duellist(setup.fighters[character]) });
+    },
     cycle(character) { if (directs && role(character) === 1) worker.postMessage({ cycle: true }); },
     stop() {
       over = true;

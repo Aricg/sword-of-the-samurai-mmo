@@ -14,6 +14,8 @@ export type Part = "fighter" | "intruder" | "owner" | "guards" | "commander" | "
 export type Participant = {
   household: string;
   character: string;
+  /** What the players call him, if it is not his id. */
+  name?: string;
   /** Whom he fights for in this step only. */
   side: string;
   part: Part;

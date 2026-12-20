@@ -7,10 +7,12 @@ const keys: Record<string, number> = {
 };
 
 /** Reads the keys while a fight is `shown`. `send` gets the buttons held while `playing`. */
-export function buttons({ shown, playing, send, enter, cycle }: {
+export function buttons({ shown, playing, send, enter, cycle, signal }: {
   shown(): boolean; playing(): boolean; send(held: number, tapped: number): void; enter(): void;
   /** Tab's, or false where it has no meaning. */
   cycle(): boolean;
+  /** Ends it. */
+  signal?: AbortSignal;
 }) {
   // Sent as they change (at most every 25 ms, with what was tapped in between) and again now and then while any is down.
   const down = new Set<string>();
@@ -32,9 +34,10 @@ export function buttons({ shown, playing, send, enter, cycle }: {
     tapped = 0;
     changed();
   }
-  setInterval(() => { if (down.size) sendControls(); }, 500);
-  addEventListener("blur", release);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) release(); });
+  const repeat = setInterval(() => { if (down.size) sendControls(); }, 500);
+  signal?.addEventListener("abort", () => clearInterval(repeat));
+  addEventListener("blur", release, { signal });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) release(); }, { signal });
   addEventListener("keydown", e => {
     if (e.metaKey || e.altKey || e.ctrlKey || !shown()) return;
     if (e.code in keys) {
@@ -50,12 +53,12 @@ export function buttons({ shown, playing, send, enter, cycle }: {
       e.preventDefault();
       if (!e.repeat) enter();
     }
-  });
+  }, { signal });
   addEventListener("keyup", e => {
     // (a focused button would take the sword's key as a click)
     if (e.code in keys && shown()) e.preventDefault();
     if (down.delete(e.code)) changed();
-  });
+  }, { signal });
   /** Forgets them, without a word to the host: it let go of them itself. */
   return () => {
     down.clear();

@@ -1,6 +1,6 @@
 // One duel or melee in its own thread (scripts/fight-room.ts starts it). Messages in: { paused }, { cycle } (the
 // guards' defender asks for another one) and { role, held, tapped, guard } (the roles: src/fight/protocol.ts's
-// sides()). Out: { screen, melee } (a Uint8Array: a duel's 320x200 colour numbers or a melee's 320x400, then the
+// sides()), or { role, ai: { skill, bias } } for the AI to go on for a duellist. Out: { screen, melee } (a Uint8Array: a duel's 320x200 colour numbers or a melee's 320x400, then the
 // palette), { status } and { winner, how, outcome, end }, the winner being a role, "draw", "both" or "nobody",
 // and end what the program told, by role (src/campaign/encounter.ts's DuelEnd and MeleeEnd).
 import { parentPort, workerData } from "node:worker_threads";
@@ -22,7 +22,7 @@ const clock = {
 };
 
 const held = [0, 0], tapped = [0, 0], tappedAt = [0, 0];
-let assignment = 0, cycle = false;
+let assignment = 0, cycle = false, taken = 0;
 const release = role => { held[role] = tapped[role] = 0; };
 parentPort.on("message", message => {
   if ("paused" in message) {
@@ -32,6 +32,7 @@ parentPort.on("message", message => {
     release(1);
   } else if ("cycle" in message) cycle = true;
   // (a key meant for a guard the defender no longer directs)
+  else if ("ai" in message) taken |= (1 | message.ai.skill << 1 | (message.ai.bias < 0) << 4) << 16 + 5 * message.role;
   else if (message.role === 0 || message.guard === assignment) {
     held[message.role] = message.held;
     tapped[message.role] |= message.tapped;
@@ -59,7 +60,7 @@ if (mode === "duel") await runDuel(game, setup, {
   controls() {
     const [bottom, top] = held.map((bits, i) => bits | tapped[i]);
     tapped.fill(0);
-    return bottom | top << 8;
+    return bottom | top << 8 | taken;
   },
   step(fight) {
     tell({ wounds: [fight[6], fight[7]] });

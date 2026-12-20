@@ -15,17 +15,30 @@ type Player = { socket: WebSocket; ready: boolean; sending: boolean; shown?: Uin
 type Shown = { screen?: Uint8Array; status?: FightStatus; battle?: BattleShown };
 type Step = { request: EncounterRequest; plan: Plan; colors: Colors; phase: EncounterState["phase"]; paused: boolean;
   views: Map<string, Shown>; running?: Running; result?: EncounterResult;
+  /** How long it has been waiting for everybody to be ready, and for each player who is gone. */
+  waited: number; gone: Map<string, number>;
+  settle(result: EncounterResult): void | Promise<void>;
   finish(result: EncounterResult): void; fail(why: unknown): void };
 
 export type EncounterRoom = Room<EncounterMessage> & {
   /**
    * Plays a step with whoever is in it, once they have all come. `colors` chooses them by character: otherwise everyone
    * keeps the one he had. Rejected if the fight breaks down: the same step can then be played again as the next attempt.
+   * `settle` gets the result before anybody is told of it.
    */
-  play(request: EncounterRequest, colors?: Colors): Promise<EncounterResult>;
+  play(request: EncounterRequest, colors?: Colors, settle?: Step["settle"]): Promise<EncounterResult>;
   /** Once nobody is connected. */
   empty(): Promise<void>;
 };
+
+/** For a campaign, whose players are not just names. */
+export type Company = {
+  /** Who somebody is, by his credential. */
+  identify(credential: string): string | undefined;
+  /** In a duel the AI stands in for a player who is not `ready` in time, or gone for longer than `grace`, both in milliseconds. */
+  ready: number; grace: number;
+  /** Whether that time passes. */
+  waiting(): boolean };
 
 const playerOf = (p: Participant) => p.controller.by === "human" ? p.controller.player : undefined;
 /** Allies lend their troops: a battle does not wait for them. */
@@ -34,14 +47,14 @@ const needed = (p: Participant) => p.controller.by === "human" && p.part !== "al
 export function validEncounterMessage(input: unknown): input is EncounterMessage {
   if (!input || typeof input !== "object" || !("type" in input)) return false;
   if (input.type === "join") {
-    const { player, code } = input as { player?: unknown; code?: unknown };
-    return [player, code].every(s => s === undefined || typeof s === "string");
+    const { player, code, credential } = input as Record<string, unknown>;
+    return [player, code, credential].every(s => s === undefined || typeof s === "string");
   }
   // (the ledger checks the rest of an input)
   return input.type === "leave" || input.type === "input";
 }
 
-export function encounterRoom(load: () => FightGame, icons?: Uint8Array): EncounterRoom {
+export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company?: Company): EncounterRoom {
   const ledger = new EncounterLedger();
   const players = new Map<string, Player>(), roster = new Set<string>(), worn = new Map<string, Side>();
   let step: Step | undefined, last: EncounterResult | undefined, closed = false;
@@ -78,7 +91,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array): Encoun
         kind: setup.kind, mission: setup.kind === "melee" ? setup.mission : undefined, phase, paused,
         people: participants.map(p => {
           const name = playerOf(p), seat = step!.plan.seats.indexOf(p.character);
-          return { character: p.character, household: p.household, side: p.side, part: p.part, color: colors[p.character], player: name,
+          return { character: p.character, name: p.name, household: p.household, side: p.side, part: p.part, color: colors[p.character], player: name,
             here: !name || players.has(name), ready: !name || !!players.get(name)?.ready, seat: seat < 0 ? undefined : seat,
             wounds: result ? result.participants.find(r => r.character === p.character)!.wounds : wounds[p.character] };
         }),
@@ -134,8 +147,10 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array): Encoun
     } catch (why) {
       return broken(why);
     }
-    now.running.result.then(result => {
+    now.running.result.then(async result => {
       if (step !== now || !ledger.settle(result)) return;
+      await now.settle(result);
+      if (step !== now) return now.finish(result);
       now.phase = "over";
       now.paused = false;
       now.result = last = result;
@@ -175,6 +190,29 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array): Encoun
     player.lastInput = input.held ? Date.now() : 0;
     running.input(character, input.held, input.tapped, input.guard);
   }
+  /** The AI takes his part, for the rest of this step. */
+  function standIn(p: Participant) {
+    p.controller = { by: "ai" };
+    if (step!.phase === "gathering") step!.plan = plan(step!.request, false, step!.colors);
+    else step!.running?.standIn(p.character);
+  }
+  /** Nobody has to wait for ever for somebody who went away, or never came. */
+  function wait(ms: number) {
+    if (!company || step?.request.setup.kind !== "duel" || (step.phase !== "gathering" && step.phase !== "fight") || !company.waiting()) return;
+    if (step.phase === "gathering") step.waited += ms;
+    const { waited, gone, phase } = step, late = step.request.participants.filter(p => {
+      const name = playerOf(p);
+      if (name === undefined) return false;
+      gone.set(name, players.has(name) ? 0 : (gone.get(name) ?? 0) + ms);
+      return gone.get(name)! >= company.grace || (phase === "gathering" && waited >= company.ready && !players.get(name)?.ready);
+    });
+    if (!late.length) return;
+    late.forEach(standIn);
+    if (step.paused && complete()) pause(false);
+    gather();
+    publish();
+  }
+  const waiting = company && setInterval(wait, 250, 250);
   // A held key is repeated by its client: one that went quiet has let go.
   const watch = setInterval(() => {
     for (const [name, player] of players) {
@@ -187,7 +225,8 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array): Encoun
 
   return {
     valid: validEncounterMessage,
-    play(request, chosen) {
+    play(asked, chosen, settle = () => {}) {
+      const request = structuredClone(asked); // (who controls whom can change)
       if (closed) return Promise.reject(new Error("The room is closed."));
       const names = request.participants.map(playerOf).filter(n => n !== undefined);
       if (new Set(names).size !== names.length) throw new Error("A player has one part in an encounter.");
@@ -201,7 +240,8 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array): Encoun
         player.lastInput = 0;
       }
       return new Promise((finish, fail) => {
-        step = { request, plan: plan(request, false, colors), colors, phase: "gathering", paused: false, views: new Map(), finish, fail };
+        step = { request, plan: plan(request, false, colors), colors, phase: "gathering", paused: false, views: new Map(),
+          waited: 0, gone: new Map(), settle, finish, fail };
         gather();
         publish();
       });
@@ -212,10 +252,17 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array): Encoun
     join(socket, input) {
       if (input.type !== "join") return "Join the encounter first.";
       if (!step) return "No encounter is under way here. The host chooses one when it starts.";
-      const name = input.player ?? step.request.participants.filter(needed).map(p => playerOf(p)!).find(n => !players.has(n));
+      const name = company ? company.identify(input.credential ?? "") : input.player ?? step.request.participants.filter(needed).map(p => playerOf(p)!).find(n => !players.has(n));
+      if (company && name === undefined) return "You are not one of this campaign's players.";
       if (name === undefined) return "Everyone in this encounter is already here.";
-      if (!roster.has(name)) return "Nobody in this encounter is called " + name + ".";
-      if (players.has(name)) return name + " is already open. Close the other connection and retry.";
+      if (!company && !roster.has(name)) return "Nobody in this encounter is called " + name + ".";
+      if (players.has(name)) {
+        if (!company) return name + " is already open. Close the other connection and retry.";
+        // His latest page is the one he is looking at.
+        const { socket: old } = players.get(name)!;
+        players.delete(name);
+        old.close();
+      }
       const player: Player = { socket, ready: false, sending: false, lastInput: 0, ground: false };
       players.set(name, player);
       if (icons) socket.send(icons);
@@ -226,8 +273,9 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array): Encoun
       publish();
       show(name);
       return {
-        receive(message) { if (message.type === "input") handle(name, player, message); },
+        receive(message) { if (message.type === "input" && players.get(name) === player) handle(name, player, message); },
         leave() {
+          if (players.get(name) !== player) return;
           players.delete(name);
           const own = mine(name);
           if (step?.phase === "fight" && own && needed(own)) pause(true);
@@ -242,6 +290,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array): Encoun
     close() {
       closed = true;
       clearInterval(watch);
+      clearInterval(waiting);
       step?.running?.stop();
     },
   };

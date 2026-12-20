@@ -13,7 +13,11 @@ const el = (id: string) => document.getElementById(id)!;
 const named = (name: string) => name[0].toUpperCase() + name.slice(1);
 const titles = { duel: "Duel", melee: "Melee", battle: "Battle" };
 
-export function joinEncounter(params: URLSearchParams, fail: (reason: string) => void, code?: string) {
+/** Where a campaign's page shows its player's fight: until `signal`, or until he leaves it himself when it is over. */
+export type Visit = { path: string; credential: string; signal: AbortSignal; leave(): void };
+
+export function joinEncounter(params: URLSearchParams, fail: (reason: string) => void, code?: string, visit?: Visit) {
+  const { signal } = visit ?? {};
   const canvas = el("screen") as HTMLCanvasElement, paint = painter(canvas);
   const view = new BattleView(code => battleKey(code));
   let state: EncounterState | undefined, socket: WebSocket, connected = false, leaving = false, attempts = 0, seq = 0;
@@ -31,6 +35,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
   const enter = () => {
     if (state?.phase === "gathering") send({ act: "ready" });
     else if (state?.phase === "fight" && !missing().length) send({ act: "pause" });
+    else if (state?.phase === "over" || !state?.character) visit?.leave();
   };
   const forget = buttons({
     shown: () => !!state?.character && state.kind !== "battle",
@@ -42,8 +47,9 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       send({ act: "cycle" });
       return true;
     },
+    signal,
   });
-  for (const [id, action] of [["fight-ready", enter], ["fight-pause", enter],
+  for (const [id, action] of [["fight-ready", enter], ["fight-pause", enter], ["fight-back", enter],
     ["fight-resign", () => { if (confirm("Surrender? This step ends, and it counts.")) send({ act: "surrender" }); }]] as const)
     el(id).onclick = () => {
       el(id).blur();
@@ -73,10 +79,11 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       if (down && !e.repeat) battleKey(e.code);
     }
   };
-  addEventListener("keydown", e => key(e, true));
-  addEventListener("keyup", e => key(e, false));
+  addEventListener("keydown", e => key(e, true), { signal });
+  addEventListener("keyup", e => key(e, false), { signal });
 
-  const name = (p: Pick<Person, "character">) => p.character === state!.character ? "You" : named(p.character);
+  const called = ({ character }: Pick<Person, "character">) => state!.people.find(p => p.character === character)?.name ?? named(character);
+  const name = (p: Pick<Person, "character">) => p.character === state!.character ? "You" : called(p);
   const list = (people: Person[]) => people.map(name).join(" and ");
   /** How a step went, for this player. */
   function verdict({ winner, participants }: EncounterResult) {
@@ -101,10 +108,12 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       view.end();
       battle = field = terrain = undefined;
       canvas.getContext("2d", { alpha: false })!.clearRect(0, 0, canvas.width, canvas.height);
-      const url = new URL(location.href);
-      url.searchParams.set("encounter", data.player);
-      history.replaceState(null, "", url);
-      document.title = named(data.player) + " · OpenSamurai";
+      if (!visit) {
+        const url = new URL(location.href);
+        url.searchParams.set("encounter", data.player);
+        history.replaceState(null, "", url);
+        document.title = named(data.player) + " · OpenSamurai";
+      }
       el("setup").hidden = el("lan-join").hidden = true;
       canvas.hidden = false;
       el("fight-options").replaceChildren();
@@ -117,7 +126,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
   function render() {
     const { phase, kind, people, paused, result, felled, mission } = state!, own = me(), away = missing();
     const over = phase === "over" || phase === "stopped", absent = !connected ? "Reconnecting…" : "Waiting for " + list(away);
-    const title = own ? named(own.character) + " · " + own.part : named(state!.player);
+    const title = own ? called(own) + " · " + own.part : visit ? "" : named(state!.player);
     const color = own ? colors[own.color].toLowerCase() : "";
     const heading = phase === "over" && result ? verdict(result) : phase === "stopped" ? "Stopped"
       : phase === "gathering" ? "Before the " + kind : paused ? "Paused" : titles[kind];
@@ -165,11 +174,11 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     const waiting = people.filter(p => !p.ready && p !== own && p.part !== "ally");
     el("fight-status").textContent = !connected ? "Reconnecting…" : phase === "stopped" ? stopped
       : phase === "over" && result ? account(result)
-      : away.length ? absent
+      : away.length ? absent + (visit && connected ? ". The AI takes over after a minute" : "")
       : phase === "gathering" ? (result ? "The step before: " + account(result) + " " : "") +
-        (waiting.length ? list(waiting) + (waiting.length > 1 ? " are" : " is") + " not ready yet" : "Everyone else is ready")
+        (visit && !own!.ready ? "Be ready within a minute and a half, or the AI fights for you. " : "") + (waiting.length ? list(waiting) + (waiting.length > 1 ? " are" : " is") + " not ready yet" : "Everyone else is ready")
       : paused ? own ? "Enter to go on" : "The others have paused"
-      : !own ? list(people) + " are fighting"
+      : !own ? list(people) + " are fighting" + (visit ? ". The AI has taken your part" : "")
       : kind === "duel" ? "Against " + list(enemies)
       : own.part === "guards" ? guard ? "You direct the marked guard" + (guard.wounds ? ", wounded" : "") +
           (state!.choices! > 1 ? ". Tab takes another" : "") : "Waiting until a guard in view is on the samurai’s track"
@@ -185,7 +194,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       row.children[2].textContent = kind === "battle" ? "" : p.part === "guards" ? (felled ?? 0) + " felled"
         : p.wounds === null ? "unknown" : "●".repeat(Math.min(p.wounds, most)) + "○".repeat(Math.max(0, most - p.wounds));
     }
-    const guest = away.find(p => p.player), invite = el("fight-invite") as HTMLAnchorElement;
+    const guest = visit ? undefined : away.find(p => p.player), invite = el("fight-invite") as HTMLAnchorElement;
     el("fight-invitation").hidden = !guest;
     if (guest) {
       invite.href = link(guest.player!);
@@ -194,17 +203,19 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     }
     el("fight-lobby").hidden = phase !== "gathering" || !own || kind === "battle";
     el("fight-actions").hidden = phase !== "fight" || !own || kind === "battle";
+    el("fight-back-home").hidden = !visit || (!!own && phase !== "over");
+    el("fight-leave").hidden = !!visit;
     el("fight-ready").textContent = own?.ready ? "Ready · Undo ↵" : "Ready ↵";
     el("fight-pause").textContent = (paused ? "Resume" : "Pause") + " ↵";
     (el("fight-pause") as HTMLButtonElement).disabled = !!away.length;
     el("fight-resign").textContent = "Surrender";
     const samurai = (some: Person[]) => some.filter(p => p.part !== "guards")[0];
-    el("fight-help").textContent = !own ? "You have no part in this fight. Its outcome will be told here." : kind === "duel" ? duelHelp(own.seat!)
+    el("fight-help").textContent = !own ? visit ? "You were away or not ready in time." : "You have no part in this fight. Its outcome will be told here." : kind === "duel" ? duelHelp(own.seat!)
       : !place ? "" : meleeHelp({ place, directs: own.part === "guards", owner: own.part === "owner",
         ally: allies.length ? list(allies) : undefined, enemy: samurai(enemies) && named(samurai(enemies).character) });
   }
 
-  const url = new URL(encounterPath, location.href);
+  const url = new URL(visit?.path ?? encounterPath, location.href);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   function end(reason: string) {
     leaving = true;
@@ -215,10 +226,11 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
   }
   function connect() {
     if (leaving) return;
-    socket = new WebSocket(url);
+    const current = socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
-    socket.onopen = () => transmit({ type: "join", code, player: state?.player ?? (params.get("encounter") || undefined) });
+    socket.onopen = () => transmit(visit ? { type: "join", code, credential: visit.credential } : { type: "join", code, player: state?.player ?? (params.get("encounter") || undefined) });
     socket.onmessage = ({ data }) => {
+      if (current !== socket || leaving) return;
       if (data instanceof ArrayBuffer) {
         if (data.byteLength !== screenBytes) icons = iconSheet(data);
         else if (!battle) paint(data);
@@ -226,6 +238,8 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       }
       const reply: EncounterReply = JSON.parse(data);
       if (reply.type === "error") {
+        // (a campaign's page knows itself whether there is still a fight)
+        if (visit) return;
         // (the server may not have noticed yet that our last connection went)
         if (!attempts || !reply.message.includes("already open")) end(reply.message);
         return;
@@ -249,17 +263,24 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     socket.onclose = () => {
       connected = false;
       if (leaving) return;
-      if (!state || ++attempts > 15) return end("Lost the host. Check the connection and retry.");
+      if (!visit && (!state || ++attempts > 15)) return end("Lost the host. Check the connection and retry.");
       forget();
-      render();
+      if (state) render();
       setTimeout(connect, 1000);
     };
   }
   connect();
-  addEventListener("pagehide", () => {
+  const stop = () => {
     leaving = true;
     socket.close();
+  };
+  addEventListener("pagehide", stop, { signal });
+  signal?.addEventListener("abort", () => {
+    stop();
+    view.end();
+    canvas.hidden = el("fight").hidden = true;
   });
-  addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
-  Object.assign(globalThis, { openSamurai: { encounter: () => state, battle: view } });
+  addEventListener("pageshow", e => { if (e.persisted) location.reload(); }, { signal });
+  const page = globalThis as { openSamurai?: object };
+  page.openSamurai = { ...visit && page.openSamurai, encounter: () => state, battle: view };
 }

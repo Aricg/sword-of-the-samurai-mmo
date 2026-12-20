@@ -6,13 +6,13 @@ import type { EncounterInput, EncounterRequest, EncounterResult, Part, StepId } 
 
 export const encounterPath = "/encounter/1";
 export type EncounterMessage =
-  /** Without a player: whoever has not come yet. */
-  | { type: "join"; player?: string; code?: string }
+  /** Without a player: whoever has not come yet. In a campaign the credential says who he is. */
+  | { type: "join"; player?: string; credential?: string; code?: string }
   | { type: "leave" }
   | { type: "input" } & EncounterInput;
 
 export type Person = {
-  character: string; household: string; side: string; part: Part;
+  character: string; name?: string; household: string; side: string; part: Part;
   /** Nobody's but his own: allies in a melee have two. A battle's are its armies'. */
   color: Side;
   /** Who plays him, unless it is the AI. */

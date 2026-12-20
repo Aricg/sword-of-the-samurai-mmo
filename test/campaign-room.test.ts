@@ -5,17 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { WebSocket } from "ws";
-import { campaignRoom, validCampaignMessage, type CampaignRoom } from "../scripts/campaign/campaign-room.ts";
+import { campaignRoom, validCampaignMessage, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
+import type { FightGame } from "../scripts/fight-engine.mjs";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
 import { createWorld } from "../scripts/campaign/world.ts";
-import type { CampaignMessage, CampaignReply, CampaignView } from "../src/campaign/world.ts";
+import type { CampaignMessage, CampaignReply, CampaignView, Order } from "../src/campaign/world.ts";
 
 const rooms: CampaignRoom[] = [];
 after(() => { for (const room of rooms) room.close(); });
 const dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
-const long = { turn: 60_000, grace: 60_000 };
-function host(file: string, times = long, wrap = (s: Store) => s) {
-  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), times);
+const long = { turn: 60_000, answer: 60_000, grace: 60_000 };
+const noGame = (): never => { throw new Error("no game"); };
+function host(file: string, times: Times = long, wrap = (s: Store) => s, load: () => FightGame = noGame) {
+  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), load, times);
   rooms.push(room);
   return room;
 }
@@ -32,7 +34,9 @@ function enter(room: CampaignRoom) {
       seat.receive({ type: "claim", name, household });
       return last("welcome")!.credential;
     },
-    decide(action: "rest" | "give" | null = "rest") { seat.receive({ type: "order", round: last("state")!.round, action }); },
+    decide(order: Order["action"] | Order | null = "rest") {
+      seat.receive({ type: "order", round: last("state")!.planning, order: typeof order === "string" ? { action: order } as Order : order });
+    },
     leave() {
       socket.readyState = WebSocket.CLOSED;
       seat.leave();
@@ -59,7 +63,7 @@ test("three players and the AI, whose household a fourth takes over; then a rest
   assert.deepEqual([d.now.own!.household, e.now.own, d.now.round, d.now.households[3].years], ["house-4", undefined, 1, years]);
 
   a.decide("give");
-  b.send({ type: "order", round: 0, action: "give" });
+  b.send({ type: "order", round: 0, order: { action: "give" } });
   assert.deepEqual(a.now.households.map(h => h.decided), [true, false, false, false], "a late order for the round before");
   const before = [a, b, c, d].map(p => p.now.own);
   for (const p of [a, b, c, d, e]) p.leave();
@@ -81,7 +85,7 @@ test("three players and the AI, whose household a fourth takes over; then a rest
 });
 
 test("the AI decides for the late and the absent, never for a world without players", async () => {
-  const room = host("late", { turn: 150, grace: 60 }), a = enter(room), b = enter(room);
+  const room = host("late", { turn: 150, answer: 150, grace: 60 }), a = enter(room), b = enter(room);
   a.claim("Aki", "house-1");
   const key = b.claim("Bun", "house-2");
   await pause(200);
@@ -121,7 +125,7 @@ test("one page for each player, and a household given up", () => {
   assert.match(a.last("error")!.message, /another window/);
   a.decide();
   assert.ok(!other.now.own!.order, "the page it replaced has no say");
-  other.send({ type: "order", round: 0, action: "recruit" });
+  other.send({ type: "order", round: 0, order: { action: "recruit" } });
   other.send({ type: "claim", name: "Again", household: "house-2" });
   assert.match(other.last("refused")!.message, /already have/);
   a.leave();
@@ -153,7 +157,8 @@ test("a host that cannot save changes nothing", () => {
 
 test("what is not a message of the campaign's", () => {
   for (const bad of [null, {}, { type: "claim", name: "", household: "house-1" }, { type: "claim", name: "<b>", household: "house-1" }, { type: "claim", name: "x".repeat(21), household: "a" },
-    { type: "order", round: 0, action: "win" }, { type: "order", round: -0.5, action: "rest" }, { type: "return" }, { type: "return", credential: "x".repeat(65) }])
+    { type: "order", round: 0, order: { action: "win" } }, { type: "order", round: -0.5, order: { action: "rest" } }, { type: "order", round: 0 }, { type: "order", round: 0, order: { action: "rest", target: "a" } },
+    { type: "order", round: 0, order: { action: "challenge" } }, { type: "answer", challenge: 1 }, { type: "return" }, { type: "return", credential: "x".repeat(65) }])
     assert.ok(!validCampaignMessage(bad), JSON.stringify(bad));
-  for (const good of [{ type: "join" }, { type: "claim", name: "Élodie 2", household: "house-1" }, { type: "order", round: 3, action: null }]) assert.ok(validCampaignMessage(good));
+  for (const good of [{ type: "join" }, { type: "claim", name: "Élodie 2", household: "house-1" }, { type: "order", round: 3, order: null }, { type: "order", round: 3, order: { action: "visit", target: "house-2" } }, { type: "answer", challenge: 1, accept: false }]) assert.ok(validCampaignMessage(good));
 });

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
+import type { EncounterState } from "../src/campaign/protocol.ts";
 import type { CampaignView } from "../src/campaign/world.ts";
 
 const shots = "test/generated/shots", lan = process.argv.includes("--lan"), port = lan ? "5196" : "5195";
@@ -90,6 +91,66 @@ try {
     await p.keyboard.press("6");
   }
   await Promise.all([aki, dai].map(p => round(p, 2)));
+
+  // Aki rides to Bun and insults him: first he pretends not to hear, then he demands a duel.
+  const all = [aki, bun, chie, dai], target = (await state(bun)).own!.household;
+  const choose = async (p: Page, value: string) => {
+    await p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
+    if (p !== dai) await p.locator(`#campaign-actions [value="${value}"][aria-pressed=true]`).waitFor();
+  };
+  const season = async (value: string, next: number) => {
+    await choose(aki, value);
+    for (const p of [bun, chie, dai]) await choose(p, "rest");
+    if (next) await Promise.all(all.map(p => round(p, next)));
+  };
+  const fight = (p: Page) => p.evaluate(() => (window.openSamurai as unknown as { encounter(): EncounterState }).encounter());
+  await season("visit " + target, 3);
+  await aki.locator("#campaign-risk").getByText("The fourth wound kills").waitFor();
+  await aki.screenshot({ path: shots + "/campaign-visit.png" });
+  await season("challenge " + target, 0);
+  await bun.locator("#campaign-insult").waitFor();
+  await chie.locator("#campaign-status").getByText("has been insulted by").waitFor();
+  await bun.screenshot({ path: shots + "/campaign-insult.png" });
+  assert.ok(await aki.locator("#campaign-insult").isHidden());
+  await bun.click("#campaign-refuse");
+  await Promise.all(all.map(p => round(p, 4)));
+  await chie.locator("#campaign-messages").getByText("pretended not to hear").waitFor();
+  await season("visit " + target, 5);
+  await season("challenge " + target, 0);
+  await bun.click("#campaign-accept");
+  for (const p of [aki, bun]) await p.locator("#fight-ready").waitFor();
+  await aki.screenshot({ path: shots + "/campaign-duel-ready.png" });
+  await choose(chie, "rest");
+  await aki.keyboard.press("Enter");
+  await bun.click("#fight-ready");
+  await aki.locator("#fight-phase").getByText("Duel", { exact: true }).waitFor();
+  await aki.waitForTimeout(800);
+  const still = await aki.evaluate(() => (document.getElementById("screen") as HTMLCanvasElement).toDataURL());
+  await aki.keyboard.down("ArrowUp");
+  await aki.waitForFunction(old => (document.getElementById("screen") as HTMLCanvasElement).toDataURL() !== old, still);
+  await aki.keyboard.up("ArrowUp");
+  // A reload in the middle of it brings him back to it.
+  await bun.reload();
+  await bun.locator("#fight-phase").getByText("Paused").waitFor();
+  await bun.keyboard.press("Enter");
+  await aki.locator("#fight-phase").getByText("Duel", { exact: true }).waitFor();
+  await aki.screenshot({ path: shots + "/campaign-duel.png" });
+  const { honor } = (await state(bun)).own!.skills;
+  bun.once("dialog", d => d.accept());
+  await bun.click("#fight-resign");
+  await aki.locator("#fight-phase").getByText("Victory").waitFor();
+  assert.equal((await fight(bun)).result!.winner, (await state(aki)).own!.household);
+  await aki.screenshot({ path: shots + "/campaign-duel-over.png" });
+  await aki.keyboard.press("Enter");
+  await bun.click("#fight-back");
+  for (const p of [aki, bun]) await p.locator("#campaign-own").waitFor();
+  await Promise.all(all.map(p => round(p, 6)));
+  assert.equal((await state(bun)).own!.skills.honor, Math.max(1, honor - 32));
+  assert.ok((await state(chie)).own!.order, "she planned during the duel");
+  await aki.locator("#campaign-messages").getByText("surrendered").waitFor();
+  await aki.waitForTimeout(2500);
+  assert.ok(await aki.locator("#campaign-own").isVisible() && await aki.locator("#screen").isHidden());
+
   await dai.setViewportSize({ width: 390, height: 844 });
   await dai.screenshot({ path: shots + "/campaign-narrow.png", fullPage: true });
   await aki.screenshot({ path: shots + "/campaign.png" });
@@ -97,7 +158,7 @@ try {
   await dai.click("#campaign-release");
   await dai.locator("#campaign-claim").waitFor();
   await aki.locator("#campaign-households").getByText(/^AI ·/).waitFor();
-  assert.equal(JSON.parse(readFileSync(join(campaigns, "smoke.json"), "utf8")).round, 2);
+  assert.equal(JSON.parse(readFileSync(join(campaigns, "smoke.json"), "utf8")).round, 6);
   assert.deepEqual(errors, []);
   console.log("Campaign pages passed" + (lan ? " on a LAN server." : "."));
 } finally {

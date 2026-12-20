@@ -44,7 +44,11 @@ export type Character = { name: string; household: string;
   /** The last holding entered. While walking he is outside it. Only the AI keeps a destination here. */
   at: string;
   /** `province`: which one the cell is in, if it is not the campaign's own. */
-  walk?: { cell: number; gate?: string; to?: string; province?: string };
+  walk?: { cell: number; gate?: string; to?: string; province?: string;
+    /** Who stands before him there. He can fight them, or walk on. */
+    foe?: Foe };
+  /** His travels in the round being planned: how often it was rolled whom he meets, and how many fights he had. `walked`: since the last roll. */
+  road?: { round: number; rolls: number; fights: number; walked: number };
   /** What he has set out to do to somebody, if the AI decided it. */
   after?: Order;
   /** The round in which he fell, or left the house to his heir. */
@@ -82,6 +86,9 @@ export type Abduction = "kidnap" | "rescue";
 /** What a captor gives a hostage back for: land or honour. */
 export const terms = ["ransom", "restore"] as const;
 export type Terms = typeof terms[number];
+/** Whom a traveller meets on the way, in RP's order (2706:0C0A): all but the swordsman, the brothers and the monk come as a gang. */
+export const foes = ["thieves", "ronin", "ninja", "kidnappers", "bandits", "pirates", "swordsman", "brothers", "monk", "bullies"] as const;
+export type Foe = typeof foes[number];
 /** One of a family, as he is told of. */
 export type Kin = Pick<Relative, "name" | "kind" | "heir">;
 /** Somebody as he was called at the time. */
@@ -136,6 +143,8 @@ export type News = { round: number; household: string;
   | { kind: "executed" }
   /** The host could not hold the fight, for the castle or with `whom`, and everybody went home. */
   | { kind: "dispersed"; whom?: Person }
+  /** He fought whom he met on the way, and how it ended for him. Null: it was never finished. */
+  | { kind: "met"; foe: Foe; end: "won" | "fell" | "fled" | null }
   /** He killed the lord and has his castle. */
   | { kind: "usurped" }
   /** A kinsman succeeded him, or his own son. */
@@ -228,8 +237,28 @@ export type Bargain = {
   /** What agreeing costs the target, if it is not honour. */
   land: number;
   stage: "answer" };
+/**
+ * A player's fight with whom he met on the way, while the round is still being planned. A gang is a melee, and the pirates' leader wants a duel
+ * after it. The swordsman and the monk want one duel, the brothers three.
+ */
+export type Encounter = {
+  kind: "encounter";
+  /** Counted with the challenges. */
+  action: number;
+  foe: Foe;
+  /** The households of those who fight, the one who met them first. One other player who stood beside him may help against a gang. */
+  people: string[];
+  /** He has not said yet whether he helps. */
+  asked?: string;
+  stage: "choose" | "melee" | "duel";
+  /** The honor each of them gets if they win. */
+  gains: Record<string, number>;
+  /** Counts the fights of it, and the attempts at the present one. */
+  step: number; attempts: number;
+  wounded: string[];
+  cast: string[] };
 /** What stops those who have a part in it, while the others go on with the round. */
-export type Affair = Challenge | War | Bargain;
+export type Affair = Challenge | War | Bargain | Encounter;
 /** A fight that has had its consequences, which it has once only. `step`: of a war, else 0. */
 export type Settled = { action: number; step: number; round: number; attempt: number; winner: string | null;
   people: { character: string; fate: Fate; wounds: number }[] };
@@ -280,6 +309,8 @@ export type CampaignMessage =
   | { type: "stand"; war: number; stand: Stand; inPerson?: boolean }
   /** Whether he agrees to a bargain. */
   | { type: "agree"; bargain: number; accept: boolean }
+  /** Whether he fights whom he met. `encounter`: whom another one met, who asks for his help. */
+  | { type: "face"; round: number; fight: boolean; encounter?: number }
   | { type: "release" }
   | { type: "leave" };
 
@@ -312,7 +343,8 @@ export type AffairView = {
   /** Without an `aggressor`: somebody is at his house by night, and this player does not know who. */
   war?: Pick<War, "action" | "kind" | "target" | "stage"> & Partial<Pick<War, "aggressor" | "leader">> & { stands: Record<string, Stand>; queued?: true };
   /** Nobody else is told with whom he speaks, or what about. */
-  bargain?: Pick<Bargain, "action" | "target"> & Partial<Pick<Bargain, "aggressor" | "what">> };
+  bargain?: Pick<Bargain, "action" | "target"> & Partial<Pick<Bargain, "aggressor" | "what">>;
+  encounter?: Pick<Encounter, "action" | "foe" | "people" | "stage"> & { queued?: true } };
 /** Its own challenge or war is the one he has a part in, or else the oldest. The others are `elsewhere`. */
 export type CampaignView = AffairView & { type: "state"; world: string; province: string;
   /** The province this player is in, whose map he has. */
@@ -344,6 +376,10 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     bargain?: { by: string; what: Bargain["what"]; land: number; relative?: Kin; change: Partial<Skills> };
     /** He is asked whom he helps: the men it takes, what defending brings him, what a failed assault on the lord, a murder or being caught at a kidnapping costs, and what he is owed for his men. */
     asked?: { men: number; reward: number; shame: number; owed: number };
+    /** He has met somebody, or one beside him has (`by`) and asks for his help. `gain`: the honor of beating them. `helper`: who could be asked for his. */
+    met?: { foe: Foe; by?: string; action?: number; gain: number; helper?: string };
+    /** He has fought on the way, which leaves no time for anything at home. `fights`: how many more he could have this season. */
+    travelled?: { fights: number };
     /** He has a part in the fight under way: which one it is. */
     fight?: string;
     /** What a duel costs whoever flees from it, and teaches its winner. */

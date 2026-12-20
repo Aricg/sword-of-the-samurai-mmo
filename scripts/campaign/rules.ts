@@ -1,6 +1,6 @@
 // The campaign's arithmetic as RP.EXE has it (OpenSamurai/source/rp_core.c, whose addresses are given), for any number of
 // rivals with none of them singled out as the player. test/campaign-rules.test.ts compares it with the original's code.
-import type { Action, Advantage, Relative } from "../../src/campaign/world.ts";
+import { foes, type Action, type Advantage, type Foe, type Relative } from "../../src/campaign/world.ts";
 
 /** What the rules count of a character, each from 1 to 128. Honour stops at 112 without a family. */
 export type Standing = { honor: number; troops: number; swordsmanship: number; generalship: number; land: number; family?: readonly Relative[] };
@@ -389,6 +389,25 @@ export const daredUnseen = (c: Standing, random: (n: number) => number) => {
   const other = random(102);
   return other < random(c.swordsmanship);
 };
+/** Whom one meets, by the terrain (DS:2368), as the number of `foes` from 1: open country, road, water, hills, village, the bandits' fortress, shrine, bridge. */
+const haunts: Record<number, readonly number[]> = { 0x35: [1, 1, 2, 7], 0x34: [2, 7, 10, 10], 0x32: [1, 2, 6, 6], 0x33: [1, 2, 6, 6], 8: [1, 1, 5, 8, 9],
+  0x16: [2, 2, 3, 4], 0x17: [2, 2, 3, 4], 0x14: [1, 5, 5, 5, 5, 5], 0x18: [7, 9], 0x13: [6, 7, 7, 8] };
+/** One roll on the way (2706:0C0A): nobody, more often than not. */
+export function encountered(tile: number, random: (n: number) => number): Foe | undefined {
+  return random(100) < 50 && haunts[tile] ? foes[haunts[tile][random(8)] - 1] : undefined;
+}
+/** RP rolls every five seconds, in which its traveller gets two cells far, and its trips bring one or two of them. Here one walks twelve times as fast
+ * and as often as he likes, so it is rolled about every three cells of open country, and never while he stands. In milliseconds of `duration()`. */
+export const rollEvery = 800;
+/** RP's limit for a trip (DS:3DB4), here for a season. */
+export const mostFights = 3;
+/** The melee's mission for a gang (DS:2424), and the duel's ground for the others and the pirates' leader (DS:243A). */
+export const gangs: Partial<Record<Foe, number>> = { thieves: 0x11, ronin: 0x12, ninja: 0x13, kidnappers: 0x14, bandits: 0x15, pirates: 0x16, bullies: 0x17 };
+export const duelGrounds: Partial<Record<Foe, 0 | 1 | 2>> = { pirates: 2, swordsman: 0, brothers: 1, monk: 1 };
+/** How good a duellist on the way is (DS:2360): better for a lord, and each brother better than the one before. */
+export const strangerSkill = (lord: boolean, bout: number) => (lord ? 80 : 64) + 16 * bout;
+/** The honour of beating them. RP takes the difference for a number without a sign, so that the best swordsmen gain the most. Kept. */
+export const foeHonor = (c: Standing, foe: Foe) => (c.swordsmanship > 102 ? 12 : clamp((102 - c.swordsmanship >> 4) + 16, 12, 24) >> 1) * (foe === "brothers" ? 2 : 1);
 /** The AI thinks more of training than it brings while its skill is low. */
 function foresee(c: Rival, action: Action): Rival | undefined {
   const after = perform(c, action), skill = action === "kenjutsu" ? "swordsmanship" : action === "drill" ? "generalship" : undefined;

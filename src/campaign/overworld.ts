@@ -79,6 +79,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
         passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
     el("directions").textContent = !mine ? "Choose a household to take the road." : state.over ? "The reign has ended." :
       state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
+      state.own?.met ? "Somebody is in your way. Fight, or walk on." :
       notice || (path.length ? (homing ? "Walking home" : "Walking") + " · Esc to stop" : exit ? "Space or a click here to travel to " + exit.province + " · Arrows to walk on" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
         company.length ? "Insult a rival or walk on." : "Arrows or WASD to walk · Click a gate, a yellow arrow or the ground");
   }
@@ -354,6 +355,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
         }
       }
       if (nearby().some(h => !before.includes(h.id))) stop();
+      // (so does whoever stands in his way)
+      if (s.own?.met && (!last?.own?.met || previous?.cell !== mine?.cell)) stop();
       portrait.hidden = !mine;
       if (mine) portrait.getContext("2d")!.drawImage(art.portraits[mine.look], 0, 0);
       el("company").replaceChildren(...nearby().map(h => {

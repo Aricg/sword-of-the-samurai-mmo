@@ -22,3 +22,5 @@ These questions need a person, or a second computer. None of them blocks the [pl
   overthrow than one of RP's with 122.
 - **Families.** A campaign without players has about ten brides, six weddings and fourteen children.
 - **Threats.** An AI who wants a hostage asks for 12 to 20 land first. Is paying ever the better choice?
+- **Encounters on the road.** They are rolled about every three cells of open country (`rollEvery` in `rules.ts`), a guess at RP's one or two in a trip.
+  Are they too many? Is 8 to 12 honor worth the season and the risk? The AI meets nobody.

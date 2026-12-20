@@ -89,9 +89,10 @@ test-field: $(BATTLE)/.ready
 	  $(SOURCE)/battle_math.c $(SOURCE)/battle_tables.c -o $(BATTLE)/test-field
 	$(BATTLE)/test-field
 
-# The original campaign program as an oracle (test/campaign-rules.test.ts). Only its windows are silenced, or given an answer, in a private copy.
+# The original campaign program as an oracle (test/campaign-rules.test.ts). Only its windows and the redrawing of its travel map are silenced, or given an answer, in a private copy.
 RP := build/rp
 $(RP)/oracle: test/rp-oracle.c $(SOURCE)/rp_core.c
 	@mkdir -p $(RP)
-	sed -E '/^static void a_1cec_(0002|014e|01f6|02b8)\(void\)$$/{n;s/\{/{ if (quiet_window(0)) { R.ax = window_reply; R.sp += 4; return; }/;}' $(SOURCE)/rp_core.c > $(RP)/rp_core.c
+	sed -E -e '/^static void a_1cec_(0002|014e|01f6|02b8)\(void\)$$/{n;s/\{/{ if (quiet_window(0)) { R.ax = window_reply; R.sp += 4; return; }/;}' \
+	  -e '/^static void a_(1eaa_17f6|2706_105a)\(void\)$$/{n;s/\{/{ R.sp += 4; return;/;}' $(SOURCE)/rp_core.c > $(RP)/rp_core.c
 	$(CC) -std=gnu11 -O1 -w -I $(RP) -I $(SOURCE) test/rp-oracle.c $(filter-out $(SOURCE)/rp_core.c,$(wildcard $(SOURCE)/*.c)) -lm -o $@

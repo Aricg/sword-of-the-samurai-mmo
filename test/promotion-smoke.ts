@@ -56,8 +56,18 @@ try {
   await emi.screenshot({ path: shots + "/promotion-samurai.png", fullPage: true });
 
   const gate = (await state(bun)).lord.gate;
-  await aki.locator(`#campaign-gates [value=${gate}]`).click();
-  await aki.locator('#campaign-actions [value="visit house-2"]:enabled').waitFor();
+  const arrived = aki.locator('#campaign-actions [value="visit house-2"]:enabled'), stopped = aki.locator("#campaign-pass:visible");
+  // (whoever stops him on the way is let be)
+  for (let met = true; met;) {
+    await aki.locator(`#campaign-gates [value=${gate}]`).click();
+    await arrived.or(stopped).first().waitFor();
+    met = await stopped.isVisible();
+    if (met) {
+      console.log("Met on the way: " + await aki.locator("#campaign-strangers").textContent());
+      await stopped.click();
+      await stopped.waitFor({ state: "hidden" });
+    }
+  }
   await choose(aki, "visit house-2");
   for (const p of pages.slice(1)) await choose(p, "rest");
   await bun.locator("#campaign-messages").getByText("entered your").waitFor();

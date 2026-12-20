@@ -89,6 +89,7 @@ const goals: Record<number, string> = {
   0x05: "Find the lord. ",
   0x07: "Find your relative, free them with Space and lead them out. If the master of the house meets you, you may have to fight him in a duel. Leaving alone gives it up. ",
   0x08: "Find one of his family, seize them with Space and lead them out. If the master of the house meets you, you may have to fight him in a duel. Leaving alone gives it up. ",
+  0x14: "Find the headman’s wife, free her with Space and lead her out. ",
   0x15: "Search every room and fell them all. ",
   0x16: "Find the pirates’ leader. ",
   0x1a: "Find the hostage in the three-story tower, free them with Space and lead them out. ",

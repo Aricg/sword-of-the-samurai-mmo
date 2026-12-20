@@ -20,7 +20,8 @@ export const places = [
 ] as const;
 /** And where only the campaign goes. */
 export const grounds = [...places, { name: "A rival's house", mission: 0x01, ground: "castle" }, { name: "A rival's house", mission: 0x07, ground: "castle" },
-  { name: "A rival's house", mission: 0x08, ground: "castle" }, { name: "Night attack at home", mission: 0x0d, ground: "home" }] as const;
+  { name: "A rival's house", mission: 0x08, ground: "castle" }, { name: "Night attack at home", mission: 0x0d, ground: "home" },
+  { name: "The kidnappers’ den", mission: 0x14, ground: "castle" }] as const;
 /** The two fights of /play: each option's values are numbered as listed. */
 export const modes = {
   duel: {

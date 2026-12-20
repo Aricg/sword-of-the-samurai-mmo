@@ -38,7 +38,7 @@ const insult = (target: string): Order => ({ action: "challenge", target });
 /** house-3 insults house-4 (1), then house-1 insults house-2 (2), and all want to fight. */
 function duels() {
   const all = begun({ "house-1": "house-2", "house-3": "house-4" }, { "house-1": insult("house-2"), "house-3": insult("house-4") });
-  assert.deepEqual(all.world.affairs.map(a => [a.action, a.kind, a.target]), [[1, "challenge", "house-4"], [2, "challenge", "house-2"]]);
+  assert.deepEqual(all.world.affairs.map(a => [a.action, a.kind, "target" in a && a.target]), [[1, "challenge", "house-4"], [2, "challenge", "house-2"]]);
   answer(all.world, true, 2);
   answer(all.world, true, 1);
   return all;
@@ -219,7 +219,7 @@ test("two duels beside a battle, with six players", { skip, concurrency: 2 }, as
     for (const h of unasked(world)) stand(world, h, "away");
     resolve(world);
   }
-  assert.deepEqual(world.affairs.map(a => [a.kind, a.target]).sort(), [["challenge", "house-2"], ["challenge", "house-6"], ["raid", "house-4"]]);
+  assert.deepEqual(world.affairs.map(a => [a.kind, "target" in a && a.target]).sort(), [["challenge", "house-2"], ["challenge", "house-6"], ["raid", "house-4"]]);
   for (const a of [...world.affairs]) if (a.kind === "challenge") answer(world, true, a.action);
   const file = "six " + order;
   let room = host(file, world), pages = keys.map(k => enter(room, k)), all = keys.map(k => fighter(room, k));

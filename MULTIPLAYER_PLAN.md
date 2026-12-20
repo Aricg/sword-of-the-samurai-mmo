@@ -37,7 +37,7 @@ of more than four, are [phase two](#phase-two-not-now), which nobody should star
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, province map, road meetings, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
 | [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, kidnapping and rescue ✅ | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
-| [4B. Expanded multiplayer](#4b-expanded-multiplayer) **under way**: neighbouring lords ✅, fights at once ✅ | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
+| [4B. Expanded multiplayer](#4b-expanded-multiplayer) **under way**: neighbouring lords ✅, fights at once ✅, road encounters ✅ | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) **under way**: players become lords ✅, families and heirs ✅ | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
 ### Keep standalone play available
@@ -168,10 +168,8 @@ Repeat in reverse. Check that no previous assignment hides a legal choice.
 
 ## 4B. Expanded multiplayer
 
-[Walking, travel to the provinces around, up to 16 households, and fights at once](HANDOFF.md#campaign) are done. Open:
+[Walking, travel to the provinces around, up to 16 households, and fights at once, and encounters on the road](HANDOFF.md#campaign) are done. Open:
 
-- [ ] Road encounters: RP's bandits, monks and others on the way (`2706:0C0A`, FINDINGS §5.14), at home and in the provinces around. Until then there
-  is nothing to do in those but meet other players.
 - [ ] Measure melees at once ([figures so far](HANDOFF.md#campaign)).
 
 ## 5. Full campaign
@@ -183,7 +181,7 @@ Repeat in reverse. Check that no previous assignment hides a legal choice.
 
 ### The rest
 
-1. Connect the 48 provinces and add more road encounters, service and intrigue.
+1. Connect the 48 provinces and add more service and intrigue.
    Track each action's availability, AI decision, costs and outcomes against
    `OpenSamurai/docs/FINDINGS.md` §5.14 and seeded RP runs.
 2. Add competing claims on a vacant office, succession crises and promotion

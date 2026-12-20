@@ -11,7 +11,7 @@ import type { Room } from "../play-server.ts";
 import type { Atlas } from "./map.ts";
 import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, gateOf, householdOf, meet, muster, nextFight, offered, order, peers, planning, playerWith, position, release, resolve, settle, stand, travel, unasked, unseen, view, walk, warOf, whereabouts } from "./world.ts";
+import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, encounterOf, face, fights as takesPart, gateOf, help, householdOf, meet, muster, nextFight, offered, order, peers, planning, playerWith, position, release, resolve, settle, stand, travel, unasked, unseen, view, walk, warOf, whereabouts } from "./world.ts";
 
 export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage> };
 export type Times = {
@@ -49,6 +49,7 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "answer": return Number.isSafeInteger(m.challenge) && typeof m.accept === "boolean";
     case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never) && (m.inPerson === undefined || typeof m.inPerson === "boolean");
     case "agree": return Number.isSafeInteger(m.bargain) && typeof m.accept === "boolean";
+    case "face": return Number.isSafeInteger(m.round) && typeof m.fight === "boolean" && (m.encounter === undefined || Number.isSafeInteger(m.encounter));
     case "release": case "leave": return true;
     default: return false;
   }
@@ -190,7 +191,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       }
       if (!asked.has(action)) asked.set(action, Date.now());
       const deadline = asked.get(action)! + times.answer, left = houses.flatMap(h => world!.households[h].player ?? []).filter(p => !covered(p));
-      if (!left.length || Date.now() >= deadline) return proceed(w => affair.kind === "challenge" ? answer(w, undefined, action) : affair.kind === "bargain" ? agree(w, undefined, action) : muster(w, true, action));
+      if (!left.length || Date.now() >= deadline) return proceed(w => affair.kind === "challenge" ? answer(w, undefined, action) : affair.kind === "bargain" ? agree(w, undefined, action) : affair.kind === "encounter" ? help(w, false, action) : muster(w, true, action));
       next = Math.min(next, deadline, ...covers(left));
     }
     if (map && !world!.resolving) {
@@ -203,7 +204,8 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     if (world!.resolving) {
       if (due(world!)) return proceed(finishRound);
       decidedAt = undefined;
-    } else if (!started()) decidedAt = undefined;
+    // (who fights on his way has still to plan this season: its time begins again after that)
+    } else if (!started() || world!.affairs.length) decidedAt = undefined;
     else {
       decidedAt ??= Date.now();
       const deadline = decidedAt + times.turn, waiting = undecided().filter(p => !covered(p));
@@ -358,6 +360,13 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     } else if (message.type === "agree") {
       if (!player || bargainOf(world!, message.bargain)?.target !== householdOf(world!, player)) return;
       commit(w => agree(w, message.accept, message.bargain));
+    } else if (message.type === "face") {
+      const household = player && householdOf(world!, player), { encounter } = message;
+      if (!household) return;
+      // (whom he met is asked about for the season he plans, and may be gone by now)
+      if (encounter === undefined) { if (message.round === planning(world!)) commit(w => face(w, household, message.fight, here)); }
+      else if (encounterOf(world!, encounter)?.asked === household) commit(w => help(w, message.fight, encounter));
+      else return;
     } else if (message.type === "release") {
       if (!player) return;
       const refused = commit(w => release(w, player));

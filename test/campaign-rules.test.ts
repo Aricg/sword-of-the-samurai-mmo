@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
-import type { Relative } from "../src/campaign/world.ts";
+import { foes, type Relative } from "../src/campaign/world.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, praise, ransom, ransomFor, takesBack, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
+import { encountered, battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, praise, ransom, ransomFor, takesBack, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -387,4 +387,13 @@ test("families, age and what is not open to everyone", () => {
   assert.equal(perform({ ...c, honor: 8 }, "rents"), undefined);
   assert.equal(perform(c, "give")!.troops, 24, "the land no longer feeds them");
   assert.deepEqual([grow(c, 599), grow(c, 600).swordsmanship, grow(c, 750).generalship], [c, 96, 86]);
+});
+
+test("a traveller meets whom RP's would, on every terrain", { skip }, () => {
+  const cases = Array.from({ length: 1500 }, (_, i) => ({ tile: [0x35, 0x34, 0x32, 0x33, 8, 0x16, 0x17, 0x14, 0x18, 0x19, 0x13, 0x66, 0x6a, 0x28, 0x40][i % 15], seed: between(0, 32767) }));
+  // (he walks on: its window, 0xf1 to 0xfa, tells who it was)
+  const answers = ask(cases.flatMap(({ tile, seed }) => ["z", "w 0x8128 1", `w 0x34fc ${seed} 0`, `c 0x27060c0a ${tile}`]));
+  const met = cases.map(({ tile, seed }) => foes.indexOf(encountered(tile, msRandom(seed))!));
+  assert.deepEqual(met, answers.map(([, ...windows]) => (windows.find(w => w >= 0xf1 && w <= 0xfa) ?? 0xf0) - 0xf1));
+  assert.equal(new Set(met).size, 11);
 });

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { plan } from "../scripts/campaign/encounter.ts";
 import { openStore } from "../scripts/campaign/save.ts";
-import { callOff, claim, createWorld, nextFight, open, order, resolve, settle, stand, unasked, view } from "../scripts/campaign/world.ts";
+import { callOff, challengeOf, claim, createWorld, nextFight, open, order, resolve, settle, stand, unasked, view, warOf } from "../scripts/campaign/world.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
 import type { Order, World } from "../src/campaign/world.ts";
 import { ai, human, playMelee, someone } from "./encounter-run.ts";
@@ -46,7 +46,7 @@ const step = (r: EncounterRequest) => r.setup.kind === "melee" ? r.setup.mission
 
 for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a player, " + t + ", wakes to " + a + " in his house", () => {
   const { world, seen } = creeping(a, t, houses, ["house-3"]);
-  assert.deepEqual([world.war!.kind, unasked(world)], ["murder", []], "both roles are taken: a guest is not asked");
+  assert.deepEqual([warOf(world)!.kind, unasked(world)], ["murder", []], "both roles are taken: a guest is not asked");
   const copy: World = structuredClone(world), first = nextFight(copy, nobody), again = nextFight(copy, nobody);
   plan(again); // (throws if the program cannot play it)
   assert.deepEqual([first.encounter, step(first), first.secret, first.seed === again.seed], ["murder", 0x0c, true, true]);
@@ -72,7 +72,7 @@ for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a p
     assert.deepEqual([successors(w), told(w)], [[...dead].sort(), heard], JSON.stringify(fates));
     if (his.length) assert.deepEqual(after(w)[houses.indexOf(a)], his, JSON.stringify(fates));
     if (other.length) assert.deepEqual(after(w)[houses.indexOf(t)], other, JSON.stringify(fates));
-    assert.ok(!w.war && head(w, a).at !== head(w, t).at, "he is sent home");
+    assert.ok(!warOf(w) && head(w, a).at !== head(w, t).at, "he is sent home");
     const open = w.news.filter(n => !n.private && n.round === 1 && n.kind !== "acted");
     if (!dead.includes(a)) assert.ok(!JSON.stringify(open).includes(head(w, a).name), "nobody hears his name");
   }
@@ -127,7 +127,7 @@ test("a guest in the house goes in with him, rouses the guards or sees nothing",
   settle(roused.w, ended(roused.request, "defense", { "house-1": "fell" }));
   assert.deepEqual([successors(roused.w), after(roused.w)[2], told(roused.w)], [["house-1"], [64, 60], ["foiled", "succeeded"]]);
   settle(gave, ended(roused.request, "assault", { "house-3": "surrendered" }));
-  assert.deepEqual([gave.war!.stage, successors(gave)], ["duel", []], "without his guards he still wakes");
+  assert.deepEqual([warOf(gave)!.stage, successors(gave)], ["duel", []], "without his guards he still wakes");
 
   const pair = joined("assault");
   assert.deepEqual(parts(pair.request).map(p => p[2]), ["intruder", "intruder"]);
@@ -136,7 +136,7 @@ test("a guest in the house goes in with him, rouses the guards or sees nothing",
   assert.deepEqual([successors(both), after(both)[0], after(both)[2]], [["house-2"], [44, 64], [44, 64]]);
   // The ally goes on to the duel without him who began it.
   settle(pair.w, ended(pair.request, "assault", { "house-1": "fell" }, true));
-  assert.deepEqual([pair.w.war!.leader, successors(pair.w), told(pair.w)], ["house-3", ["house-1"], ["foiled", "succeeded"]]);
+  assert.deepEqual([warOf(pair.w)!.leader, successors(pair.w), told(pair.w)], ["house-3", ["house-1"], ["foiled", "succeeded"]]);
   settle(pair.w, ended(nextFight(pair.w, nobody), "assault", { "house-2": "fell" }));
   assert.deepEqual([successors(pair.w), head(pair.w, "house-3").honor], [["house-1", "house-2"], 44]);
 });
@@ -145,7 +145,7 @@ test("a murder that cannot be held changes nothing, and one by a player who is a
   const { world } = creeping("house-1", "house-2", ["house-1"]);
   const off: World = structuredClone(world);
   callOff(off);
-  assert.ok(!off.war && head(off, "house-1").at === "estate-1" && head(off, "house-1").honor === 60 && !told(off).length);
+  assert.ok(!warOf(off) && head(off, "house-1").at === "estate-1" && head(off, "house-1").honor === 60 && !told(off).length);
   assert.deepEqual(parts(nextFight(world, () => true)), [["house-1", "assault", "intruder", "ai"]]);
 });
 
@@ -156,12 +156,12 @@ test("the AI tries it once with each, and never in a player's name", () => {
     claim(world, "Aki", "house-1");
     while (!world.over) {
       resolve(world);
-      const { war } = world;
+      const war = warOf(world);
       if (war?.kind === "murder") {
         assert.deepEqual([war.target, war.aggressor !== "house-1", tried.has(war.aggressor)], ["house-1", true, false], "only his own is ever played");
         tried.add(war.aggressor);
       }
-      if (world.challenge || war) callOff(world);
+      if (challengeOf(world) || war) callOff(world);
       const now = world.news.filter(n => n.round === world.round - 1);
       killed += now.filter(n => n.kind === "murdered").length;
       foiled += now.filter(n => n.kind === "foiled").length;
@@ -177,7 +177,7 @@ test("a save from before murders is read, a raid under way included", () => {
   writeFileSync(file, JSON.stringify({ ...world, version: 4, war }));
   const store = openStore(file), now = store.load()!;
   store.close();
-  assert.deepEqual([now.version, now.war!.kind, nextFight(now, nobody).encounter], [5, "raid", "raid"]);
+  assert.deepEqual([now.version, warOf(now)!.kind, nextFight(now, nobody).encounter], [6, "raid", "raid"]);
 });
 
 const inside = (mission: number, lord?: string) => ({ kind: "melee", mission, difficulty: 1, lord }) as const;

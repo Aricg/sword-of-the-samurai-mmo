@@ -500,7 +500,6 @@ The defender chooses it with his side (`War.inPerson`). Decisions and findings:
   samurai about 30. Play it before changing any number.
 - The castle has two roles, so an ally of the usurper goes before a defender,
   who then only had the army, and a third player only watches.
-- One encounter at a time stops the round for everybody, though they can plan.
 - A player whose part the AI took gets it back only in the next step. Giving it back in the
   middle is possible in melees and battles, if play shows that it is missed.
 - Wounds are kept in `World.settled` and have no effect later, as in RP.
@@ -611,7 +610,10 @@ the four estate codes nor the number of map tiles defines a player cap.
 - [ ] When the roster outgrows the native tables, evaluate eligible targets in
   groups and rank the choices once per actor. Compare with the local AI
   traces and check that no rival disappears at a group boundary.
-- [ ] Use a bounded worker pool and route by encounter ID. Run disjoint fights
+- [ ] (Written, not yet run: no test, smoke test or game has been played with it. Tests for two fights at once are
+  still to be written. Results are applied as they finish, not in turn order, because fights under way share nobody.
+  Whoever has a fight of his own when a raid begins is not asked for help.)
+  Use a bounded worker pool and route by encounter ID. Run disjoint fights
   concurrently. Serialize overlapping claims, including a shared ally,
   garrison or objective. Commit in turn order regardless of finish order.
 - [ ] Measure memory, input latency, bandwidth and simultaneous fight capacity

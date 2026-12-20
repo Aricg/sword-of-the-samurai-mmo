@@ -96,6 +96,7 @@ export type News = { round: number; household: string;
   | { kind: "ill" | "worse" | "died" });
 /** A challenge under way, in the middle of a round: it waits for the answer of a player, then for the duel. */
 export type Challenge = {
+  kind: "challenge";
   /** Counts the world's challenges from 1: its encounter's action. */
   action: number;
   challenger: string; target: string;
@@ -133,15 +134,19 @@ export type War = {
   lent: Record<string, number>;
   /** The households of the assault whose heads were wounded on the way. */
   wounded: string[];
+  /** Households with a fight of their own when it began: nobody asks them for help. */
+  busy?: string[];
   /** Who led the attacker's and the defender's army in the attempt under way: households, or `lord`. */
   commanders?: [string, string];
   /** The households with a player in the attempt under way. */
   cast: string[] };
+/** What stops those who have a part in it, while the others go on with the round. */
+export type Affair = Challenge | War;
 /** A fight that has had its consequences, which it has once only. `step`: of a war, else 0. */
 export type Settled = { action: number; step: number; round: number; attempt: number; winner: string | null;
   people: { character: string; fate: Fate; wounds: number }[] };
 export type World = {
-  version: 5; id: string; seed: number; province: string;
+  version: 6; id: string; seed: number; province: string;
   /** Rounds resolved, in each of which every household acts once. */
   round: number;
   over: boolean;
@@ -155,10 +160,10 @@ export type World = {
   ties: Tie[];
   /** By household, for the next round to be resolved. */
   orders: Record<string, Order>;
-  /** A round that stopped for a challenge or a war: its orders, and who has not had his turn. */
+  /** A round that waits for its affairs: its orders, and who has not had his turn. */
   resolving?: { orders: Record<string, Order>; left: string[] };
-  challenge?: Challenge;
-  war?: War;
+  /** Under way, in the order in which they began. Nobody has a part in two of them. */
+  affairs: Affair[];
   /** How many challenges and wars there have been. */
   challenges: number;
   settled: Settled[];
@@ -193,14 +198,18 @@ export type HouseholdView = { id: string; name: string; character: string; years
   decided: boolean;
   /** Of a household to be taken over. */
   advantage?: Advantage };
-export type CampaignView = { type: "state"; world: string; province: string; lord: { name: string; seat: string; men: number };
+/** One of them. `queued`: the host has no room for its fight yet. */
+export type AffairView = {
+  challenge?: Pick<Challenge, "action" | "challenger" | "target" | "stage"> & { queued?: true };
+  /** `stands`: the other households', once all have chosen. Until then nobody is told whose choice is missing. */
+  /** Without an `aggressor`: somebody is at his house by night, and this player does not know who. */
+  war?: Pick<War, "action" | "kind" | "target" | "stage"> & Partial<Pick<War, "aggressor" | "leader">> & { stands: Record<string, Stand>; queued?: true } };
+/** Its own challenge or war is the one he has a part in, or else the oldest. The others are `elsewhere`. */
+export type CampaignView = AffairView & { type: "state"; world: string; province: string; lord: { name: string; seat: string; men: number };
   round: number; year: number; turn: number; turns: number; over: boolean;
   /** The round that orders are for: the next one while this one waits for a challenge or a war. */
   planning: number;
-  challenge?: Pick<Challenge, "action" | "challenger" | "target" | "stage">;
-  /** `stands`: the other households', once all have chosen. Until then nobody is told whose choice is missing. */
-  /** Without an `aggressor`: somebody is at his house by night, and this player does not know who. */
-  war?: Pick<War, "action" | "kind" | "target" | "stage"> & Partial<Pick<War, "aggressor" | "leader">> & { stands: Record<string, Stand> };
+  elsewhere: AffairView[];
   victor?: string;
   households: HouseholdView[];
   /** Whoever has a household. */

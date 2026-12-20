@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { validCampaignMessage } from "../scripts/campaign/campaign-room.ts";
 import { plan } from "../scripts/campaign/encounter.ts";
 import { openStore } from "../scripts/campaign/save.ts";
-import { callOff, claim, createWorld, nextFight, open, order, release, resolve, settle, stand, unasked, view } from "../scripts/campaign/world.ts";
+import { callOff, challengeOf, claim, createWorld, nextFight, open, order, release, resolve, settle, stand, unasked, view, warOf } from "../scripts/campaign/world.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
 import type { Order, World } from "../src/campaign/world.ts";
 
@@ -44,7 +44,7 @@ for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a r
   world.ties.push({ from: t, to: a, debt: 3, favor: 0 });
   resolve(world);
   const seen = (h: string) => view(world, ids[h], () => true, nobody, 1);
-  assert.deepEqual([world.war!.target, unasked(world), seen(t).own!.asked], [t, ["house-3", "house-4"], undefined]);
+  assert.deepEqual([warOf(world)!.target, unasked(world), seen(t).own!.asked], [t, ["house-3", "house-4"], undefined]);
   assert.deepEqual(seen("house-3").own!.asked, { men: 30, reward: 4, shame: 32, owed: 15 });
   for (const h of [a, t]) assert.match(release(structuredClone(world), ids[h]) as string, /fighting/);
   stand(world, "house-3", "assault");
@@ -62,7 +62,7 @@ for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a r
   const expected: Record<string, number[]> = { [a]: [60 - 16 - 12, 50, 64], [t]: [60, 50, 56], "house-3": [60, 50, 60], "house-4": [64, 50, 60] };
   assert.deepEqual(after(world), houses.map(h => expected[h]));
   assert.deepEqual([debt(world, a, t), debt(world, a, "house-3"), debt(world, t, "house-4")], [0, 15, 15]);
-  assert.ok(!world.war && !world.over && head(world, a).at !== head(world, t).at, "he is sent home");
+  assert.ok(!warOf(world) && !world.over && head(world, a).at !== head(world, t).at, "he is sent home");
   resolve(world);
   assert.equal(world.round, 2);
   assert.deepEqual(world.news.filter(n => ["raided", "sided", "fought"].includes(n.kind)).map(n => [n.kind, n.household]), [["raided", a], ["sided", "house-3"], ["sided", "house-4"], ["fought", a]]);
@@ -96,7 +96,7 @@ test("a player who helps an AI's household leads its army, on either side", () =
   const alone = raiding("house-1", "house-2", ["house-3"]).world;
   resolve(alone);
   stand(alone, "house-3", "away");
-  assert.ok(!alone.war && alone.news.some(n => n.kind === "fought") && head(alone, "house-1").honor === 44);
+  assert.ok(!warOf(alone) && alone.news.some(n => n.kind === "fought") && head(alone, "house-1").honor === 44);
 });
 
 test("nobody at home, nobody to fight, and bad orders", () => {
@@ -104,14 +104,14 @@ test("nobody at home, nobody to fight, and bad orders", () => {
   order(world, "house-2", { action: "visit", target: "house-3" });
   // (he leaves before the raider's turn)
   resolve(world);
-  assert.ok(!world.war && world.round === 2 && world.news.some(n => n.kind === "missed" && n.raid && n.private));
+  assert.ok(!warOf(world) && world.round === 2 && world.news.some(n => n.kind === "missed" && n.raid && n.private));
   assert.ok(!open(world, "house-1", { action: "raid", target: "house-2" }) && !open(world, "house-3", { action: "raid", target: "house-2" }), "a guest is not raided");
   const other = raiding("house-1", "house-2").world;
   resolve(other);
   stand(other, "house-3", "away");
   stand(other, "house-4", "away");
   callOff(other);
-  assert.ok(!other.war && head(other, "house-1").at === "estate-1" && head(other, "house-1").honor === 60);
+  assert.ok(!warOf(other) && head(other, "house-1").at === "estate-1" && head(other, "house-1").honor === 60);
   assert.ok(!validCampaignMessage({ type: "order", round: 0, order: { action: "raid" } }) && validCampaignMessage({ type: "order", round: 0, order: { action: "raid", target: "house-2" } }));
 });
 
@@ -125,8 +125,8 @@ test("the AI raids its neighbours, though not in a late player's name", () => {
     claim(covered, "Aki", "house-1");
     while (!covered.over) {
       resolve(covered);
-      assert.notEqual(covered.war?.aggressor, "house-1");
-      if (covered.challenge || covered.war) callOff(covered);
+      assert.notEqual(warOf(covered)?.aggressor, "house-1");
+      if (challengeOf(covered) || warOf(covered)) callOff(covered);
     }
   }
   assert.ok(raids > 100, raids + " fights");
@@ -140,7 +140,7 @@ test("a save from before raids is read, a war under way included", () => {
   writeFileSync(file, JSON.stringify(old));
   const store = openStore(file), now = store.load()!;
   store.close();
-  assert.deepEqual([now.version, now.war!.kind, now.war!.aggressor, now.war!.target, now.war!.commanders, "usurpation" in now], [5, "usurpation", "house-1", "lord", ["house-1", "house-2"], false]);
+  assert.deepEqual([now.version, warOf(now)!.kind, warOf(now)!.aggressor, warOf(now)!.target, warOf(now)!.commanders, "usurpation" in now], [6, "usurpation", "house-1", "lord", ["house-1", "house-2"], false]);
   assert.deepEqual([head(now, "house-4").after, (now.news[0] as { war?: boolean }).war], [{ action: "challenge", target: "house-1" }, true]);
   assert.equal(nextFight(now, nobody).attempt, 1);
 });

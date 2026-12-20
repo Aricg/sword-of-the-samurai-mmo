@@ -1,24 +1,30 @@
 // The campaign's connections and its clock. Players send what they have decided; the world changes here, is saved, and only
-// then is each of them shown his own part of it. Their fights are held in a room of their own (room.ts).
+// then is each of them shown his own part of it. Each of their fights is held in a room of its own (room.ts).
+import { availableParallelism } from "node:os";
 import { WebSocket } from "ws";
 import type { EncounterResult } from "../../src/campaign/encounter.ts";
-import { actions, stands, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
+import type { EncounterMessage } from "../../src/campaign/protocol.ts";
+import { actions, stands, type Affair, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
-import { encounterRoom, type EncounterRoom } from "./room.ts";
+import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { answer, callOff, claim, decideUnseen, fightId, householdOf, muster, nextFight, open, order, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view } from "./world.ts";
+import { affairOf, answer, awaited, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, householdOf, muster, nextFight, open, order, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view, warOf } from "./world.ts";
 
-export type CampaignRoom = Room<CampaignMessage> & { fights: EncounterRoom };
+export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage> };
 export type Times = {
   /** How long the others have once somebody has decided. */
   turn: number;
   /** And somebody to answer an insult, to choose a side, or to be ready for his fight. */
   answer: number;
   /** How long a round waits for a player whose connection is gone before the AI decides for him. */
-  grace: number };
+  grace: number;
+  /** How many fights are held at once. The others wait for one to end. */
+  fights?: number };
 
 const usual: Times = { turn: 90_000, answer: 90_000, grace: 60_000 };
+/** Each duel or melee has a thread of its own. */
+const atOnce = Math.max(2, Math.min(8, availableParallelism() - 2));
 /** How long until something that failed is tried again, and how often a fight that breaks down is begun. */
 const again = 5000, attempts = 3;
 
@@ -60,15 +66,34 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
   const present = () => players().some(here);
   const started = () => Object.keys(world!.orders).length > 0;
 
-  /** Since when those whom a challenge or a war waits for are asked, and the fight under way here. */
-  let askedAt: { action: number; since: number } | undefined, fighting: string | undefined, broken = 0;
-  const fights = encounterRoom(load, icons, { identify: credential => playerWith(world!, credential), ready: times.answer, grace: times.grace, waiting: present });
+  // All by the affair's number. `asked`: since when those it waits for have been. `rooms`: an affair keeps its own through all its
+  // steps. `broken`: how often its present fight has.
+  const asked = new Map<number, number>(), fighting = new Set<number>(), broken = new Map<number, number>(), queued = new Set<number>();
+  const rooms = new Map<number, EncounterRoom>(), opened = new Set<EncounterRoom>();
+  /** Who is connected to which fight. */
+  const seated = new Map<string, { action: number; socket: WebSocket }>();
+  const newRoom = () => {
+    const room = encounterRoom(load, icons, { identify: credential => playerWith(world!, credential), ready: times.answer, grace: times.grace, waiting: present });
+    opened.add(room);
+    return room;
+  };
+  /** Over, but its players may still be reading how it ended. */
+  function retire(action: number) {
+    const room = rooms.get(action)!;
+    rooms.delete(action);
+    void room.empty().then(() => {
+      opened.delete(room);
+      room.close();
+    });
+  }
 
   const send = (socket: WebSocket, reply: CampaignReply) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(reply)); };
   function publish() {
-    const until = askedAt ? askedAt.since + times.answer : decidedAt === undefined ? undefined : decidedAt + times.turn;
-    const remaining = until === undefined ? null : Math.max(0, until - Date.now());
-    for (const [socket, { player }] of seats) send(socket, view(world!, player, here, covered, remaining));
+    for (const [socket, { player }] of seats) {
+      const affair = concerning(world!, player && householdOf(world!, player)), since = affair && asked.get(affair.action);
+      const until = affair ? since === undefined ? undefined : since + times.answer : decidedAt === undefined ? undefined : decidedAt + times.turn;
+      send(socket, view(world!, player, here, covered, until === undefined ? null : Math.max(0, until - Date.now()), action => queued.has(action)));
+    }
   }
   /** Changes a copy of the world, which takes its place once it is saved. A host that cannot save stays where it was. */
   function commit<T>(change: (world: World) => T): T {
@@ -90,51 +115,65 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     }
     advance();
   }
-  /** Resolves the round if it waits for nobody any more, or looks again when that may have changed. */
+  /** Holds the fights that can be held, resolves what waits for nobody any more, or looks again when that may have changed. */
   function advance(): void {
     clearTimeout(timer);
     timer = undefined;
     if (closed) return;
-    const { challenge, war, resolving } = world!;
-    const asked = challenge?.stage === "answer" ? [challenge.target] : war?.stage === "choose" ? unasked(world!) : undefined;
-    if (!asked) askedAt = undefined;
+    const actions = world!.affairs.map(a => a.action);
+    for (const action of rooms.keys()) if (!actions.includes(action)) retire(action);
+    for (const of of [asked, broken, queued]) for (const action of of.keys()) if (!actions.includes(action)) of.delete(action);
     // With nobody here the world stands still, and with nobody deciding too: a campaign does not play itself.
     if (!present() || world!.over) {
-      decidedAt = askedAt = undefined;
-      return publish();
-    }
-    if (asked) {
-      const { action } = challenge ?? war!;
-      if (askedAt?.action !== action) askedAt = { action, since: Date.now() };
-      const deadline = askedAt.since + times.answer, left = asked.flatMap(h => world!.households[h].player ?? []).filter(p => !covered(p));
-      if (!left.length || Date.now() >= deadline) return proceed(w => challenge ? answer(w) : muster(w, true));
-      timer = setTimeout(advance, Math.max(1, Math.min(deadline, ...left.filter(p => !here(p)).map(p => (away.get(p) ?? Date.now()) + times.grace)) - Date.now()));
-      return publish();
-    }
-    const id = fightId(world!);
-    if (id) return fight(id);
-    if (resolving) return proceed(resolve);
-    if (!started()) {
       decidedAt = undefined;
+      asked.clear();
       return publish();
     }
-    decidedAt ??= Date.now();
-    const deadline = decidedAt + times.turn;
-    const waiting = undecided().filter(p => !covered(p));
-    if (!waiting.length || Date.now() >= deadline) return proceed(resolve);
-    const covers = waiting.filter(p => !here(p)).map(p => (away.get(p) ?? Date.now()) + times.grace);
-    timer = setTimeout(advance, Math.max(1, Math.min(deadline, ...covers) - Date.now()));
+    let next = Infinity;
+    /** The moments at which somebody who is away no longer counts. */
+    const covers = (players: string[]) => players.filter(p => !here(p)).map(p => (away.get(p) ?? Date.now()) + times.grace);
+    for (const action of actions) {
+      const affair = affairOf(world!, action)!, houses = awaited(world!, affair);
+      if (!houses) {
+        asked.delete(action);
+        if (fight(affair)) return;
+        continue;
+      }
+      if (!asked.has(action)) asked.set(action, Date.now());
+      const deadline = asked.get(action)! + times.answer, left = houses.flatMap(h => world!.households[h].player ?? []).filter(p => !covered(p));
+      if (!left.length || Date.now() >= deadline) return proceed(w => affair.kind === "challenge" ? answer(w, undefined, action) : muster(w, true, action));
+      next = Math.min(next, deadline, ...covers(left));
+    }
+    if (world!.resolving) {
+      if (due(world!)) return proceed(resolve);
+      decidedAt = undefined;
+    } else if (!started()) decidedAt = undefined;
+    else {
+      decidedAt ??= Date.now();
+      const deadline = decidedAt + times.turn, waiting = undecided().filter(p => !covered(p));
+      if (!waiting.length || Date.now() >= deadline) return proceed(resolve);
+      next = Math.min(next, deadline, ...covers(waiting));
+    }
+    if (next < Infinity) timer = setTimeout(advance, Math.max(1, next - Date.now()));
     publish();
   }
 
-  /** Holds this fight, once. The world waits for its result, its players can plan on. */
-  function fight(id: string): void {
-    if (fighting === id) return publish();
-    if (unseen(world!, covered)) return proceed(decideUnseen);
-    fighting = id;
+  /** Holds an affair's fight, once, or has it wait for a room. The round goes on without those in it. Tells whether the world has gone on in the meantime. */
+  function fight({ action, kind, stage }: Affair): boolean {
+    if (fighting.has(action)) return false;
+    if (unseen(world!, covered, action)) {
+      proceed(w => decideUnseen(w, action));
+      return true;
+    }
+    if (!rooms.has(action) && rooms.size >= (times.fights ?? atOnce)) {
+      queued.add(action);
+      return false;
+    }
+    queued.delete(action);
+    fighting.add(action);
     const over = () => {
-      fighting = undefined;
-      broken = 0;
+      fighting.delete(action);
+      broken.delete(action);
     };
     /** The result counts once it is saved, and is told to nobody before that. */
     async function settled(result: EncounterResult) {
@@ -148,22 +187,58 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     }
     const failed = (why: unknown): void => {
       if (closed) return;
-      fighting = undefined;
+      fighting.delete(action);
       console.error("The fight stopped.", why);
-      if (++broken < attempts) return advance();
+      const times = (broken.get(action) ?? 0) + 1;
+      broken.set(action, times);
+      if (times < attempts) return advance();
       over();
-      proceed(callOff);
+      proceed(w => callOff(w, action));
     };
     let playing;
     try {
-      if (world!.war?.stage !== "battle") load();
-      playing = fights.play(commit(w => nextFight(w, covered)), undefined, settled);
+      if (kind === "challenge" || stage !== "battle") load();
+      const room = rooms.get(action) ?? newRoom();
+      rooms.set(action, room);
+      const request = commit(w => nextFight(w, covered, action));
+      playing = room.play(request, undefined, settled);
+      // Whoever still looks at the end of another fight is brought here: his page connects again.
+      for (const { controller } of request.participants) {
+        const seat = controller.by === "human" ? seated.get(controller.player) : undefined;
+        if (seat && seat.action !== action) seat.socket.close();
+      }
     } catch (why) {
-      return failed(why);
+      failed(why);
+      return true;
     }
     playing.then(advance, failed);
-    publish();
+    return false;
   }
+
+  /** One address for all the fights: a player gets to the one he has a part in. */
+  const fights: Room<EncounterMessage> = {
+    valid: validEncounterMessage,
+    join(socket, input) {
+      if (input.type !== "join") return "Join the fight first.";
+      const player = playerWith(world!, input.credential ?? "");
+      if (!player) return "You are not one of this campaign's players.";
+      const household = householdOf(world!, player)!, own = world!.affairs.find(a => takesPart(a, household))?.action;
+      const action = own !== undefined && rooms.has(own) ? own : [...rooms.keys()].at(-1);
+      if (action === undefined) return "No fight is under way here.";
+      const joined = rooms.get(action)!.join(socket, input);
+      if (typeof joined === "string") return joined;
+      const seat = { action, socket };
+      seated.set(player, seat);
+      return {
+        receive: joined.receive,
+        leave() {
+          if (seated.get(player) === seat) seated.delete(player);
+          joined.leave();
+        },
+      };
+    },
+    close() { for (const room of opened) room.close(); },
+  };
 
   function seat(socket: WebSocket, player: string) {
     // His latest page is the one he is looking at.
@@ -197,14 +272,14 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       if (message.order && !open(world!, household, message.order)) return "You cannot do that now.";
       commit(w => order(w, household, message.order));
     } else if (message.type === "answer") {
-      const { challenge } = world!;
+      const challenge = challengeOf(world!, message.challenge);
       // (the AI may have answered just before him)
-      if (!player || challenge?.stage !== "answer" || challenge.action !== message.challenge || challenge.target !== householdOf(world!, player)) return;
-      commit(w => answer(w, message.accept));
+      if (!player || challenge?.stage !== "answer" || challenge.target !== householdOf(world!, player)) return;
+      commit(w => answer(w, message.accept, message.challenge));
     } else if (message.type === "stand") {
-      const household = player && householdOf(world!, player);
-      if (!household || world!.war?.action !== message.war || !unasked(world!).includes(household)) return;
-      commit(w => stand(w, household, message.stand, message.inPerson));
+      const household = player && householdOf(world!, player), war = warOf(world!, message.war);
+      if (!household || !war || !unasked(world!, war).includes(household)) return;
+      commit(w => stand(w, household, message.stand, message.inPerson, message.war));
     } else if (message.type === "release") {
       if (!player) return;
       const refused = commit(w => release(w, player));

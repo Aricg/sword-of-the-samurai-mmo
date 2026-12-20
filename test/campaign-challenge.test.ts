@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { WebSocket } from "ws";
 import { campaignRoom, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
-import { answer, callOff, claim, createWorld, nextDuel, open, order, peers, release, resolve, settle, view } from "../scripts/campaign/world.ts";
+import { answer, callOff, challengeOf, claim, createWorld, nextDuel, open, order, peers, release, resolve, settle, view, warOf } from "../scripts/campaign/world.ts";
 import type { FightGame } from "../scripts/fight-engine.mjs";
 import type { Seat } from "../scripts/play-server.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
@@ -47,7 +47,7 @@ test("riding out, waiting and riding home: what is open where", () => {
   // The other one rides away first: round 1 begins with house-2.
   order(world, "house-2", { action: "visit", target: "house-3" });
   resolve(world);
-  assert.ok(!world.challenge && world.challenges === 0 && c.at !== head(world, "house-2").at);
+  assert.ok(!challengeOf(world) && world.challenges === 0 && c.at !== head(world, "house-2").at);
   assert.ok(world.news.some(n => n.kind === "missed" && n.private));
   order(world, "house-1", { action: "home" });
   resolve(world);
@@ -58,7 +58,7 @@ test("riding out, waiting and riding home: what is open where", () => {
 for (const [c, t] of [["house-1", "house-3"], ["house-3", "house-1"]]) test("an ignored insult, " + c + " to " + t, () => {
   const { world, ids } = facing(c, t), before = structuredClone(world);
   resolve(world);
-  const { challenge } = world;
+  const challenge = challengeOf(world);
   assert.deepEqual([challenge!.stage, challenge!.challenger, challenge!.target, world.round], ["answer", c, t, 1], "the round waits");
   const seen = (h?: string) => view(world, h && ids[h], () => true, () => false, 1);
   const cost = head(world, c).honor;
@@ -68,7 +68,7 @@ for (const [c, t] of [["house-1", "house-3"], ["house-3", "house-1"]]) test("an 
   assert.equal(seen("house-2").planning, 2);
   answer(world, false);
   resolve(world);
-  assert.deepEqual([world.round, world.challenge, world.resolving, world.orders], [2, undefined, undefined, { "house-2": { action: "give" } }]);
+  assert.deepEqual([world.round, challengeOf(world), world.resolving, world.orders], [2, undefined, undefined, { "house-2": { action: "give" } }]);
   assert.equal(head(world, t).honor, Math.max(1, head(before, t).honor - head(before, c).honor));
   assert.deepEqual(skills(head(world, c)), skills(head(before, c)));
   assert.notEqual(head(world, c).at, head(world, t).at, "he is sent home");
@@ -133,14 +133,14 @@ test("the AI insults, answers and fights by the same rules, but never risks a la
       for (const n of world.news) if (n.round === world.round - 1) duels += +(n.kind === "duelled"), refusals += +(n.kind === "refused");
     }
     while (!copy.over) {
-      const { challenge } = copy;
+      const challenge = challengeOf(copy);
       if (challenge) {
         assert.equal(challenge.target, "house-1", "no insult but his own stops the world");
         answer(copy);
-        if (copy.challenge) callOff(copy);
+        if (challengeOf(copy)) callOff(copy);
       }
       // (raids have tests of their own: campaign-raid.test.ts)
-      if (copy.war) callOff(copy);
+      if (warOf(copy)) callOff(copy);
       assert.equal(head(copy, "house-1").after, undefined);
       resolve(copy);
     }

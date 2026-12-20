@@ -2,7 +2,7 @@
 // as a whole, so that a host that stops halfway leaves the world as it was before or after, never in between.
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Action, News, World } from "../../src/campaign/world.ts";
+import type { Action, Challenge, News, War, World } from "../../src/campaign/world.ts";
 
 export type Store = { load(): World | undefined; save(world: World): void; close(): void };
 
@@ -43,11 +43,18 @@ function fromThird(world: World): World {
   const news = rest.news.map((n): News => n.kind === "covered" && "usurpation" in n ? { round: n.round, household: n.household, who: n.who, private: n.private, kind: "covered", war: true } : n);
   if (!usurpation) return { ...rest, version: 4 as never, news };
   const { usurper, commander, ...war } = usurpation;
-  return { ...rest, version: 4 as never, news, war: { ...war, aggressor: usurper, target: "lord", ...commander ? { commanders: [usurper, commander] } : {} } as World["war"] };
+  return { ...rest, version: 4 as never, news, war: { ...war, aggressor: usurper, target: "lord", ...commander ? { commanders: [usurper, commander] } : {} } } as never;
 }
 
 /** Version 4 had no murders. */
-const fromFourth = (world: World): World => ({ ...world, version: 5, ...world.war && { war: { ...world.war, kind: world.war.target === "lord" ? "usurpation" : "raid" } } });
+const fromFourth = (world: World): World => ({ ...world, version: 5 as never, ...warOf(world) && { war: { ...warOf(world), kind: warOf(world)!.target === "lord" ? "usurpation" : "raid" } } });
+/** Up to version 5 there was one challenge or war at a time. */
+type Single = { challenge?: Omit<Challenge, "kind">; war?: War };
+const warOf = (world: World) => (world as Single).war;
+function fromFifth(world: World): World {
+  const { challenge, war, ...rest } = world as World & Single;
+  return { ...rest, version: 6, affairs: challenge ? [{ kind: "challenge", ...challenge }] : war ? [war] : [] };
+}
 
 export function openStore(file: string): Store {
   mkdirSync(dirname(file), { recursive: true });
@@ -67,7 +74,8 @@ export function openStore(file: string): Store {
       if ((world as { version?: number } | null)?.version === 2) world = fromSecond(world);
       if ((world as { version?: number } | null)?.version === 3) world = fromThird(world);
       if ((world as { version?: number } | null)?.version === 4) world = fromFourth(world);
-      if (world?.version !== 5) throw new Error(file + " is from another version of the game. It was left as it is.");
+      if ((world as { version?: number } | null)?.version === 5) world = fromFifth(world);
+      if (world?.version !== 6) throw new Error(file + " is from another version of the game. It was left as it is.");
       return world;
     },
     save(world) {

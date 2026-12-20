@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { assess, decide, favored, foreseeChallenge, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
+import { battleUnseen, commanded, assess, decide, favored, foreseeChallenge, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -137,6 +137,22 @@ test("the AI ignores the insults RP's rivals ignore, at their price", { skip }, 
     assert.deepEqual(numbers(shamed(all[t], refusalCost(all[c]))), left);
   });
   assert.ok(refused > 100 && refused < 700, refused + " of 800 refused");
+});
+
+test("a battle between two rivals ends as RP's dice have it", { skip }, () => {
+  const cases = Array.from({ length: 400 }, (_, i) => ({ all: [person(), person(), person(), person()], a: 1 + i % 3, d: 1 + (i + 1) % 3, seed: between(0, 32767) }));
+  // (a rival at home, who owes nothing and whom nobody helps: 177D:39F6 finds nobody who favours him)
+  const answers = ask(cases.flatMap(({ all, a, d, seed }) => [...roster(all, 3), "w 0x380 1", "w 0x246 0", `w ${working + d * size + 0x28} ${d}`, `w ${working + d * size + 0x2c} 0`,
+    `w 0x34fc ${seed} 0`, `c 0x177d3132 ${a} ${d}`, ...[a, d].map(i => `r ${working + i * size + 0xe} 5`)]));
+  let won = 0;
+  cases.forEach(({ all, a, d, seed }, i) => {
+    const [[, window], ...left] = answers.slice(3 * i), battle = battleUnseen([all[a], all[d]], msRandom(seed));
+    assert.equal(battle.won, window === 0x85, JSON.stringify(cases[i]));
+    won += +battle.won;
+    const men = (c: Rival, k: number, w: boolean) => [Math.max(1, battle.kept[k]), commanded(c, w).generalship];
+    assert.deepEqual([[left[0][1], left[0][3]], [left[1][1], left[1][3]]], [men(all[a], 0, battle.won), men(all[d], 1, !battle.won)]);
+  });
+  assert.ok(won > 100 && won < 300);
 });
 
 test("families, age and what is not open to everyone", () => {

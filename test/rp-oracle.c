@@ -77,7 +77,7 @@ int main(int argc, char **argv)
         { 0x106a01a8, a_106a_01a8 }, { 0x133f0006, a_133f_0006 }, { 0x133f063a, a_133f_063a }, { 0x133f09ca, a_133f_09ca },
         { 0x133f0af2, a_133f_0af2 }, { 0x133f0d3c, a_133f_0d3c }, { 0x133f1b40, a_133f_1b40 }, { 0x1568013e, a_1568_013e },
         { 0x15680c3a, a_1568_0c3a }, { 0x1b280000, a_1b28_0000 }, { 0x133f2268, a_133f_2268 }, { 0x177d16d0, a_177d_16d0 },
-        { 0x156806fc, a_1568_06fc },
+        { 0x156806fc, a_1568_06fc }, { 0x177d3132, a_177d_3132 },
       };
       ntold = 0;
       for (size_t i = 0; i < sizeof calls / sizeof *calls; i++) if (calls[i].at == v[0]) call(calls[i].f, n - 1, v + 1);

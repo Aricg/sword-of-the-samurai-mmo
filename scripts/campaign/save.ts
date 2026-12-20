@@ -30,8 +30,11 @@ function lock(path: string) {
 function fromFirst(world: World): World {
   const orders = Object.entries(world.orders as unknown as Record<string, Action>).map(([household, action]) => [household, { action }]);
   const news = world.news.map(n => ({ ...n, who: world.characters[world.households[n.household].character].name }));
-  return { ...world, version: 2, orders: Object.fromEntries(orders), news, challenges: 0, settled: [] };
+  return { ...world, version: 2 as never, orders: Object.fromEntries(orders), news, challenges: 0, settled: [] };
 }
+
+/** Version 2 had no fight of more than one step. */
+const fromSecond = (world: World): World => ({ ...world, version: 3, settled: world.settled.map(s => ({ ...s, step: 0 })) });
 
 export function openStore(file: string): Store {
   mkdirSync(dirname(file), { recursive: true });
@@ -48,7 +51,8 @@ export function openStore(file: string): Store {
       try { world = JSON.parse(text); }
       catch { throw new Error(file + " is damaged. It was left as it is."); }
       if ((world as { version?: number } | null)?.version === 1) world = fromFirst(world);
-      if (world?.version !== 2) throw new Error(file + " is from another version of the game. It was left as it is.");
+      if ((world as { version?: number } | null)?.version === 2) world = fromSecond(world);
+      if (world?.version !== 3) throw new Error(file + " is from another version of the game. It was left as it is.");
       return world;
     },
     save(world) {

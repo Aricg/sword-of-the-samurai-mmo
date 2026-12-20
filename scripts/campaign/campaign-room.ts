@@ -1,32 +1,32 @@
 // The campaign's connections and its clock. Players send what they have decided; the world changes here, is saved, and only
-// then is each of them shown his own part of it. Their duels are fought in a room of their own (room.ts).
+// then is each of them shown his own part of it. Their fights are held in a room of their own (room.ts).
 import { WebSocket } from "ws";
 import type { EncounterResult } from "../../src/campaign/encounter.ts";
-import { actions, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
+import { actions, stands, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
-import { encounterRoom, type EncounterRoom } from "./room.ts";
+import { Abandoned, encounterRoom, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { answer, callOff, claim, decideUnseen, householdOf, nextDuel, open, order, planning, playerWith, release, resolve, settle, view } from "./world.ts";
+import { answer, callOff, claim, decideUnseen, fightId, householdOf, muster, nextFight, open, order, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view } from "./world.ts";
 
 export type CampaignRoom = Room<CampaignMessage> & { fights: EncounterRoom };
 export type Times = {
   /** How long the others have once somebody has decided. */
   turn: number;
-  /** And somebody to answer an insult, or to be ready for his duel. */
+  /** And somebody to answer an insult, to choose a side, or to be ready for his fight. */
   answer: number;
   /** How long a round waits for a player whose connection is gone before the AI decides for him. */
   grace: number };
 
 const usual: Times = { turn: 90_000, answer: 90_000, grace: 60_000 };
-/** How long until something that failed is tried again, and how often a duel that breaks down is begun. */
+/** How long until something that failed is tried again, and how often a fight that breaks down is begun. */
 const again = 5000, attempts = 3;
 
 const text = (value: unknown, most: number) => typeof value === "string" && value.length <= most;
 function validOrder(input: unknown): input is Order {
   if (!input || typeof input !== "object") return false;
   const { action, target } = input as Record<string, unknown>;
-  return action === "visit" || action === "challenge" ? text(target, 40) : target === undefined && (action === "home" || actions.includes(action as never));
+  return action === "visit" || action === "challenge" ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || actions.includes(action as never));
 }
 export function validCampaignMessage(input: unknown): input is CampaignMessage {
   if (!input || typeof input !== "object" || !("type" in input)) return false;
@@ -37,13 +37,14 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "claim": return text(m.name, 20) && /^[\p{L}\p{N}][\p{L}\p{N} '_-]*$/u.test(m.name as string) && text(m.household, 40);
     case "order": return Number.isSafeInteger(m.round) && (m.order === null || validOrder(m.order));
     case "answer": return Number.isSafeInteger(m.challenge) && typeof m.accept === "boolean";
+    case "stand": return Number.isSafeInteger(m.usurpation) && stands.includes(m.stand as never);
     case "release": case "leave": return true;
     default: return false;
   }
 }
 
-/** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels need. */
-export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual): CampaignRoom {
+/** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. */
+export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array): CampaignRoom {
   let world = store.load();
   if (!world) store.save(world = create());
   // (`player`: undefined until he has a household)
@@ -59,9 +60,9 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
   const present = () => players().some(here);
   const started = () => Object.keys(world!.orders).length > 0;
 
-  /** Since when the one whom a challenge waits for is asked, and the duel under way here, by its challenge. */
-  let askedAt: { challenge: number; since: number } | undefined, fighting: number | undefined, broken = 0;
-  const fights = encounterRoom(load, undefined, { identify: credential => playerWith(world!, credential), ready: times.answer, grace: times.grace, waiting: present });
+  /** Since when those whom a challenge or a usurpation waits for are asked, and the fight under way here. */
+  let askedAt: { action: number; since: number } | undefined, fighting: string | undefined, broken = 0;
+  const fights = encounterRoom(load, icons, { identify: credential => playerWith(world!, credential), ready: times.answer, grace: times.grace, waiting: present });
 
   const send = (socket: WebSocket, reply: CampaignReply) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(reply)); };
   function publish() {
@@ -94,22 +95,24 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     clearTimeout(timer);
     timer = undefined;
     if (closed) return;
-    const { challenge, resolving } = world!;
-    if (challenge?.stage !== "answer") askedAt = undefined;
+    const { challenge, usurpation, resolving } = world!;
+    const asked = challenge?.stage === "answer" ? [challenge.target] : usurpation?.stage === "choose" ? unasked(world!) : undefined;
+    if (!asked) askedAt = undefined;
     // With nobody here the world stands still, and with nobody deciding too: a campaign does not play itself.
     if (!present() || world!.over) {
       decidedAt = askedAt = undefined;
       return publish();
     }
-    if (challenge?.stage === "answer") {
-      const { player } = world!.households[challenge.target];
-      if (askedAt?.challenge !== challenge.action) askedAt = { challenge: challenge.action, since: Date.now() };
-      const deadline = askedAt.since + times.answer;
-      if (!player || covered(player) || Date.now() >= deadline) return proceed(w => answer(w));
-      timer = setTimeout(advance, Math.max(1, Math.min(deadline, here(player) ? Infinity : (away.get(player) ?? Date.now()) + times.grace) - Date.now()));
+    if (asked) {
+      const { action } = challenge ?? usurpation!;
+      if (askedAt?.action !== action) askedAt = { action, since: Date.now() };
+      const deadline = askedAt.since + times.answer, left = asked.flatMap(h => world!.households[h].player ?? []).filter(p => !covered(p));
+      if (!left.length || Date.now() >= deadline) return proceed(w => challenge ? answer(w) : muster(w, true));
+      timer = setTimeout(advance, Math.max(1, Math.min(deadline, ...left.filter(p => !here(p)).map(p => (away.get(p) ?? Date.now()) + times.grace)) - Date.now()));
       return publish();
     }
-    if (challenge) return duel(challenge.action);
+    const id = fightId(world!);
+    if (id) return fight(id);
     if (resolving) return proceed(resolve);
     if (!started()) {
       decidedAt = undefined;
@@ -124,12 +127,11 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     publish();
   }
 
-  /** Has the duel of this challenge fought, once. The world waits for its result, its players can plan on. */
-  function duel(challenge: number): void {
-    if (fighting === challenge) return publish();
-    const { challenger, target } = world!.challenge!;
-    if ([challenger, target].every(h => !world!.households[h].player || covered(world!.households[h].player!))) return proceed(decideUnseen);
-    fighting = challenge;
+  /** Holds this fight, once. The world waits for its result, its players can plan on. */
+  function fight(id: string): void {
+    if (fighting === id) return publish();
+    if (unseen(world!, covered)) return proceed(decideUnseen);
+    fighting = id;
     const over = () => {
       fighting = undefined;
       broken = 0;
@@ -138,24 +140,26 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     async function settled(result: EncounterResult) {
       while (!closed) {
         try {
-          if (!commit(w => settle(w, result))) console.error("A duel's result was not for the duel under way.", result);
+          if (!commit(w => settle(w, result))) console.error("A result was not for the fight under way.", result);
           return over();
-        } catch (why) { console.error("The duel's result could not be saved. Trying again.", why); }
+        } catch (why) { console.error("The fight's result could not be saved. Trying again.", why); }
         await new Promise(resolve => setTimeout(resolve, again));
       }
     }
     const failed = (why: unknown): void => {
       if (closed) return;
-      console.error("The duel stopped.", why);
       fighting = undefined;
+      // (again from its beginning, with the AI for whoever is gone)
+      if (why instanceof Abandoned) return advance();
+      console.error("The fight stopped.", why);
       if (++broken < attempts) return advance();
       over();
       proceed(callOff);
     };
     let playing;
     try {
-      load();
-      playing = fights.play(commit(w => nextDuel(w, covered)), undefined, settled);
+      if (world!.usurpation?.stage !== "battle") load();
+      playing = fights.play(commit(w => nextFight(w, covered)), undefined, settled);
     } catch (why) {
       return failed(why);
     }
@@ -199,6 +203,10 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       // (the AI may have answered just before him)
       if (!player || challenge?.stage !== "answer" || challenge.action !== message.challenge || challenge.target !== householdOf(world!, player)) return;
       commit(w => answer(w, message.accept));
+    } else if (message.type === "stand") {
+      const household = player && householdOf(world!, player);
+      if (!household || world!.usurpation?.action !== message.usurpation || !unasked(world!).includes(household)) return;
+      commit(w => stand(w, household, message.stand));
     } else if (message.type === "release") {
       if (!player) return;
       const refused = commit(w => release(w, player));

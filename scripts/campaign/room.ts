@@ -16,7 +16,7 @@ type Shown = { screen?: Uint8Array; status?: FightStatus; battle?: BattleShown }
 type Step = { request: EncounterRequest; plan: Plan; colors: Colors; phase: EncounterState["phase"]; paused: boolean;
   views: Map<string, Shown>; running?: Running; result?: EncounterResult;
   /** How long it has been waiting for everybody to be ready, and for each player who is gone. */
-  waited: number; gone: Map<string, number>;
+  waited: number; gone: Map<string, number>; relieved: Set<string>;
   settle(result: EncounterResult): void | Promise<void>;
   finish(result: EncounterResult): void; fail(why: unknown): void };
 
@@ -31,11 +31,17 @@ export type EncounterRoom = Room<EncounterMessage> & {
   empty(): Promise<void>;
 };
 
+/** The fight went on without somebody who is gone, and no AI can take his place in the middle of it: it has to be played again. */
+export class Abandoned extends Error {}
+
 /** For a campaign, whose players are not just names. */
 export type Company = {
   /** Who somebody is, by his credential. */
   identify(credential: string): string | undefined;
-  /** In a duel the AI stands in for a player who is not `ready` in time, or gone for longer than `grace`, both in milliseconds. */
+  /**
+   * The AI stands in for a player who is not `ready` in time, or gone for longer than `grace`, both in milliseconds. In the
+   * middle of a melee or battle it cannot: play() is then rejected as Abandoned.
+   */
   ready: number; grace: number;
   /** Whether that time passes. */
   waiting(): boolean };
@@ -61,7 +67,9 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
   let leaving: (() => void)[] = [];
 
   const mine = (player: string) => step?.request.participants.find(p => playerOf(p) === player);
-  const complete = () => step!.request.participants.every(p => !needed(p) || players.has(playerOf(p)!));
+  /** He is dead, and only watches his ally. */
+  const fallen = (p: Participant) => step!.request.setup.kind === "melee" && step!.phase === "fight" && (step!.views.get(p.character)?.status?.wounds[p.character] ?? 0) >= 2;
+  const complete = () => step!.request.participants.every(p => !needed(p) || fallen(p) || players.has(playerOf(p)!));
 
   /** Red and blue: a battle's two armies, otherwise its one or two people. */
   function dress({ participants, setup }: EncounterRequest, chosen: Colors = {}): Colors {
@@ -87,7 +95,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
     for (const [player, { socket }] of players) {
       if (socket.readyState !== WebSocket.OPEN) continue;
       const own = mine(player), { wounds = visibleWounds(request, own, came), ...status } = own && views.get(own.character)?.status || {};
-      const state: EncounterState = { type: "state", player, character: own?.character, id: { world, action, encounter, step: n, attempt },
+      const state: EncounterState = { type: "state", player, character: own?.character, relieved: step.relieved.has(player) || undefined, id: { world, action, encounter, step: n, attempt },
         kind: setup.kind, mission: setup.kind === "melee" ? setup.mission : undefined, phase, paused,
         people: participants.map(p => {
           const name = playerOf(p), seat = step!.plan.seats.indexOf(p.character);
@@ -192,21 +200,32 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
   }
   /** The AI takes his part, for the rest of this step. */
   function standIn(p: Participant) {
+    step!.relieved.add(playerOf(p)!);
     p.controller = { by: "ai" };
     if (step!.phase === "gathering") step!.plan = plan(step!.request, false, step!.colors);
     else step!.running?.standIn(p.character);
   }
   /** Nobody has to wait for ever for somebody who went away, or never came. */
   function wait(ms: number) {
-    if (!company || step?.request.setup.kind !== "duel" || (step.phase !== "gathering" && step.phase !== "fight") || !company.waiting()) return;
-    if (step.phase === "gathering") step.waited += ms;
+    if (!company || !step || (step.phase !== "gathering" && step.phase !== "fight") || !company.waiting()) return;
+    const deploying = step.phase === "fight" ? step.request.participants.filter(p => step!.views.get(p.character)?.battle?.live === false && needed(p)) : [];
+    if (step.phase === "gathering" || deploying.length) step.waited += ms;
     const { waited, gone, phase } = step, late = step.request.participants.filter(p => {
       const name = playerOf(p);
-      if (name === undefined) return false;
+      if (name === undefined || !needed(p) || fallen(p)) return false;
       gone.set(name, players.has(name) ? 0 : (gone.get(name) ?? 0) + ms);
       return gone.get(name)! >= company.grace || (phase === "gathering" && waited >= company.ready && !players.get(name)?.ready);
     });
+    // Whoever is still arranging his army fights in the formation he has.
+    if (!late.length && waited >= company.ready)
+      for (const { character } of deploying) if (!step.views.get(character)!.battle!.ready) step.running!.command(character, { type: "ready" });
     if (!late.length) return;
+    if (phase === "fight" && step.request.setup.kind !== "duel") {
+      step.phase = "stopped";
+      step.running?.stop();
+      publish();
+      return step.fail(new Abandoned("Somebody was away for too long."));
+    }
     late.forEach(standIn);
     if (step.paused && complete()) pause(false);
     gather();
@@ -231,7 +250,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       const names = request.participants.map(playerOf).filter(n => n !== undefined);
       if (new Set(names).size !== names.length) throw new Error("A player has one part in an encounter.");
       plan(request); // (refuses what cannot be played before it counts as under way)
-      ledger.open(request);
+      ledger.open(request, !!company);
       step?.running?.stop();
       const colors = dress(request, chosen);
       for (const name of names) roster.add(name);
@@ -241,7 +260,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       }
       return new Promise((finish, fail) => {
         step = { request, plan: plan(request, false, colors), colors, phase: "gathering", paused: false, views: new Map(),
-          waited: 0, gone: new Map(), settle, finish, fail };
+          waited: 0, gone: new Map(), relieved: new Set(), settle, finish, fail };
         gather();
         publish();
       });
@@ -278,7 +297,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
           if (players.get(name) !== player) return;
           players.delete(name);
           const own = mine(name);
-          if (step?.phase === "fight" && own && needed(own)) pause(true);
+          if (step?.phase === "fight" && own && needed(own) && !fallen(own)) pause(true);
           publish();
           if (!players.size) {
             for (const resolve of leaving) resolve();

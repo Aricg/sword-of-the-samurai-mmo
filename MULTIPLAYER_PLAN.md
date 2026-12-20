@@ -1,9 +1,10 @@
 # Multiplayer plan for OpenSamurai Browser
 
 **Start here:** [4A](#4a-campaign-warfare), after reading
-[what 3C left for it](#continue-here-for-4a). Last finished work: the first
-playable campaign, with rides, insults, refusals and duels. It has been tested
-with scripts and in Chrome, but people have not played it yet. Do that first: the
+[what is done and what comes next](#continue-here-for-4a). Last finished work: the
+fight for the lord's castle, a battle, a melee and a duel in which every household
+chooses a side. It has been tested with scripts and in Chrome, but people have not
+played it yet. Do that first: the
 timers and the pace are guesses. Step 5 of [3A](#continue-here) needs two computers.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
@@ -35,7 +36,7 @@ as the adapters improve.
 | [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, travel, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
-| [4A. Campaign warfare](#4a-campaign-warfare) **next** | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
+| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅, raids and battles between samurai open | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
@@ -429,16 +430,34 @@ Still to show: people playing it.*
 - Where RP depends on the difficulty, the AI here uses Katana's value.
 - The AI rides to its target's estate even if he is away. RP follows him.
 
-**What 4A needs.**
+**Done in 4A: usurpation.** [How it plays](HANDOFF.md#campaign). Its state is
+`World.usurpation`, its steps are cast by `nextStep()` and settled by
+`settleStep()` in [world.ts](scripts/campaign/world.ts). Departures from solo RP:
 
-- `World.challenge` holds one challenge of one step. A chain needs the encounter's
-  kind, its step, the participants' parts and what they bring from the step
-  before. `nextDuel()` and `settle()` are the only places that know of duels.
+- The others choose sides. RP knows no allies or defenders here. The AI's choice
+  (`takesSide()`) is made up: debtors follow, the bold take a side by their
+  honor, and of the rest only the most honorable defend the lord.
+- The usurper dies if he fails, as in RP, but his house goes on.
+- If he wins, the reign and the campaign end. RP makes him a daimyo at once, which
+  needs the ranks of milestone 5. Then the others should play on under him.
+- Both ways to help lend half a household's men. The castle's melee uses difficulty
+  1 of 0–3, as the scripted encounter does.
+- As in RP, the AI never marches on the lord. Battles with no player in command
+  are settled by RP's dice, never played.
+
+**Next in 4A.**
+
+- A raid on a rival's estate: RP's `177D:3132` again, whose branch for rivals
+  (`L_33AC`) is a battle, with its losses, and whose `177D:39F6` finds helpers.
+  Add it to the AI's choices and to `foresee`, and compare with the oracle.
+- Missions at a rival's estate (assassination, rescue) as single melees.
+- Whether an attack on the lord can be won is not known. He has 122 men, and a young
+  samurai about 30. Play it before changing any number.
+- The castle has two roles, so an ally of the usurper goes before a defender who
+  would direct the guards, and a third player only watches.
 - One encounter at a time stops the round for everybody, though they can plan.
-- `standIn()` works in duels only. Until melees and battles can hand a role to
-  the AI, a campaign's fight has to wait for a lost player or be played again.
-- Nothing creates a debt yet. `conclude()` already settles one: troops lent in a
-  defense are RP's first source (`177D:08D5`).
+- A melee or battle that lost a player starts again with the AI in his place.
+  Handing a role over in the middle, as in duels, needs native work.
 - Wounds are kept in `World.settled` and have no effect later, as in RP.
 - The AI starts about one challenge in a campaign (144 simulated without
   players), nearly all in the first half, and ignores about a third of those.
@@ -472,7 +491,7 @@ when the mission can support them.
   injury records, private views and AI behavior. For stealth missions, hide
   the intruder's view from a guard director before detection. Show an owner
   what their own character can see. Keep uninvolved players on public news.
-- [ ] Let allies lend troops to a commander, record any debt and attribute losses
+- [ ] (Lending, debts and losses done for usurpation.) Let allies lend troops to a commander, record any debt and attribute losses
   to the contributing households. Also test independent command of allied
   contingents. Give each unit one controller at a time and reject conflicting
   orders. Test multiple humans on one or both sides as controls permit.
@@ -483,11 +502,12 @@ when the mission can support them.
 
 ### Resolve linked encounters
 
-- [ ] Reserve the participants, committed troops, objectives and holdings for
+- [ ] (Done for usurpation: the round waits for the whole chain.)
+  Reserve the participants, committed troops, objectives and holdings for
   the entire chain. Recheck ownership afterward before resolving another
   claim. Persist each completed step with its consequences and the next
   encounter's setup. Keep the lord in office until the claim is settled.
-- [ ] Test the original usurpation path (`177D:3132`) with a type 6 battle,
+- [x] Test the original usurpation path (`177D:3132`) with a type 6 battle,
   mission 5 castle infiltration and a duel with the lord. The attacker must
   reach the lord alive. A fall or leaving without the required duel fails
   the attempt. Carry any wound into the correct duel seat. The campaign

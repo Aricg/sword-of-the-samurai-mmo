@@ -108,7 +108,7 @@ function seat(request: EncounterRequest, swap: boolean): Plan {
 function record(request: EncounterRequest, winner: string | null, of: (p: Participant) => Pick<EncounterResult["participants"][0], "fate" | "wounds">): EncounterResult {
   const { world, action, encounter, step, attempt, objective, participants, setup } = request;
   return { world, action, encounter, step, attempt, objective, kind: setup.kind, winner,
-    participants: participants.map(p => ({ household: p.household, character: p.character, ...of(p) })) };
+    participants: participants.map(p => ({ household: p.household, character: p.character, ...p.name && { name: p.name }, ...of(p) })) };
 }
 const sideOf = (request: EncounterRequest, character: string | null) =>
   request.participants.find(p => p.character === character)?.side ?? null;

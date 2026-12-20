@@ -56,7 +56,7 @@ export type EncounterRequest = StepId & {
 };
 
 export type Fate = "survived" | "fell" | "withdrew" | "surrendered";
-export type ParticipantResult = { household: string; character: string; fate: Fate;
+export type ParticipantResult = { household: string; character: string; name?: string; fate: Fate;
   /** In all, with what he brought. A duel's fourth and a melee's second one fells. */
   wounds: number };
 export type EncounterResult = StepId & {
@@ -122,12 +122,13 @@ export class EncounterLedger {
   #seqs = new Map<string, number>();
   #last = new Map<string, { step: number; attempt: number; settled: boolean }>();
 
-  open(request: EncounterRequest) {
+  /** `resumed`: the host keeps its own record of what is settled, and says itself where an encounter goes on. */
+  open(request: EncounterRequest, resumed = false) {
     const key = JSON.stringify([request.world, request.action, request.encounter]);
     const last = this.#last.get(key), open = this.#open;
     if (open && !(open.world === request.world && open.action === request.action && open.encounter === request.encounter))
       throw new Error("Another encounter is under way.");
-    const next = !last ? request.step === 0
+    const next = resumed ? !last || request.step > last.step || (request.step === last.step && request.attempt > last.attempt) : !last ? request.step === 0
       : last.settled ? request.step === last.step + 1
       : request.step === last.step && request.attempt > last.attempt;
     if (!next) throw new Error("Step " + request.step + " of this encounter is not the one to fight next.");

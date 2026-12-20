@@ -11,10 +11,11 @@ export const campaignFightPath = "/campaign/1/fight";
 export const actions = ["recruit", "kenjutsu", "drill", "give", "rents", "rest"] as const;
 export type Action = typeof actions[number];
 /**
- * What he does with his round: an action on his own estate, a ride to a household's estate, the way home, or an insult to a
- * household's head, who is in the same place, that only a duel can answer.
+ * What he does with his round: an action on his own estate, a ride to a household's estate or to the lord's castle, the way
+ * home, an insult to a household's head, who is in the same place, that only a duel can answer, or before the castle an
+ * attempt to take the lord's place by force.
  */
-export type Order = { action: Action | "home" } | { action: "visit" | "challenge"; target: string };
+export type Order = { action: Action | "home" | "usurp" } | { action: "visit" | "challenge"; target: string };
 export const sameOrder = (a?: Order | null, b?: Order | null) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** What a family is known for. */
 export const advantages = ["swordsmanship", "generalship", "honor", "land"] as const;
@@ -63,12 +64,22 @@ export type News = { round: number; household: string;
   | { kind: "parted"; whom: Person }
   /** What a challenge did to him. */
   | { kind: "changed"; change: Partial<Skills> }
+  /** He marched on the lord's castle. */
+  | { kind: "rose" }
+  /** Whom he helped in it, with how many men. */
+  | { kind: "sided"; stand: Exclude<Stand, "away">; men: number }
+  /** A step of the fight for the castle, told of whoever leads the assault. `fell`: who was killed in it. */
+  | { kind: "stormed"; stage: UsurpationStep; won: boolean; fell: Person[] }
+  /** He paid for it with his life, or the host could not hold the fight and everybody went home. */
+  | { kind: "executed" | "dispersed" }
+  /** He killed the lord and has his castle. */
+  | { kind: "usurped" }
   /** A kinsman succeeded him. */
   | { kind: "succeeded"; by: string }
   /** Somebody took the household over, or gave it up. */
   | { kind: "claimed" | "released"; player: string }
-  /** The AI decided in his place, or answered an insult for him. */
-  | { kind: "covered"; insult?: boolean }
+  /** The AI decided in his place, answered an insult for him, or kept him out of the fight for the castle. */
+  | { kind: "covered"; insult?: boolean; usurpation?: boolean }
   | { kind: "ill" | "worse" | "died" });
 /** A challenge under way, in the middle of a round: it waits for the answer of a player, then for the duel. */
 export type Challenge = {
@@ -78,14 +89,42 @@ export type Challenge = {
   stage: "answer" | "duel";
   /** The duel's attempts so far. */
   attempts: number };
-/** A duel that has had its consequences, which it has once only. */
-export type Settled = { action: number; round: number; attempt: number; winner: string | null;
+/** Whom a household supports in the fight for the castle. */
+export const stands = ["assault", "defense", "away"] as const;
+export type Stand = typeof stands[number];
+/** The fight for the castle: the army before it, the way to the lord, and the duel with him. */
+export const usurpationSteps = ["battle", "melee", "duel"] as const;
+export type UsurpationStep = typeof usurpationSteps[number];
+/** An attempt on the lord's place, in the middle of a round: the others choose whom to help, then it is fought step by step. */
+export type Usurpation = {
+  /** Counted with the challenges. */
+  action: number;
+  usurper: string;
+  /** Who takes the castle if it falls: the usurper, or the ally who went on without him. */
+  leader: string;
+  stage: "choose" | UsurpationStep;
+  /** This step's so far. */
+  attempts: number;
+  /** The other households', once they have chosen. */
+  stands: Record<string, Stand>;
+  /** The men each of them lent. */
+  lent: Record<string, number>;
+  /** The households of the assault whose heads were wounded on the way. */
+  wounded: string[];
+  /** Who led the lord's army in the attempt under way: a household, or `lord`. */
+  commander?: string;
+  /** The households with a player in the attempt under way. */
+  cast: string[] };
+/** A fight that has had its consequences, which it has once only. `step`: of a usurpation, else 0. */
+export type Settled = { action: number; step: number; round: number; attempt: number; winner: string | null;
   people: { character: string; fate: Fate; wounds: number }[] };
 export type World = {
-  version: 2; id: string; seed: number; province: string;
+  version: 3; id: string; seed: number; province: string;
   /** Rounds resolved, in each of which every household acts once. */
   round: number;
   over: boolean;
+  /** The household that took the lord's castle, which ended his reign. */
+  victor?: string;
   clans: Record<string, { name: string }>;
   households: Record<string, Household>;
   characters: Record<string, Character>;
@@ -94,10 +133,11 @@ export type World = {
   ties: Tie[];
   /** By household, for the next round to be resolved. */
   orders: Record<string, Order>;
-  /** A round that stopped for a challenge: its orders, and who has not had his turn. */
+  /** A round that stopped for a challenge or a usurpation: its orders, and who has not had his turn. */
   resolving?: { orders: Record<string, Order>; left: string[] };
   challenge?: Challenge;
-  /** How many challenges there have been. */
+  usurpation?: Usurpation;
+  /** How many challenges and usurpations there have been. */
   challenges: number;
   settled: Settled[];
   /** `key`: of the secret he comes back with, its hash only. */
@@ -114,6 +154,8 @@ export type CampaignMessage =
   | { type: "order"; round: number; order: Order | null }
   /** Whether he demands a duel for the insult. */
   | { type: "answer"; challenge: number; accept: boolean }
+  /** Whom he helps in the fight for the castle. */
+  | { type: "stand"; usurpation: number; stand: Stand }
   | { type: "release" }
   | { type: "leave" };
 
@@ -129,11 +171,14 @@ export type HouseholdView = { id: string; name: string; character: string; years
   decided: boolean;
   /** Of a household to be taken over. */
   advantage?: Advantage };
-export type CampaignView = { type: "state"; world: string; province: string; lord: { name: string; seat: string };
+export type CampaignView = { type: "state"; world: string; province: string; lord: { name: string; seat: string; men: number };
   round: number; year: number; turn: number; turns: number; over: boolean;
-  /** The round that orders are for: the next one while this one waits for a challenge. */
+  /** The round that orders are for: the next one while this one waits for a challenge or a usurpation. */
   planning: number;
   challenge?: Pick<Challenge, "action" | "challenger" | "target" | "stage">;
+  /** `stands`: the other households', once all have chosen. Until then nobody is told whose choice is missing. */
+  usurpation?: Pick<Usurpation, "action" | "usurper" | "leader" | "stage"> & { stands: Record<string, Stand> };
+  victor?: string;
   households: HouseholdView[];
   /** Whoever has a household. */
   own?: { household: string; skills: Skills; order?: Order;
@@ -141,8 +186,10 @@ export type CampaignView = { type: "state"; world: string; province: string; lor
     options: { order: Order; change: Partial<Skills>; refusal?: number }[];
     /** He has been insulted, and this is what ignoring it does to him. */
     insulted?: { by: string; refusal: Partial<Skills> };
-    /** He has a duel to fight himself. */
-    duel: boolean;
+    /** He is asked whom he helps against the lord: the men it takes, what serving the lord brings him, and a failed assault costs. */
+    asked?: { men: number; reward: number; shame: number };
+    /** He has a part in the fight under way: which one it is. */
+    fight?: string;
     /** What a duel costs whoever flees from it, and teaches its winner. */
     stakes: { flight: number; lesson: number } };
   /** Until the AI decides for whoever has not. Null: nobody has decided yet. */

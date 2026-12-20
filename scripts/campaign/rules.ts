@@ -153,6 +153,26 @@ export const flightCost = 32;
 export const duelLesson = 4;
 export const taught = <T extends Standing>(c: T, lesson: number): T => ({ ...c, swordsmanship: clamp(c.swordsmanship + lesson) });
 
+/** What a battle teaches whoever commands the winner, and costs the loser (23BB:00BA). */
+export const commandLesson = 4;
+export const commanded = <T extends Standing>(c: T, won: boolean): T => ({ ...c, generalship: clamp(c.generalship + (won ? commandLesson : -commandLesson)) });
+export const bereft = <T extends Standing>(c: T, men: number): T => ({ ...c, troops: clamp(c.troops - men) });
+/** The men a household lends to a war that is not its own: RP's rivals send any number, here it is half. */
+export const lends = (c: Standing) => c.troops >> 1;
+/** What whoever is helped owes for the men (177D:08D5), and the honour of having helped (177D:0979). */
+export const debtFor = (men: number) => men >> 1;
+export const helpHonor = 4;
+export const honored = <T extends Standing>(c: T, gain: number): T => ({ ...c, honor: Math.max(c.honor, clamp(c.honor + gain, 1, 112)) });
+/**
+ * Whom the AI helps when somebody marches on the lord. Not RP's, where nobody else has a say: whoever is in the usurper's
+ * debt follows him, the bold take the side their honour leaves them, and of the rest only the most honourable stir.
+ */
+export function takesSide({ honor, temperament }: Rival, debt: number): "assault" | "defense" | "away" {
+  if (debt > 0) return "assault";
+  if (temperament > 0) return honor >= 64 ? "defense" : "assault";
+  return honor >= 96 ? "defense" : "away";
+}
+
 /** RP computes in sixteen bits, and its rivals decide by what is left. */
 const word = (v: number) => v << 16 >> 16;
 /** How far he is behind everyone ahead of him (133F:09CA), more as the reign goes on. Never above 0. */
@@ -181,6 +201,20 @@ const difficulty = 2;
 export const challengerWins = (c: Standing, t: Standing, random: (n: number) => number) => {
   const other = random(t.swordsmanship);
   return random(c.swordsmanship) > other;
+};
+/**
+ * A battle nobody watches (177D:3550): each army does as well as its men times its general allow, and keeps that share of its
+ * men. The attacker has to do better.
+ */
+export function battleUnseen(armies: readonly [Army, Army], random: (n: number) => number): { won: boolean; kept: [number, number] } {
+  const strengths = armies.map(a => a.troops * a.generalship), did = strengths.map(random);
+  return { won: did[0] > did[1], kept: did.map((roll, i) => div(roll * armies[i].troops, strengths[i])) as [number, number] };
+}
+type Army = Pick<Standing, "troops" | "generalship">;
+/** A bold deed nobody watches: whoever fails dies. RP's odds for its rivals, against the swordsman of Katana (DS:05FC). */
+export const daredUnseen = (c: Standing, random: (n: number) => number) => {
+  const other = random(102);
+  return other < random(c.swordsmanship);
 };
 /** The AI thinks more of training than it brings while its skill is low. */
 function foresee(c: Rival, action: Action): Rival | undefined {

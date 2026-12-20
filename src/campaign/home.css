@@ -40,10 +40,10 @@
 #campaign-messages { height: 15em; overflow: auto; }
 #campaign-messages li.own { color: #ffe56c; }
 #campaign-messages time { color: #c5ad80; }
-#campaign-insult { border: 1px solid #f86851; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 8px; }
-#campaign-insult[hidden] { display: none; }
-#campaign-insult button { flex: 1 1 12em; display: grid; text-align: left; }
-#campaign-insult button small { text-align: left; }
+#campaign-insult, #campaign-rising { border: 1px solid #f86851; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 8px; }
+#campaign-insult[hidden], #campaign-rising[hidden] { display: none; }
+#campaign-insult button, #campaign-rising button { flex: 1 1 12em; display: grid; text-align: left; }
+#campaign-insult button small, #campaign-rising button small { text-align: left; }
 #campaign-risk { margin-top: 8px; font-size: .92em; }
 #campaign [role=alert] { color: #ff8970; margin-top: 6px; }
 #campaign [role=alert]:empty { display: none; }

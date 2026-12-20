@@ -1,10 +1,11 @@
 // The campaign's one world: how it begins, who has which household, and what a round does to everyone. Nothing here knows
 // of connections, clocks or files (campaign-room.ts, save.ts), and all its chance comes from the world's seed.
 import { createHash, randomBytes } from "node:crypto";
-import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type StepId } from "../../src/campaign/encounter.ts";
-import { actions, advantages, type CampaignView, type Challenge, type Character, type News, type Order, type Skills, type World } from "../../src/campaign/world.ts";
+import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
+import { actions, advantages, usurpationSteps, type CampaignView, type Challenge, type Character, type News, type Order, type Skills, type Stand, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
-import { assess, challengerWins, decide, duelLesson, favored, flightCost, grow, msRandom, perform, refusalCost, refuses, reignLength, rollCharacter, shamed, taught, type Ties } from "./rules.ts";
+import { assess, battleUnseen, bereft, challengerWins, commanded, daredUnseen, debtFor, decide, duelLesson, favored, flightCost, grow, helpHonor, honored, lends, msRandom, perform, refusalCost, refuses,
+  reignLength, rollCharacter, shamed, takesSide, taught, type Ties } from "./rules.ts";
 
 /**
  * RP's player acts every other turn and each rival every sixth, all of them ageing a tenth of a year a turn. Here a round
@@ -27,7 +28,7 @@ function shuffled<T>(all: readonly T[], random: (n: number) => number): T[] {
 export function createWorld(id: string, seed: number, province: Province): World {
   const random = msRandom(stepSeed(seed, 0, 0));
   const houses = shuffled(families, random), names = shuffled(given, random), gifts = shuffled(advantages, random);
-  const world: World = { version: 2, id, seed, province, round: 0, over: false, clans: { clan: { name: houses[4] } },
+  const world: World = { version: 3, id, seed, province, round: 0, over: false, clans: { clan: { name: houses[4] } },
     households: { lord: { name: houses[4], character: "lord-1" } }, ties: [], orders: {}, challenges: 0, settled: [], players: {}, news: [],
     // (RP gives every lord 122 of everything)
     characters: { "lord-1": { name: names[4], household: "lord", age: 400, honor: 122, troops: 122, swordsmanship: 122, generalship: 122,
@@ -72,6 +73,7 @@ export function claim(world: World, name: string, household: string): { player: 
 export function release(world: World, player: string): string | void {
   const household = householdOf(world, player)!, { challenge } = world;
   if (challenge?.stage === "duel" && involved(challenge, household)) return "Finish your duel first.";
+  if (partisan(world, household)) return "Wait until the fight for the castle is over.";
   tell(world, { kind: "released", household, player: world.players[player].name });
   delete world.households[household].player;
   delete world.orders[household];
@@ -92,7 +94,9 @@ const involved = ({ challenger, target }: Challenge, household: string) => house
 /** What he could do if his turn came now. */
 export function open(world: World, household: string, order: Order): boolean {
   if (world.over) return false;
-  const c = head(world, household), home = c.at === homeOf(world, household);
+  const c = head(world, household), home = c.at === homeOf(world, household), castle = homeOf(world, "lord");
+  if (order.action === "usurp") return c.at === castle;
+  if (order.action === "visit" && order.target === "lord") return c.at !== castle;
   if (order.action === "visit" || order.action === "challenge") {
     if (order.target === household || !peers(world).includes(order.target)) return false;
     return order.action === "visit" ? homeOf(world, order.target) !== c.at : head(world, order.target).at === c.at;
@@ -115,7 +119,7 @@ const tiesOf = (world: World, houses: string[]): Ties => {
 
 /**
  * Everyone acts, one after the other, and time passes. Whoever has no decision is decided for by the AI. Stops in the middle
- * when somebody has to answer an insult or fight (world.challenge), and goes on from there when it is called again.
+ * when somebody has to answer or fight (world.challenge, world.usurpation), and goes on from there when it is called again.
  */
 export function resolve(world: World) {
   const houses = peers(world);
@@ -124,7 +128,7 @@ export function resolve(world: World) {
     world.resolving = { orders: world.orders, left: [...houses.slice(first), ...houses.slice(0, first)] };
     world.orders = {};
   }
-  while (!world.challenge) {
+  while (!world.challenge && !world.usurpation && world.resolving) {
     const household = world.resolving.left.shift();
     if (!household) return pass(world);
     act(world, household, world.resolving.orders[household]);
@@ -155,6 +159,7 @@ function act(world: World, household: string, order?: Order) {
     return tell(world, { kind: "returned", household });
   }
   if (order.action === "challenge") return insult(world, household, order.target);
+  if (order.action === "usurp") return rise(world, household);
   const { action } = order, after = perform(c, action)!, amount = action === "recruit" ? after.troops - c.troops : undefined;
   Object.assign(c, after);
   // RP announces a rival's recruits, gifts and rents to the player, and never his training.
@@ -179,20 +184,23 @@ function steward(world: World, household: string): Order {
   return { action: "visit", target };
 }
 
-/** Moves the lord's favour between two of his samurai (1568:06FC). Only one of them has any over the other. */
-function favour(world: World, from: string, to: string, amount: number) {
+/**
+ * Moves the lord's favour between two of his samurai (1568:06FC), or a debt from `to` to `from` (1568:0670). Only one of them
+ * has any over the other.
+ */
+function shift(world: World, what: "favor" | "debt", from: string, to: string, amount: number) {
   const tie = (a: string, b: string) => {
     let t = world.ties.find(t => t.from === a && t.to === b);
     if (!t) world.ties.push(t = { from: a, to: b, debt: 0, favor: 0 });
     return t;
   };
-  const balance = tie(from, to).favor - tie(to, from).favor + amount;
-  tie(from, to).favor = Math.max(0, balance);
-  tie(to, from).favor = Math.max(0, -balance);
+  const balance = tie(from, to)[what] - tie(to, from)[what] + amount;
+  tie(from, to)[what] = Math.max(0, balance);
+  tie(to, from)[what] = Math.max(0, -balance);
 }
 function insult(world: World, challenger: string, target: string) {
   // RP does this for its player only, whose place everyone has here.
-  favour(world, challenger, target, 12);
+  shift(world, "favor", challenger, target, 12);
   world.challenge = { action: ++world.challenges, challenger, target, stage: "answer", attempts: 0 };
   if (!world.households[target].player) answer(world);
 }
@@ -213,15 +221,20 @@ export function answer(world: World, accept?: boolean) {
   // RP never watches two of its rivals fight.
   if (!player && !world.households[challenger].player) decideUnseen(world);
 }
-/** A duel between two AIs. */
+/** Whether no player has a hand in the fight to come, so that it is decided without being played. `ai`: as in nextFight(). */
+export const unseen = (world: World, ai: (player: string) => boolean) =>
+  nextFight(structuredClone(world), ai).participants.every(p => p.controller.by === "ai" || p.part === "ally");
+/** A fight between AIs, by RP's dice for its rivals'. */
 export function decideUnseen(world: World) {
+  if (world.usurpation) return decideStep(world);
   const { action, challenger, target } = world.challenge!, people = [challenger, target].map(h => head(world, h));
   const lost = challengerWins(people[0], people[1], msRandom(stepSeed(world.seed, action, 0))) ? 1 : 0;
   // (RP's loser dies, and nobody is told of wounds)
   concludeDuel(world, [0, 1].map(i => i === lost ? "fell" : "survived") as [Fate, Fate], 1 - lost, [0, 0], 0);
 }
 
-/** The duel to be played next, which counts as an attempt: save it before it is played. `ai`: the players somebody has to stand in for. */
+/** The fight to be played next, which counts as an attempt: save it before it is played. `ai`: the players somebody has to stand in for. */
+export const nextFight = (world: World, ai: (player: string) => boolean) => world.usurpation ? nextStep(world, ai) : nextDuel(world, ai);
 export function nextDuel(world: World, ai: (player: string) => boolean): EncounterRequest {
   const challenge = world.challenge!, { action, challenger, target } = challenge;
   const participants = [challenger, target].map(household => {
@@ -235,8 +248,9 @@ export function nextDuel(world: World, ai: (player: string) => boolean): Encount
       return [character, { swordsmanship, temperament }];
     })) } };
 }
-/** Applies a duel's result, once: false for any but the attempt under way. */
-export function settle(world: World, result: StepId & Pick<EncounterResult, "winner" | "participants">): boolean {
+/** Applies a fight's result, once: false for any but the attempt under way. */
+export function settle(world: World, result: StepId & Pick<EncounterResult, "winner" | "participants" | "forces">): boolean {
+  if (world.usurpation) return settleStep(world, result);
   const { challenge } = world;
   if (challenge?.stage !== "duel" || result.world !== world.id || result.action !== String(challenge.action) || result.encounter !== "duel" || result.step !== 0 ||
       result.attempt !== challenge.attempts - 1) return false;
@@ -248,7 +262,7 @@ export function settle(world: World, result: StepId & Pick<EncounterResult, "win
 }
 function concludeDuel(world: World, fates: [Fate, Fate], winner: number, wounds: number[], attempt: number) {
   const { action, challenger, target } = world.challenge!, houses = [challenger, target];
-  world.settled.push({ action, round: world.round, attempt, winner: houses[winner] ?? null,
+  world.settled.push({ action, step: 0, round: world.round, attempt, winner: houses[winner] ?? null,
     people: houses.map((h, i) => ({ character: world.households[h].character, fate: fates[i], wounds: wounds[i] })) });
   tell(world, { kind: "duelled", household: challenger, whom: person(world, target), won: winner < 0 ? null : winner === 0, fates });
   houses.forEach((household, i) => {
@@ -258,8 +272,15 @@ function concludeDuel(world: World, fates: [Fate, Fate], winner: number, wounds:
   });
   conclude(world);
 }
-/** The duel could not be held: both go their ways. */
+/** The fight could not be held: everybody goes his way. */
 export function callOff(world: World) {
+  if (world.usurpation) {
+    const { leader } = world.usurpation;
+    tell(world, { kind: "dispersed", household: leader });
+    head(world, leader).at = homeOf(world, leader);
+    delete world.usurpation;
+    return;
+  }
   const { challenger, target } = world.challenge!;
   tell(world, { kind: "parted", household: challenger, whom: person(world, target) });
   conclude(world);
@@ -298,6 +319,190 @@ function succeed(world: World, household: string) {
   world.ties = world.ties.filter(t => t.from !== household && t.to !== household);
 }
 
+/** Against the lord (177D:3132). RP's rivals never dare, and nobody there can take a side. */
+function rise(world: World, household: string) {
+  world.usurpation = { action: ++world.challenges, usurper: household, leader: household, stage: "choose", attempts: 0, stands: {}, lent: {}, wounded: [], cast: [] };
+  tell(world, { kind: "rose", household });
+  muster(world);
+}
+/** Whether he has a part in the fight for the castle. */
+function partisan({ usurpation }: World, household: string) {
+  if (!usurpation) return false;
+  const { usurper, leader, stands } = usurpation;
+  return household === usurper || household === leader || (stands[household] ?? "away") !== "away";
+}
+/** The players who have not said yet whom they help. */
+export const unasked = (world: World) => world.usurpation?.stage !== "choose" ? []
+  : peers(world).filter(h => h !== world.usurpation!.usurper && world.households[h].player && !world.usurpation!.stands[h]);
+export function stand(world: World, household: string, stand: Stand) {
+  world.usurpation!.stands[household] = stand;
+  muster(world);
+}
+/** Begins the fight once every player has chosen. `late`: whoever has not stays out of it. The AI chooses for its households. */
+export function muster(world: World, late = false) {
+  const usurpation = world.usurpation!, { usurper, stands, lent } = usurpation, missing = unasked(world);
+  if (missing.length && !late) return;
+  for (const household of missing) {
+    stands[household] = "away";
+    tell(world, { kind: "covered", household, usurpation: true, private: true });
+  }
+  for (const household of peers(world)) {
+    if (household === usurper) continue;
+    const c = head(world, household), debt = world.ties.find(t => t.from === usurper && t.to === household)?.debt ?? 0;
+    const side = stands[household] ??= takesSide(c, debt);
+    if (side === "away") continue;
+    lent[household] = lends(c);
+    tell(world, { kind: "sided", household, stand: side, men: lent[household] });
+  }
+  usurpation.stage = "battle";
+}
+
+/**
+ * The next step of the fight for the castle, with everybody who can have a part in it. The army is the usurper's, and the
+ * lord's is led by a player who defends him, if there is one. The castle's program has two roles only: the usurper's, and an
+ * ally's beside him or that of the guards' director. A player always goes before an AI, and an ally before a defender, who
+ * has had the army. The duel is the leader's and the lord's alone.
+ */
+function nextStep(world: World, ai: (player: string) => boolean): EncounterRequest {
+  const usurpation = world.usurpation!, { action, usurper, leader, stands, lent, wounded } = usurpation, stage = usurpation.stage as typeof usurpationSteps[number];
+  const human = (h: string) => !!world.households[h].player && !ai(world.households[h].player!);
+  const taking = (household: string, side: string, part: Part): Participant => {
+    const { name, character, player } = world.households[household];
+    return { household, character, name: name + " " + world.characters[character].name, side, part,
+      controller: human(household) ? { by: "human", player: player! } : { by: "ai" }, wounded: wounded.includes(household) };
+  };
+  const best = (skill: "generalship" | "swordsmanship") => (a: string, b: string) =>
+    +human(b) - +human(a) || head(world, b)[skill] - head(world, a)[skill];
+  const side = (stand: Stand) => peers(world).filter(h => stands[h] === stand);
+  const step = usurpationSteps.indexOf(stage), seed = stepSeed(world.seed, action, step);
+  let participants: Participant[], setup: EncounterRequest["setup"];
+  if (stage === "battle") {
+    const defenders = side("defense").sort(best("generalship")), commander = defenders[0] && human(defenders[0]) ? defenders[0] : "lord";
+    usurpation.commander = commander;
+    participants = [taking(usurper, "assault", "commander"), ...side("assault").map(h => taking(h, "assault", "ally")),
+      taking(commander, "defense", "commander"), ...defenders.filter(h => h !== commander).map(h => taking(h, "defense", "ally"))];
+    setup = { kind: "battle", attacker: "assault", castle: true, rank: 1,
+      commanders: Object.fromEntries([usurper, commander].map(h => [world.households[h].character, { generalship: head(world, h).generalship }])),
+      forces: [{ owner: usurper, side: "assault", troops: head(world, usurper).troops }, { owner: "lord", side: "defense", troops: head(world, "lord").troops },
+        ...(["assault", "defense"] as const).flatMap(s => side(s).map(h => ({ owner: h, side: s, troops: lent[h] })))].filter(f => f.troops) };
+  } else if (stage === "melee") {
+    const [ally] = side("assault").sort(best("swordsmanship")), [director] = side("defense").filter(human).sort(best("generalship"));
+    participants = [taking(leader, "assault", "intruder"), ...ally && (human(ally) || !director) ? [taking(ally, "assault", "intruder")]
+      : director ? [taking(director, "defense", "guards")] : []];
+    setup = { kind: "melee", mission: 5, difficulty: 1, lord: world.households.lord.character };
+  } else {
+    participants = [taking(leader, "assault", "fighter"), taking("lord", "defense", "fighter")];
+    setup = { kind: "duel", background: 2, fighters: Object.fromEntries(participants.map(({ character }) => {
+      const { swordsmanship, temperament } = world.characters[character];
+      return [character, { swordsmanship, temperament }];
+    })) };
+  }
+  usurpation.cast = participants.filter(p => p.controller.by === "human").map(p => p.household);
+  return { world: world.id, action: String(action), encounter: "usurpation", step, attempt: usurpation.attempts++, seed, objective: "take the lord's place", participants, setup };
+}
+
+function decideStep(world: World) {
+  const request = nextStep(world, () => true), { setup, participants } = request, random = msRandom(request.seed);
+  const [first, second] = participants.filter(p => p.part !== "ally").map(p => world.characters[p.character]), fell: string[] = [];
+  let won: boolean, forces: EncounterResult["forces"];
+  if (setup.kind === "battle") {
+    const men = (side: string) => setup.forces.reduce((sum, f) => sum + (f.side === side ? f.troops : 0), 0), troops = [men("assault"), men("defense")];
+    const battle = battleUnseen([{ ...first, troops: troops[0] }, { ...second, troops: troops[1] }], random);
+    won = battle.won;
+    forces = setup.forces.map(f => {
+      const i = +(f.side === "defense");
+      return { ...f, lost: f.troops - Math.trunc(f.troops * battle.kept[i] / troops[i]) };
+    });
+  } else if (setup.kind === "melee") {
+    for (const { character } of participants) if (!daredUnseen(world.characters[character], random)) fell.push(character);
+    won = fell.length < participants.length;
+  } else {
+    won = challengerWins(first, second, random);
+    fell.push(participants[+won].character);
+  }
+  settleStep(world, { ...request, winner: won ? "assault" : "defense", forces,
+    participants: participants.map(({ household, character }) => ({ household, character, fate: fell.includes(character) ? "fell" : "survived", wounds: 0 })) });
+}
+
+function settleStep(world: World, result: Parameters<typeof settle>[1]): boolean {
+  const usurpation = world.usurpation!, { action, stands, stage, attempts, leader } = usurpation;
+  if (stage === "choose" || result.world !== world.id || result.action !== String(action) || result.encounter !== "usurpation" ||
+      result.step !== usurpationSteps.indexOf(stage) || result.attempt !== attempts - 1) return false;
+  const people = result.participants, won = result.winner === "assault";
+  if (people.some(p => world.households[p.household]?.character !== p.character) || !people.some(p => p.household === leader)) return false;
+  world.settled.push({ action, step: result.step, round: world.round, attempt: result.attempt, winner: result.winner,
+    people: people.map(({ character, fate, wounds }) => ({ character, fate, wounds })) });
+  const fell = people.filter(p => p.fate === "fell").map(p => p.household), dead = fell.includes(leader);
+  const lives = (household: string) => people.some(p => p.household === household && p.fate === "survived");
+  const advance = (stage: typeof usurpationSteps[number]) => Object.assign(usurpation, { stage, attempts: 0, cast: [] });
+
+  // An ally who gives himself up is out of it, and the others try again without him.
+  const gaveUp = stage === "melee" && people.find(p => p.household !== leader && stands[p.household] === "assault" && p.fate === "surrendered");
+  if (gaveUp) {
+    stands[gaveUp.household] = "away";
+    alter(world, gaveUp.household, c => shamed(c, flightCost));
+    usurpation.cast = [];
+    // (this attempt is over, though its step is not)
+    usurpation.attempts++;
+    return true;
+  }
+  tell(world, { kind: "stormed", household: leader, stage, won, fell: fell.filter(h => h !== "lord").map(h => person(world, h)) });
+  if (stage === "battle") {
+    // (the lord's own losses change nothing, as in RP)
+    for (const household of peers(world)) {
+      const lost = result.forces?.find(f => f.owner === household)?.lost ?? 0, leads = household === leader || household === usurpation.commander;
+      alter(world, household, c => bereft(leads ? commanded(c, result.winner === (household === leader ? "assault" : "defense")) : c, lost));
+    }
+    if (won) advance("melee");
+    else fail(world, false);
+    return true;
+  }
+  for (const household of fell) if (household !== "lord") {
+    succeed(world, household);
+    if (household !== leader) stands[household] = "away";
+  }
+  if (stage === "melee") {
+    usurpation.wounded = people.filter(p => p.wounds > 0 && p.fate === "survived").map(p => p.household);
+    const next = [leader, ...peers(world).filter(h => stands[h] === "assault")].find(lives);
+    if (!won || !next) fail(world, dead);
+    else {
+      usurpation.leader = next;
+      advance("duel");
+    }
+    return true;
+  }
+  if (won || fell.includes("lord")) reignEnds(world, dead ? undefined : leader);
+  else fail(world, dead);
+  return true;
+}
+/** The castle stands. Whoever led the assault dies, and whoever followed him is disgraced. `dead`: he already is. */
+function fail(world: World, dead: boolean) {
+  const { leader, stands } = world.usurpation!;
+  if (!dead) {
+    tell(world, { kind: "executed", household: leader });
+    succeed(world, leader);
+  }
+  for (const household of peers(world)) if (household !== leader) {
+    if (stands[household] === "assault") alter(world, household, c => shamed(c, flightCost));
+    if (stands[household] === "defense") alter(world, household, c => honored(c, helpHonor));
+  }
+  delete world.usurpation;
+}
+/** The lord is dead. RP makes the usurper a daimyo at once. Here that is the end, until there are promotions (milestone 5). */
+function reignEnds(world: World, victor?: string) {
+  const { stands, lent } = world.usurpation!;
+  head(world, "lord").died = world.round;
+  if (victor) {
+    for (const household of peers(world)) if (household !== victor && stands[household] === "assault") shift(world, "debt", household, victor, debtFor(lent[household]));
+    world.victor = victor;
+    tell(world, { kind: "usurped", household: victor });
+  } else tell(world, { kind: "died", household: "lord" });
+  world.over = true;
+  world.orders = {};
+  delete world.usurpation;
+  delete world.resolving;
+}
+
 /** The round is over. */
 function pass(world: World) {
   const reign = reignOf(world);
@@ -324,18 +529,28 @@ function change(before: Skills, after: Skills): Partial<Skills> {
   return Object.fromEntries(skills.filter(s => after[s] !== before[s]).map(s => [s, after[s] - before[s]]));
 }
 
+/** Which fight is under way, if any: its action and step. */
+export const fightId = ({ challenge, usurpation }: World) => challenge?.stage === "duel" ? challenge.action + ".0"
+  : usurpation && usurpation.stage !== "choose" ? usurpation.action + "." + usurpationSteps.indexOf(usurpation.stage) : undefined;
+
 /** What this player may know, or somebody who has no household yet. */
 export function view(world: World, player: string | undefined, here: (player: string) => boolean, covered: (player: string) => boolean,
   remaining: number | null): CampaignView {
   const houses = peers(world), own = player && householdOf(world, player), lord = world.offices.lord;
-  const ranks = assess(houses.map(h => head(world, h)), reignOf(world), tiesOf(world, houses));
-  const c = own ? head(world, own) : undefined, { challenge } = world;
+  const ranks = assess(houses.map(h => head(world, h)), reignOf(world), tiesOf(world, houses)).map(r => r.rank);
+  // (whoever took the lord's place is above all the others)
+  if (world.victor) {
+    const first = houses.indexOf(world.victor), passed = ranks[first];
+    ranks.forEach((rank, i) => { if (i === first) ranks[i] = 1; else if (rank < passed) ranks[i]++; });
+  }
+  const c = own ? head(world, own) : undefined, { challenge, usurpation } = world;
+  const fights = challenge?.stage === "duel" ? own && involved(challenge, own) : own && usurpation?.cast.includes(own);
   /** Everything he can do, with what it would change. */
-  const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" },
+  const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" }, { action: "usurp" }, { action: "visit", target: "lord" },
     ...(["visit", "challenge"] as const).flatMap(action => houses.map(target => ({ action, target })))];
   const options = (own: string, c: Character) => orders.flatMap((order): NonNullable<CampaignView["own"]>["options"] => {
     if (!open(world, own, order)) return [];
-    if (order.action === "visit" || order.action === "home") return [{ order, change: {} }];
+    if (order.action === "visit" || order.action === "home" || order.action === "usurp") return [{ order, change: {} }];
     if (order.action !== "challenge") return [{ order, change: change(c, perform(c, order.action)!) }];
     const debt = world.ties.find(t => t.from === order.target && t.to === own)?.debt ?? 0;
     return [{ order, change: change(c, debt ? shamed(c, 2 * debt) : c), refusal: refusalCost(c) }];
@@ -344,11 +559,14 @@ export function view(world: World, player: string | undefined, here: (player: st
     type: "state", world: world.id, province: world.province, round: world.round, over: world.over, remaining, planning: planning(world),
     challenge: challenge && { action: challenge.action, challenger: challenge.challenger, target: challenge.target, stage: challenge.stage },
     year: Math.floor(world.round / roundsInYear) + 1, turn: world.round % roundsInYear + 1, turns: roundsInYear,
-    lord: { name: world.households.lord.name + " " + world.characters[lord.holder].name, seat: world.holdings[lord.seat].name },
+    lord: { name: world.households.lord.name + " " + world.characters[lord.holder].name, seat: world.holdings[lord.seat].name, men: head(world, "lord").troops },
+    victor: world.victor,
+    usurpation: usurpation && { action: usurpation.action, usurper: usurpation.usurper, leader: usurpation.leader, stage: usurpation.stage,
+      stands: usurpation.stage === "choose" ? {} : usurpation.stands },
     households: houses.map((id, i) => {
       const h = world.households[id], his = head(world, id), p = h.player;
       return { id, name: h.name, character: his.name, years: Math.floor(his.age / 10), estate: world.holdings[homeOf(world, id)].name,
-        at: world.holdings[his.at].name, host: world.holdings[his.at].household, rank: ranks[i].rank,
+        at: world.holdings[his.at].name, host: world.holdings[his.at].household, rank: ranks[i],
         player: p && world.players[p].name, here: !!p && here(p), covered: !!p && covered(p), decided: !!world.orders[id],
         advantage: p ? undefined : h.advantage };
     }),
@@ -356,7 +574,8 @@ export function view(world: World, player: string | undefined, here: (player: st
       options: options(own, c), stakes: { flight: flightCost, lesson: duelLesson },
       insulted: challenge?.stage === "answer" && challenge.target === own
         ? { by: challenge.challenger, refusal: change(c, shamed(c, refusalCost(head(world, challenge.challenger)))) } : undefined,
-      duel: challenge?.stage === "duel" && involved(challenge, own) } : undefined,
+      asked: unasked(world).includes(own) ? { men: lends(c), reward: helpHonor, shame: flightCost } : undefined,
+      fight: fights ? fightId(world) : undefined } : undefined,
     news: world.news.filter(n => !n.private || n.household === own).slice(-30),
   };
 }

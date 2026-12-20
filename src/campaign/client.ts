@@ -49,6 +49,11 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     },
     signal,
   });
+  el("leave").addEventListener("click", e => {
+    if (!visit) return;
+    e.preventDefault();
+    visit.leave();
+  }, { signal });
   for (const [id, action] of [["fight-ready", enter], ["fight-pause", enter], ["fight-back", enter],
     ["fight-resign", () => { if (confirm("Surrender? This step ends, and it counts.")) send({ act: "surrender" }); }]] as const)
     el(id).onclick = () => {
@@ -58,6 +63,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
 
   const command = (control: BattleControl) => send({ battle: control });
   function battleKey(code: string) {
+    if (visit && (state?.phase === "over" || !me()) && /Enter$/.test(code)) return visit.leave();
     if (!field || state?.phase !== "fight" || me()?.part !== "commander") return;
     if (!field.live) {
       if (code === "Enter" || code === "NumpadEnter") command({ type: "ready" });
@@ -65,7 +71,8 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       if (code === "ArrowDown") command({ type: "previous" });
       if (code === "ArrowLeft" || code === "ArrowRight") command({ type: "mirror" });
     } else if (code === "Space") enter();
-    else if (code === "KeyR" && battle && !battle.retreat && confirm("Withdraw your army? You lose the field and save your men.")) {
+    else if (code === "KeyR" && battle && !battle.retreat && confirm("Withdraw your army? You lose the field and save your men." +
+        (visit && me()?.side === "assault" ? " The assault has failed then, and you pay for it with your life." : ""))) {
       command({ type: "withdraw" });
       battle.retreat = true;
     }
@@ -91,9 +98,12 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     return winner === null ? "Nobody won" : side === undefined ? list(state!.people.filter(p => p.side === winner)) + " won" : side === winner ? "Victory" : "Defeat";
   }
   function account({ participants, forces, guards }: EncounterResult) {
-    return participants.map((p, i) => (i ? name(p).replace("You", "you") : name(p)) + " " + p.fate).join(", ") + "." +
+    // (of an earlier step perhaps, with people who have no part in this one)
+    const who = (p: EncounterResult["participants"][0]) => p.character === state!.character ? "You" : p.name ?? called(p);
+    const owner = (household: string) => participants.filter(p => p.household === household).map(who)[0] ?? (household === "lord" ? "the lord" : household);
+    return participants.map((p, i) => (i ? who(p).replace("You", "you") : who(p)) + " " + p.fate).join(", ") + "." +
       (guards?.felled ? " " + guards.felled + " guards felled." : "") +
-      (forces ? " Men lost: " + forces.map(f => f.lost + " of " + f.troops + " (" + f.owner + ")").join(", ") + "." : "");
+      (forces ? " Men lost: " + forces.map(f => f.lost + " of " + f.troops + " (" + owner(f.owner) + ")").join(", ") + "." : "");
   }
   const link = (player: string) => {
     const url = new URL(location.href);
@@ -143,18 +153,19 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       el("rank").textContent = !over && !live ? "Deployment" : heading;
       for (const side of ["red", "blue"]) {
         const yours = side === color;
-        el(side + "-label").textContent = yours ? commander ? "You" : "Yours" : named(enemy?.character ?? side);
+        el(side + "-label").textContent = yours ? commander ? "You" : "Yours" : enemy ? called(enemy) : named(side);
         el(side + "-men").title = yours ? "Your troops" : "Visible enemy troops";
       }
       el("connection").textContent = phase === "stopped" ? stopped : over && result ? account(result)
-        : !connected || away.length ? absent : live ? paused ? "Orders queued until resume" : "Against " + named(enemy?.character ?? "")
-        : named(enemy?.character ?? "") + (field.otherReady ? " is ready" : " is deploying");
+        : !connected || away.length ? absent : live ? paused ? "Orders queued until resume" : "Against " + (enemy ? called(enemy) : "")
+        : (enemy ? called(enemy) : "") + (field.otherReady ? " is ready" : " is deploying");
       const invite = el("open-opponent") as HTMLAnchorElement, guest = away.find(p => p.player);
       invite.hidden = !guest || !connected;
       if (guest) invite.href = invite.textContent = link(guest.player!);
       el("invitation").hidden = el("rematch").hidden = true;
       el("match").hidden = el("leave").hidden = false;
-      el("leave").textContent = "Leave";
+      el("leave").hidden = !!visit && !over;
+      el("leave").textContent = visit ? "Back to your household ↵" : "Leave";
       el("match-actions").hidden = !live || over || !commander;
       el("pause").textContent = paused ? "Resume" : "Pause";
       (el("pause") as HTMLButtonElement).disabled = !!away.length;
@@ -176,9 +187,9 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       : phase === "over" && result ? account(result)
       : away.length ? absent + (visit && connected ? ". The AI takes over after a minute" : "")
       : phase === "gathering" ? (result ? "The step before: " + account(result) + " " : "") +
-        (visit && !own!.ready ? "Be ready within a minute and a half, or the AI fights for you. " : "") + (waiting.length ? list(waiting) + (waiting.length > 1 ? " are" : " is") + " not ready yet" : "Everyone else is ready")
+        (visit && own && !own.ready ? "Be ready within a minute and a half, or the AI fights for you. " : "") + (waiting.length ? list(waiting) + (waiting.length > 1 ? " are" : " is") + " not ready yet" : "Everyone else is ready")
       : paused ? own ? "Enter to go on" : "The others have paused"
-      : !own ? list(people) + " are fighting" + (visit ? ". The AI has taken your part" : "")
+      : !own ? list(people) + " are fighting" + (state!.relieved ? ". The AI has taken your part" : "")
       : kind === "duel" ? "Against " + list(enemies)
       : own.part === "guards" ? guard ? "You direct the marked guard" + (guard.wounds ? ", wounded" : "") +
           (state!.choices! > 1 ? ". Tab takes another" : "") : "Waiting until a guard in view is on the samurai’s track"
@@ -210,7 +221,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     (el("fight-pause") as HTMLButtonElement).disabled = !!away.length;
     el("fight-resign").textContent = "Surrender";
     const samurai = (some: Person[]) => some.filter(p => p.part !== "guards")[0];
-    el("fight-help").textContent = !own ? visit ? "You were away or not ready in time." : "You have no part in this fight. Its outcome will be told here." : kind === "duel" ? duelHelp(own.seat!)
+    el("fight-help").textContent = !own ? state!.relieved ? "You were away or not ready in time." : "You have no part in this fight. Its outcome will be told here." : kind === "duel" ? duelHelp(own.seat!)
       : !place ? "" : meleeHelp({ place, directs: own.part === "guards", owner: own.part === "owner",
         ally: allies.length ? list(allies) : undefined, enemy: samurai(enemies) && named(samurai(enemies).character) });
   }

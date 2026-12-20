@@ -28,6 +28,8 @@ export type EncounterState = {
   player: string;
   /** His own, unless he has no part in this step. */
   character?: string;
+  /** He had one, until the AI took it over. */
+  relieved?: boolean;
   id: StepId;
   kind: EncounterRequest["setup"]["kind"];
   mission?: number;

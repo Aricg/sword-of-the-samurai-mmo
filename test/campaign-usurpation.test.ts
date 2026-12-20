@@ -1,0 +1,299 @@
+// The fight for the lord's castle: who can take which part, what each step does to each career, and a host that restarts in between.
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { WebSocket } from "ws";
+import { campaignRoom, validCampaignMessage, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
+import { plan } from "../scripts/campaign/encounter.ts";
+import { openStore } from "../scripts/campaign/save.ts";
+import { callOff, claim, createWorld, decideUnseen, nextFight, open, order, release, resolve, settle, stand, unasked, unseen, view } from "../scripts/campaign/world.ts";
+import type { Seat } from "../scripts/play-server.ts";
+import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
+import type { EncounterState } from "../src/campaign/protocol.ts";
+import type { CampaignReply, CampaignView, Order, Stand, World } from "../src/campaign/world.ts";
+import { game, skip } from "./melee-run.ts";
+
+const houses = ["house-1", "house-2", "house-3", "house-4"];
+const head = (w: World, h: string) => w.characters[w.households[h].character];
+const nobody = () => false;
+/** house-1 marches on the castle. Everybody has 60 of everything and an even temper. */
+function risen(players = houses) {
+  const world = createWorld("w", 21, "Omi"), ids: Record<string, string> = {};
+  for (const h of players) {
+    const c = claim(world, "P" + h.at(-1), h);
+    assert.ok(typeof c !== "string");
+    ids[h] = c.player;
+  }
+  for (const h of houses) Object.assign(head(world, h), { honor: 60, troops: 60, swordsmanship: 60, generalship: 60, land: 60, temperament: 0 });
+  const all = (first: Order) => {
+    for (const h of houses) order(world, h, h === "house-1" ? first : { action: "rest" });
+    resolve(world);
+  };
+  assert.ok(!open(world, "house-1", { action: "usurp" }));
+  all({ action: "visit", target: "lord" });
+  assert.ok(open(world, "house-1", { action: "usurp" }) && !open(world, "house-1", { action: "visit", target: "lord" }) && !open(world, "house-1", { action: "recruit" }));
+  all({ action: "usurp" });
+  return { world, ids };
+}
+function choose(world: World, stands: Record<string, Stand>) { for (const [h, s] of Object.entries(stands)) stand(world, h, s); }
+/** `fates` by household, survived with no wounds if not named. */
+function ended(r: EncounterRequest, winner: string | null, fates: Record<string, [Fate, number]> = {}, lost = 0): EncounterResult {
+  return { ...r, kind: r.setup.kind, winner, participants: r.participants.map(({ household, character }) => {
+    const [fate, wounds] = fates[household] ?? ["survived", 0];
+    return { household, character, fate, wounds };
+  }), ...r.setup.kind === "battle" && { forces: r.setup.forces.map(f => ({ ...f, lost })) } };
+}
+const parts = (r: EncounterRequest) => r.participants.map(p => [p.household, p.side, p.part, p.controller.by]);
+function step(world: World, winner: string | null, fates?: Record<string, [Fate, number]>, lost?: number) {
+  const request = nextFight(world, nobody);
+  plan(request); // (throws if the programs cannot play it)
+  const result = ended(request, winner, fates, lost);
+  assert.ok(settle(world, result));
+  assert.ok(!settle(world, result), "once only");
+  return request;
+}
+const news = (w: World, kind: string) => w.news.filter(n => n.kind === kind);
+
+test("everyone chooses in private, and then the armies meet", () => {
+  const { world, ids } = risen();
+  const seen = (h?: string) => view(world, h && ids[h], () => true, nobody, 1);
+  assert.deepEqual([world.round, unasked(world), seen("house-1").own!.asked], [1, houses.slice(1), undefined]);
+  assert.deepEqual(seen("house-2").own!.asked, { men: 30, reward: 4, shame: 32 });
+  stand(world, "house-2", "assault");
+  assert.deepEqual([seen("house-3").usurpation!.stands, seen("house-2").own!.asked], [{}, undefined]);
+  assert.ok(!news(world, "sided").length);
+  assert.match(release(world, ids["house-2"]) as string, /castle/);
+  choose(world, { "house-3": "defense", "house-4": "away" });
+  assert.deepEqual([world.usurpation!.stage, world.usurpation!.lent, seen().usurpation!.stands["house-3"]], ["battle", { "house-2": 30, "house-3": 30 }, "defense"]);
+  order(world, "house-4", { action: "drill" });
+  assert.equal(seen("house-4").planning, 2);
+
+  const request = nextFight(world, nobody);
+  assert.deepEqual(parts(request), [["house-1", "assault", "commander", "human"], ["house-2", "assault", "ally", "human"], ["house-3", "defense", "commander", "human"]]);
+  assert.ok(request.setup.kind === "battle" && request.setup.castle && request.setup.forces.map(f => f.owner + f.troops).join() === "house-160,lord122,house-230,house-330");
+  assert.deepEqual([seen("house-1").own!.fight, seen("house-3").own!.fight, seen("house-4").own!.fight], ["1.0", "1.0", undefined]);
+  // Without a player who defends him the lord leads his men himself, and a late one's are led by nobody else.
+  const gone = nextFight(structuredClone(world), p => p === ids["house-3"]);
+  assert.deepEqual(parts(gone).slice(2), [["lord", "defense", "commander", "ai"], ["house-3", "defense", "ally", "ai"]]);
+});
+
+test("with an ally and a defender: battle, castle, duel, and the reign ends", () => {
+  const { world, ids } = risen();
+  choose(world, { "house-2": "assault", "house-3": "defense", "house-4": "away" });
+  step(world, "assault", {}, 10);
+  const changed = (h: string) => [head(world, h).troops, head(world, h).generalship];
+  assert.deepEqual(houses.map(changed), [[50, 64], [50, 60], [50, 56], [60, 60]]);
+  assert.equal(head(world, "lord").troops, 122);
+  // A restart between steps, and before the result of the one under way.
+  let copy: World = JSON.parse(JSON.stringify(world));
+  const first = nextFight(copy, nobody), second = nextFight(copy, nobody);
+  assert.deepEqual([first.step, first.attempt, second.attempt, second.seed], [1, 0, 1, first.seed]);
+  assert.ok(!settle(copy, ended(first, "assault")));
+  assert.deepEqual(parts(step(world, "assault", { "house-1": ["survived", 1] })), [["house-1", "assault", "intruder", "human"], ["house-2", "assault", "intruder", "human"]]);
+  const duel = step(world, "assault", { "house-1": ["survived", 3], lord: ["fell", 4] });
+  assert.deepEqual([parts(duel), duel.participants.map(p => !!p.wounded)], [[["house-1", "assault", "fighter", "human"], ["lord", "defense", "fighter", "ai"]], [true, false]]);
+  assert.deepEqual([world.over, world.victor, world.usurpation, world.resolving, head(world, "lord").died], [true, "house-1", undefined, undefined, 1]);
+  assert.equal(world.ties.find(t => t.from === "house-2" && t.to === "house-1")!.debt, 15);
+  const end = view(world, ids["house-4"], () => true, nobody, null);
+  assert.equal(end.households[0].rank, 1);
+  assert.deepEqual(end.households.map(h => h.rank).sort(), [1, 2, 3, 4]);
+  assert.deepEqual(world.settled.map(s => [s.action, s.step, s.winner]), [[1, 0, "assault"], [1, 1, "assault"], [1, 2, "assault"]]);
+});
+
+test("a failure anywhere costs the usurper his life, his allies their honor, and serves the lord's men", () => {
+  for (const at of [0, 1, 2]) for (const fate of ["survived", "fell", "withdrew", "surrendered"] as Fate[]) {
+    if (!at && fate === "fell") continue;
+    const { world, ids } = risen();
+    choose(world, { "house-2": "assault", "house-3": "defense", "house-4": "away" });
+    for (let i = 0; i < at; i++) step(world, "assault");
+    step(world, fate === "survived" ? null : "defense", { "house-1": [fate, 0] });
+    assert.equal(world.usurpation, undefined);
+    assert.deepEqual(houses.map(h => world.households[h].character), ["house-1-2", "house-2-1", "house-3-1", "house-4-1"], at + fate);
+    assert.deepEqual(houses.slice(1).map(h => head(world, h).honor), [28, 64, 60]);
+    assert.equal(news(world, "executed").length, +(fate !== "fell"));
+    assert.ok(!world.over && world.households["house-1"].player === ids["house-1"]);
+    resolve(world);
+    assert.equal(world.round, 2);
+  }
+});
+
+test("an ally can go on alone, give up or fall without ending it for the others", () => {
+  const { world } = risen();
+  choose(world, { "house-2": "assault", "house-3": "assault", "house-4": "defense" });
+  step(world, "assault");
+  // house-2 gives up: the same step again, with house-3.
+  step(world, null, { "house-2": ["surrendered", 0] });
+  assert.deepEqual([world.usurpation!.stage, world.usurpation!.stands["house-2"], head(world, "house-2").honor], ["melee", "away", 28]);
+  // The usurper falls in the castle, and house-3 reaches the lord wounded.
+  const again = step(world, "assault", { "house-1": ["fell", 2], "house-3": ["survived", 1] });
+  assert.deepEqual([again.attempt, parts(again)[1][0], world.usurpation!.leader, world.households["house-1"].character], [2, "house-3", "house-3", "house-1-2"]);
+  const duel = step(world, "assault", { lord: ["fell", 4] });
+  assert.ok(duel.participants[0].household === "house-3" && duel.participants[0].wounded);
+  assert.equal(world.victor, "house-3");
+
+  const other = risen().world;
+  choose(other, { "house-2": "assault", "house-3": "away", "house-4": "defense" });
+  step(other, "assault");
+  step(other, "assault", { "house-2": ["fell", 2] });
+  assert.deepEqual([other.usurpation!.leader, other.usurpation!.stands["house-2"], other.households["house-2"].character], ["house-1", "away", "house-2-2"]);
+  // Both fall in the duel: the reign ends with no victor.
+  step(other, null, { "house-1": ["fell", 4], lord: ["fell", 4] });
+  assert.deepEqual([other.over, other.victor, other.households["house-1"].character], [true, undefined, "house-1-2"]);
+});
+
+test("without allies a defender directs the castle's guards, and AI households take sides of their own", () => {
+  const { world } = risen(["house-1", "house-3"]);
+  Object.assign(head(world, "house-2"), { temperament: 1, honor: 70 });
+  Object.assign(head(world, "house-4"), { temperament: 1, honor: 40 });
+  stand(world, "house-3", "defense");
+  assert.deepEqual(world.usurpation!.stands, { "house-2": "defense", "house-3": "defense", "house-4": "assault" });
+  step(world, "assault");
+  // (a player's part goes before an AI's)
+  assert.deepEqual(parts(step(world, "assault"))[1], ["house-3", "defense", "guards", "human"]);
+  const alone = risen(["house-1"]).world;
+  assert.deepEqual([alone.usurpation!.stage, Object.values(alone.usurpation!.stands)], ["battle", ["away", "away", "away"]]);
+  step(alone, "assault");
+  assert.equal(nextFight(alone, nobody).participants.length, 1);
+  callOff(alone);
+  assert.ok(!alone.usurpation && head(alone, "house-1").at === "estate-1");
+  for (const bad of [{ type: "stand", usurpation: 1, stand: "x" }, { type: "stand", stand: "away" }, { type: "order", round: 0, order: { action: "usurp", target: "lord" } }])
+    assert.ok(!validCampaignMessage(bad));
+});
+
+test("what no player has a hand in is decided at once, by dice", () => {
+  const ends = { victor: 0, battle: 0, melee: 0, duel: 0 };
+  for (let seed = 0; seed < 200; seed++) {
+    const { world, ids } = risen(["house-1", "house-2"]);
+    world.seed = seed;
+    Object.assign(head(world, "house-1"), { troops: 128, generalship: 120, swordsmanship: 120 });
+    stand(world, "house-2", "assault");
+    const away = (p: string) => p === ids["house-1"];
+    // (somebody who only lends his men does not make it a fight to be played, his own way into the castle does)
+    assert.deepEqual([unseen(world, nobody), unseen(world, away)], [false, true]);
+    let steps = 0, stage = world.usurpation!.stage;
+    while (world.usurpation) {
+      stage = world.usurpation.stage;
+      assert.equal(unseen(world, away), stage === "battle" || (stage === "duel" && world.usurpation.leader === "house-1"));
+      decideUnseen(world);
+      steps++;
+    }
+    assert.ok(steps <= 3 && houses.every(h => head(world, h).troops >= 1 && head(world, h).troops <= 128));
+    if (world.over) ends.victor++;
+    else ends[stage as "duel"]++;
+  }
+  assert.ok(Object.values(ends).every(n => n > 10), JSON.stringify(ends));
+});
+
+// With connections and the native programs.
+const rooms: CampaignRoom[] = [], dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
+after(() => { for (const room of rooms) room.close(); });
+function host(file: string, times: Times) {
+  const room = campaignRoom(openStore(join(dir, file + ".json")), () => { throw new Error("no file"); }, () => game!, times);
+  rooms.push(room);
+  return room;
+}
+function connection(join: (socket: WebSocket) => Seat<any> | string) {
+  const messages: any[] = [], socket = { readyState: WebSocket.OPEN as number, bufferedAmount: 0, terminate() {}, close() { this.readyState = WebSocket.CLOSED; },
+    send(data: string | Uint8Array, done?: () => void) {
+      if (typeof data === "string") messages.push(JSON.parse(data));
+      if (done) setTimeout(done, 0);
+    } };
+  const seat = join(socket as unknown as WebSocket);
+  assert.ok(typeof seat !== "string", seat as string);
+  return { messages, seat, leave() {
+    socket.readyState = WebSocket.CLOSED;
+    seat.leave();
+  } };
+}
+function enter(room: CampaignRoom, credential: string) {
+  const { messages, seat, leave } = connection(s => room.join(s, { type: "join" }));
+  seat.receive({ type: "return", credential });
+  return { leave, seat, get now() { return messages.filter((r: CampaignReply) => r.type === "state").at(-1) as CampaignView; } };
+}
+function fighter(room: CampaignRoom, credential: string) {
+  const { messages, seat, leave } = connection(s => room.fights.join(s, { type: "join", credential }));
+  let seq = 0;
+  return { leave, battle: () => messages.filter(m => m.type === "battle").at(-1), get now() { return messages.filter(m => m.type === "state").at(-1) as EncounterState; },
+    send(action: object) {
+      const { id, character } = this.now;
+      seat.receive({ type: "input", ...id, character, seq: ++seq, ...action });
+    } };
+}
+async function until(test: () => unknown, what: string, ms = 15000) {
+  const limit = Date.now() + ms;
+  while (!test()) {
+    assert.ok(Date.now() < limit, "timed out: " + what);
+    await new Promise(r => setTimeout(r, 10));
+  }
+}
+/** Saved as the insult to the lord was about to be answered: two players, the usurper and a defender. */
+function begun(file: string) {
+  const world = createWorld(file, 42, "Omi"), keys: string[] = [];
+  for (const h of ["house-1", "house-2"]) {
+    const c = claim(world, h, h);
+    assert.ok(typeof c !== "string");
+    keys.push(c.credential);
+  }
+  for (const h of houses) Object.assign(head(world, h), { honor: 60, troops: 60, temperament: 0 });
+  head(world, "house-1").at = "castle";
+  order(world, "house-1", { action: "usurp" });
+  order(world, "house-2", { action: "rest" });
+  resolve(world);
+  writeFileSync(join(dir, file + ".json"), JSON.stringify(world));
+  return keys;
+}
+
+test("battle, castle and duel between two players, with a restart between the steps", { skip, timeout: 60000 }, async () => {
+  const keys = begun("chain"), times = { turn: 60_000, answer: 60_000, grace: 60_000 };
+  let room = host("chain", times), [a, b] = keys.map(k => enter(room, k));
+  assert.ok(b.now.own!.asked && !a.now.own!.asked && a.now.remaining! > 0);
+  b.seat.receive({ type: "stand", usurpation: 9, stand: "away" });
+  assert.equal(b.now.usurpation!.stage, "choose");
+  b.seat.receive({ type: "stand", usurpation: 1, stand: "defense" });
+  assert.deepEqual([a.now.own!.fight, b.now.own!.fight], ["1.0", "1.0"]);
+  let [one, two] = keys.map(k => fighter(room, k));
+  await until(() => one.battle() && two.battle(), "the battlefield");
+  assert.equal(one.battle().live, false);
+  one.send({ battle: { type: "ready" } });
+  two.send({ battle: { type: "ready" } });
+  await until(() => one.battle().live, "the battle");
+  two.send({ act: "surrender" });
+  await until(() => a.now.own!.fight === "1.1" && one.now.id.step === 1, "the castle");
+  assert.deepEqual([one.now.kind, one.now.people.map(p => p.part), one.now.result!.winner], ["melee", ["intruder", "guards"], "assault"]);
+
+  for (const p of [a, b]) p.leave();
+  room.close();
+  room = host("chain", times);
+  [a, b] = keys.map(k => enter(room, k));
+  [one, two] = keys.map(k => fighter(room, k));
+  assert.deepEqual([one.now.id.step, one.now.id.attempt, a.now.own!.fight], [1, 1, "1.1"]);
+  one.send({ act: "ready" });
+  two.send({ act: "ready" });
+  await until(() => one.now.phase === "fight", "the melee");
+  two.send({ act: "surrender" });
+  await until(() => one.now.id.step === 2, "the duel");
+  assert.deepEqual([one.now.people.map(p => [p.household, !!p.player]), two.now.character, b.now.own!.fight], [[["house-1", true], ["lord", false]], undefined, undefined]);
+  one.send({ act: "ready" });
+  await until(() => one.now.phase === "fight", "the duel's beginning");
+  one.send({ act: "surrender" });
+  await until(() => a.now.round === 1, "the end");
+  assert.ok(["executed", "succeeded"].every(kind => a.now.news.some(n => n.kind === kind && n.household === "house-1")));
+  assert.ok(!a.now.over && !a.now.usurpation && a.now.own!.household === "house-1" && b.now.own!.skills.honor === 64);
+});
+
+test("a commander who goes away: the battle begins again with the AI in his place", { skip, timeout: 60000 }, async () => {
+  const keys = begun("gone"), room = host("gone", { turn: 60_000, answer: 1500, grace: 400 }), [a, b] = keys.map(k => enter(room, k));
+  b.seat.receive({ type: "stand", usurpation: 1, stand: "defense" });
+  const [one, two] = keys.map(k => fighter(room, k));
+  await until(() => one.battle(), "the battlefield");
+  // (nobody readies: after a while the armies fight as they stand)
+  await until(() => one.battle().live, "the battle");
+  two.leave();
+  b.leave();
+  assert.ok(one.now.paused);
+  await until(() => one.now.id.attempt === 1 && one.now.phase === "fight", "the next attempt");
+  assert.deepEqual(one.now.people.filter(p => p.part === "commander").map(p => !!p.player), [true, false]);
+  assert.ok(a.now.usurpation!.stage === "battle" && a.now.own!.fight);
+});

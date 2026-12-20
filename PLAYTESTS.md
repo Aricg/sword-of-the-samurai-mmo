@@ -1,12 +1,11 @@
 # What people have to play
 
-These questions need a person, or a second computer. None of them blocks the [plan](MULTIPLAYER_PLAN.md): the mechanics are finished first.
-[HANDOFF.md](HANDOFF.md#campaign) says how everything plays. Take an item out once it is answered.
+These questions need a person or a second computer. See [how to play with others](README.md#play-with-others). Take an item out once it is answered.
 
 ## Two computers
 
 - A duel, a melee and an army skirmish over the LAN.
-- All six campaign encounter scenarios, one of them through to its duel. Only local tabs and two LAN profiles on one Mac have been tried.
+- All [scripted encounters](scripts/campaign/scenarios.ts), one of them through to its duel. Only local tabs and separate LAN profiles on one Mac have been tried.
 - The delay over a real network with several fights at once.
 
 ## Does it feel right?

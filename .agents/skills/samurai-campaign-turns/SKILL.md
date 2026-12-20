@@ -1,0 +1,15 @@
+---
+name: samurai-campaign-turns
+description: Change OpenSamurai seasonal orders, training, economy, rival decisions, rank calculations, action availability or turn resolution.
+---
+
+# Change a turn or campaign rule
+
+- `src/campaign/world.ts` contains shared types. `scripts/campaign/world.ts` changes authoritative state. Start at `offered` for what the page can submit, `open` for eligibility, `act` for actual effects and `view` for previews. Validate new wire forms in `scripts/campaign/campaign-room.ts`. Keep target checks and cost previews consistent if the target moves or changes hands.
+- Put independent math in `scripts/campaign/rules.ts`. For a home action trace `perform`, `foresee`, `likings` and `decide`. For rank follow `score`, `assess` and the caller's `tiesOf`. `steward` chooses for both unclaimed and late players. Only the former initiate hostile deeds. Use the existing seeded streams and preserve integer rounding.
+- `planning` can be one season ahead of `world.round`. `resolve` freezes orders into `resolving` and rotates the first household. `next` uses `touches` and `reserved` to let independent actions continue. For a new target or side effect include every affected household. `due` decides when to resume. `pass` advances time after all actions finish.
+- Send player-visible effects through `tell` and `view`. Add a typed news variant, order label and preview in `src/campaign/home.ts` as needed. Compare what the actor, target and unrelated observer see.
+
+## Verify
+
+Run `node --import tsx --test test/campaign-rules.test.ts test/campaign-world.test.ts test/campaign-affairs.test.ts`. For original RP comparisons use `test/rp-oracle.c` and `make -f native/Makefile build/rp/oracle`. The comparison tests need the reference source and game data. Check for skips. Test a seeded round with one action delayed by a fight.

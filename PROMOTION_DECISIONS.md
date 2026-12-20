@@ -3,9 +3,8 @@
 **Decided on 2026-12-20 and built:** the [suggestion](#suggestion) below, as a trial. Who rises and
 how is in `ascend()`, the AI's succession in `replace()`
 ([scripts/campaign/world.ts](scripts/campaign/world.ts)), and the cuts are in `promoted()`
-([rules.ts](scripts/campaign/rules.ts)). The options are kept in case play shows
-that another is better. This belongs to
-[milestone 5](MULTIPLAYER_PLAN.md#5-full-campaign).
+([rules.ts](scripts/campaign/rules.ts)). The alternatives below explain the tradeoffs behind
+[the decision](#the-decision).
 
 ## What the original does
 
@@ -85,5 +84,4 @@ In every case name, age, debts and grudges can stay.
 - **What sets it off:** a player who takes the castle, or is first in rank when his lord dies. An AI
   who is first becomes lord, and the players serve on.
 - **The end:** 36 years after the players rise, when the first of the lords becomes daimyo.
-- **Phase two, not now:** supporting more than the present 16 players, and replacing the rules for
-  more than four as a whole ([plan](MULTIPLAYER_PLAN.md#phase-two-not-now)).
+- A province supports up to 16 players. Promotion applies across the province.

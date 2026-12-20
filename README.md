@@ -1,7 +1,44 @@
 # Sword of the Samurai MMO
 
-## Game data
+## Run locally
 
-The original *Sword of the Samurai* game files are available on the [Internet Archive](https://archive.org/search?query=title%3A%22Sword+of+the+Samurai%22). Extract the game files into `OpenSamurai-data/` at the repository root, alongside `package.json`. The development server loads them from there by default.
+Use Node.js, npm, Emscripten (`emcc`), Make and a C compiler. The build expects two local source snapshots alongside `package.json`, `OpenSamurai/source/` and `TacticalBlocksMk2/` (including `sim.ts`). Git ignores both directories. A fresh clone needs those snapshots before it can build.
 
-See [HANDOFF.md](HANDOFF.md) for build and development instructions.
+The original *Sword of the Samurai* game files are available on the [Internet Archive](https://archive.org/search?query=title%3A%22Sword+of+the+Samurai%22). Extract them into `OpenSamurai-data/` at the repository root. The dev server loads that folder by default. You can select another with `--game DIR`.
+
+```sh
+npm ci
+npm run wasm
+npm run dev
+```
+
+The dev server opens [Career Choices](http://localhost:5173/?play&career). Use `npm run dev -- --no-game` to try the solo folder picker. Solo saves live in the browser's IndexedDB.
+
+## Play with others
+
+Use a complete game folder on the host. For local play, open two tabs at the address the server prints and append the queries below.
+
+| Mode | Host command | Pages |
+| --- | --- | --- |
+| Army skirmish | `npm run dev -- --no-open` | `?skirmish=red` and `?skirmish=blue` |
+| Duel or melee | Same server | `?duel=red` and `?duel=blue`, or use `?melee=` with the same colors |
+| Scripted encounter | `npm run dev -- --no-open --encounter castle` | `?encounter=aki` and `?encounter=bun` |
+| Campaign | `npm run dev -- --no-open --campaign friends --province Omi --seed 7` | `?campaign` in each tab, with distinct player names |
+
+On a trusted local network, run `npm run lan` or `npm run lan -- --campaign friends`. Share the printed mode link including the code after `#`. Guests need only a browser. The LAN host uses plain HTTP and WebSocket, binds to a private IPv4 address on port 5174 by default and generates a new code on restart. Keep the development server local. Static `dist/` files alone cannot host multiplayer.
+
+On macOS, `./app.sh start --duel` opens both seats in Chrome. Substitute `--melee`, `--skirmish` or `--campaign friends`. Put `--lan` immediately after `start`, `status` or `stop` to manage the LAN server. Choose the campaign or [scripted encounter](scripts/campaign/scenarios.ts) when the server starts.
+
+### Controls
+
+- **Skirmish** — Choose a formation with the arrows and press Enter on both sides. Select units by number, click or box. Right-click or Ctrl-click to move or attack. S stops, F faces the front, minus strafes and Space pauses. R concedes. Use the wheel to zoom, Alt-drag to pan and V to cycle overlays.
+- **Duel and melee** — Enter readies or pauses, arrows move and Space attacks or interacts. Shift or Backspace parries in a duel. In a melee, choose allies, rivals or directed guards. Tab changes the guard you control.
+- **Campaign** — Claim a house, choose a seasonal order and use the Family and Hostages tabs for details. Select an order again to withdraw it. Walk with arrows, WASD or a click. Esc interrupts the route. Press Enter at a gate to visit. Space on a border arrow changes province. Return home walks to your gate.
+
+The host saves campaigns in `campaigns/NAME.json`. Resume with the same name and omit the initial province and seed. Rejoin from the same browser profile and server address with your player name. Closing a tab keeps your household. Giving it up makes it available to others.
+
+## Development
+
+Run `npm run wasm` after native edits, `npm test` for automated tests, `make -f native/Makefile test-field` for native battle checks, and `npm run build` for TypeScript and Vite. Browser smoke tests use installed Google Chrome.
+
+See the [task-specific skills](AGENTS.md), [promotion rules](PROMOTION_DECISIONS.md#the-decision), [playtest questions](PLAYTESTS.md) and [multiplayer review at `194e927`](MULTIPLAYER_REVIEW.md).

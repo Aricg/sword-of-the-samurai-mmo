@@ -1,6 +1,6 @@
 # OpenSamurai browser port
 
-get the existing single-player C game running in the browser.
+Use the [task index](AGENTS.md) to find the relevant project skill for solo or multiplayer work.
 
 ## Local references
 

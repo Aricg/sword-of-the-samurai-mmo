@@ -1,9 +1,9 @@
 # Multiplayer plan for OpenSamurai Browser
 
 **Start here:** [4A](#4a-campaign-warfare), after reading
-[what is done and what comes next](#continue-here-for-4a). Last finished work:
-the AI goes on in the middle of a melee or battle for a player who stays away,
-so no step has to begin again.
+[what is done and what comes next](#continue-here-for-4a). Players and AI can now
+[walk the starting province](#walking-the-starting-province), visit estates
+and meet on the road. [Controls and play instructions](HANDOFF.md#campaign).
 Murders, raids and the fight for the lord's castle have been tested with scripts
 and in Chrome, but people have not played them yet. Do that first: the
 timers and the pace are guesses. Step 5 of [3A](#continue-here) needs two computers.
@@ -36,7 +36,7 @@ as the adapters improve.
 | [2. Melee](#2-standalone-melee) ✅ playable | Two allies, two enemies or a samurai against directed guards | Each player controls their own role and the mission resolves |
 | [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
-| [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, travel, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
+| [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, province map, road meetings, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
 | [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, rescue waits for families | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
@@ -316,7 +316,7 @@ and the turn order pointing at the wrong people.
   Record service to a lord, favor, debts, hostages, alliances and rivalries
   separately. A promotion changes office, an heir changes character, and a
   reconnect changes socket. All three preserve the household.
-- [ ] (Home, rides, challenges, standings and news done. No travel map yet.)
+- [x] (Starting province, four households.)
   Render each player's home options, status scroll, travel map, messages
   and available actions from their own view. Show who shares their lord,
   who is AI-controlled and where the nearest rivals live. Keep private orders,
@@ -358,7 +358,7 @@ and the turn order pointing at the wrong people.
   and deadlines. Use AI for missed decisions, including challenge responses.
   Recheck targets and costs at resolution. If an earlier action invalidates
   a choice, offer a replacement without charging twice.
-- [ ] (Ages, the reign, rides and duels done. No action here has a cooldown yet.)
+- [ ] (Ages, the reign, walking and duels done. Action cooldowns remain.)
   Give peers equal opportunities. Preserve action durations and cooldowns.
   Advance age, family, events and reign timers once per world tick. Compare
   the pace with solo RP. Keep maps and planning available during a fight.
@@ -418,8 +418,9 @@ Still to show: people playing it.*
 
 **Departures from solo RP, on purpose.**
 
-- A ride takes a round and the insult the next one, for everyone. RP's rivals
-  need two turns too, but its player walks there within one.
+- Walking takes place during planning. Entering a new holding takes a round
+  and an insult there takes the next. Two travellers can challenge each other
+  in the current round. RP's player can walk to a rival and insult him in one turn.
 - The lord's favor moves 12 towards every challenger. RP does this for its player
   only.
 - Whoever falls dies. RP's player can be captured and released, depending on
@@ -428,7 +429,7 @@ Still to show: people playing it.*
   at 15 and with the family's advantage. His player keeps it. RP brings in a
   stranger, unless there is an heir. Heirs come with families in milestone 5.
 - Where RP depends on the difficulty, the AI here uses Katana's value.
-- The AI rides to its target's estate even if he is away. RP follows him.
+- The AI walks to its target's estate even if he is away. RP follows him.
 
 **Done in 4A: usurpation.** [How it plays](HANDOFF.md#campaign). Its state is
 `World.war`, its steps are cast by `nextStep()` and settled by
@@ -570,6 +571,25 @@ Repeat in reverse. Check that no previous assignment hides a legal choice.
 
 ## 4B. Expanded multiplayer
 
+### Walking the starting province
+
+- [x] Draw the campaign's province using the host's own RP routines and
+  game files. Keep the original map, walking frames and samurai portraits.
+  Add the current household names and colours, and mark the local samurai.
+- [x] Let people walk or pick a route while planning. Pace each step on
+  the host and save it before publishing. Only offer entry at the right
+  gate. Unclaimed rivals walk their visits and homeward trips too.
+- [x] Stop a route on meeting a traveller. Allow either party to pass or
+  challenge. Use the existing refusal and duel rules, with an outdoor arena.
+  Keep a traveller out of estate actions until he enters.
+
+`test/campaign-travel.test.ts` checks the routes between every pair of
+estates and castles in each of the 48 starting provinces, including Izumi's
+ferry. `test/campaign-room.test.ts` covers a saved journey and intercepting
+an AI. `test/campaign-smoke.ts --lan` plays a road meeting in Chrome.
+Each save still covers one province under one lord. Travel between provinces,
+additional households and other road events remain open.
+
 ### Place each arrival close enough to matter
 
 All 48 decoded 20×20 travel grids in the local `RP.CAT` contain
@@ -627,8 +647,7 @@ A second claim on a reserved castle must wait for the first chain to settle.
 
 ## 5. Full campaign
 
-1. Expand the home and travel actions to cover the 48 provinces, road
-   encounters, service, intrigue, courtship, family, hostages and rescue.
+1. Connect the 48 provinces and add more road encounters, service, intrigue, courtship, family, hostages and rescue.
    Track each action's availability, AI decision, costs and outcomes against
    `OpenSamurai/docs/FINDINGS.md` §5.14 and seeded RP runs.
 2. Add competing claims on a vacant office, succession crises and promotion

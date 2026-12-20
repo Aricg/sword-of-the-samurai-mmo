@@ -35,6 +35,7 @@ try {
   }
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   const bunHouse = (await state(bun)).own!.household, free = (await state(aki)).households.find(h => !h.player)!.id;
+  await aki.locator(`#campaign-gates [value="${free}"]`).click();
   await choose(aki, "visit " + free);
   await choose(bun, "rest");
   // (an AI may be out itself, or start a war of its own: the seed is one where neither happens)

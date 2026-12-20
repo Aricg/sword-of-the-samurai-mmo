@@ -4,12 +4,13 @@ import { availableParallelism } from "node:os";
 import { WebSocket } from "ws";
 import type { EncounterResult } from "../../src/campaign/encounter.ts";
 import type { EncounterMessage } from "../../src/campaign/protocol.ts";
+import { duration, near, route, seatOf, validCell, type ProvinceMap } from "../../src/campaign/travel.ts";
 import { actions, stands, type Affair, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
 import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { affairOf, answer, awaited, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, householdOf, muster, nextFight, open, order, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view, warOf } from "./world.ts";
+import { affairOf, answer, awaited, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, householdOf, muster, nextFight, offered, order, peers, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view, walk, warOf } from "./world.ts";
 
 export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage> };
 export type Times = {
@@ -42,6 +43,7 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "return": return text(m.credential, 64);
     case "claim": return text(m.name, 20) && /^[\p{L}\p{N}][\p{L}\p{N} '_-]*$/u.test(m.name as string) && text(m.household, 40);
     case "order": return Number.isSafeInteger(m.round) && (m.order === null || validOrder(m.order));
+    case "walk": return Number.isSafeInteger(m.round) && validCell(m.from as number) && validCell(m.to as number);
     case "answer": return Number.isSafeInteger(m.challenge) && typeof m.accept === "boolean";
     case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never) && (m.inPerson === undefined || typeof m.inPerson === "boolean");
     case "release": case "leave": return true;
@@ -50,7 +52,7 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
 }
 
 /** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. */
-export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array): CampaignRoom {
+export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, map?: ProvinceMap): CampaignRoom {
   let world = store.load();
   if (!world) store.save(world = create());
   // (`player`: undefined until he has a household)
@@ -92,15 +94,52 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     for (const [socket, { player }] of seats) {
       const affair = concerning(world!, player && householdOf(world!, player)), since = affair && asked.get(affair.action);
       const until = affair ? since === undefined ? undefined : since + times.answer : decidedAt === undefined ? undefined : decidedAt + times.turn;
-      send(socket, view(world!, player, here, covered, until === undefined ? null : Math.max(0, until - Date.now()), action => queued.has(action)));
+      send(socket, view(world!, player, here, covered, until === undefined ? null : Math.max(0, until - Date.now()), action => queued.has(action), map));
     }
   }
   /** Changes a copy of the world, which takes its place once it is saved. A host that cannot save stays where it was. */
   function commit<T>(change: (world: World) => T): T {
     const next = structuredClone(world!), result = change(next);
+    if (result === false) return result; // refused step or superseded result
     store.save(next);
     world = next;
     return result;
+  }
+
+  const nextStep = new Map<string, number>(), met = new Set<string>();
+  const finishRound = (w: World) => resolve(w, map);
+  /** An AI's trip plays out during planning. Give a passing player time to stop and issue a challenge.
+   * A challenged traveller stays put through resolution. No clock runs while the campaign is empty. */
+  function travellers(roads: ProvinceMap): number {
+    let next = Infinity;
+    const now = Date.now(), houses = peers(world!);
+    for (const h of houses) {
+      const c = world!.characters[world!.households[h].character], trip = c.walk;
+      if (!trip?.to) { met.delete(h); continue; }
+      const company = houses.filter(other => {
+        const p = world!.households[other].player, otherTrip = world!.characters[world!.households[other].character].walk;
+        return h !== other && p && here(p) && otherTrip && near(trip.cell, otherTrip.cell);
+      });
+      if (!company.length) met.delete(h);
+      else if (!met.has(h)) {
+        met.add(h);
+        nextStep.set(h, now + 5000);
+      }
+      if (company.some(id => {
+        const order = world!.orders[id];
+        return order?.action === "challenge" && order.target === h;
+      })) continue;
+      let when = nextStep.get(h) ?? now;
+      if (when <= now) {
+        const cell = route(roads, trip.cell, seatOf(roads, trip.to))[0];
+        if (cell === undefined) continue;
+        if (!commit(w => walk(w, roads, h, trip.cell, cell, true))) continue;
+        when = now + duration(roads, trip.cell, cell);
+        nextStep.set(h, when);
+      }
+      next = Math.min(next, when);
+    }
+    return next;
   }
 
   /** Changes the world when nobody in particular asked for it, now or once it can be saved. */
@@ -144,15 +183,23 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       if (!left.length || Date.now() >= deadline) return proceed(w => affair.kind === "challenge" ? answer(w, undefined, action) : muster(w, true, action));
       next = Math.min(next, deadline, ...covers(left));
     }
+    if (map && !world!.resolving) {
+      try { next = travellers(map); }
+      catch (why) {
+        console.error("The journey could not be saved. Trying again.", why);
+        next = Date.now() + again;
+      }
+    }
     if (world!.resolving) {
-      if (due(world!)) return proceed(resolve);
+      if (due(world!)) return proceed(finishRound);
       decidedAt = undefined;
     } else if (!started()) decidedAt = undefined;
     else {
       decidedAt ??= Date.now();
       const deadline = decidedAt + times.turn, waiting = undecided().filter(p => !covered(p));
-      if (!waiting.length || Date.now() >= deadline) return proceed(resolve);
-      next = Math.min(next, deadline, ...covers(waiting));
+      if (!waiting.length || Date.now() >= deadline) {
+        if (next === Infinity) return proceed(finishRound);
+      } else next = Math.min(next, deadline, ...covers(waiting));
     }
     if (next < Infinity) timer = setTimeout(advance, Math.max(1, next - Date.now()));
     publish();
@@ -265,11 +312,17 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       if (typeof claimed === "string") return claimed;
       seat(socket, claimed.player);
       send(socket, { type: "welcome", credential: claimed.credential });
+    } else if (message.type === "walk") {
+      if (!map || !player || message.round !== planning(world!)) return;
+      const household = householdOf(world!, player)!, now = Date.now();
+      if (now < (nextStep.get(household) ?? 0)) return "Finish this step first.";
+      if (!commit(w => walk(w, map, household, message.from, message.to))) return "You cannot walk there now.";
+      nextStep.set(household, now + duration(map, message.from, message.to));
     } else if (message.type === "order") {
       // (a late one for the round before is expected around its end)
       if (!player || message.round !== planning(world!)) return;
       const household = householdOf(world!, player)!;
-      if (message.order && !open(world!, household, message.order)) return "You cannot do that now.";
+      if (message.order && !offered(world!, household, message.order, map)) return "You cannot do that now.";
       commit(w => order(w, household, message.order));
     } else if (message.type === "answer") {
       const challenge = challengeOf(world!, message.challenge);
@@ -296,6 +349,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     join(socket, input) {
       if (input.type !== "join") return "Join the campaign first.";
       seats.set(socket, {});
+      if (map) send(socket, map);
       publish();
       return {
         receive(message) {

@@ -1,6 +1,7 @@
 // The campaign's page: the household a player decides for, his lord's other samurai and what is told of them.
 import "./home.css";
 import { joinEncounter } from "./client.ts";
+import { overworld } from "./overworld.ts";
 import type { EncounterState } from "./protocol.ts";
 import { actions, campaignFightPath, campaignPath, sameOrder, type Action, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type HouseholdView, type News, type Order, type Person, type Skills, type Stand } from "./world.ts";
 
@@ -34,6 +35,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   let name = params.get("campaign") ?? "", deadline: number | undefined;
   const page = document.getElementById("campaign")!, player = el("player") as HTMLInputElement;
   const send = (message: CampaignMessage) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); };
+  const field = overworld(send, () => {
+    const gate = state?.own?.options.find(o => o.order.action === "visit" || o.order.action === "home");
+    if (gate) choose(gate.order);
+  });
 
   /** The address is this player's from now on: a reload brings him back. */
   function remember(who: string) {
@@ -47,7 +52,9 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const { own, households } = state!, mine = households.find(h => h.id === own!.household)!, home = mine.host === mine.id;
     const option = (order: Order) => own!.options.find(o => sameOrder(o.order, order));
     const rows: { order: Order; label: string; detail: string }[] = [];
-    if (!home) rows.push({ order: { action: "home" }, label: "Ride home", detail: "" }, { order: { action: "rest" }, label: "Wait here", detail: "" });
+    const mapped = own!.canWalk !== undefined;
+    if (option({ action: "home" })) rows.push({ order: { action: "home" }, label: mapped ? "Enter your estate" : "Ride home", detail: "1 season" });
+    if (!home) rows.push({ order: { action: "rest" }, label: "Wait here", detail: "" });
     if (option({ action: "usurp" })) rows.push({ order: { action: "usurp" }, label: "Take Lord " + state!.lord.name + "’s place by force", detail: "all your men, and your life" });
     else if (home) for (const action of actions) {
       const o = option({ action });
@@ -66,16 +73,22 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       const o = option({ action: "assassinate", target: h.id });
       if (o) rows.push({ order: o.order, label: "Murder " + family(h), detail: ["your life, or if he dies", changes(o.change)].filter(Boolean).join(": ") });
     }
+    const visits: typeof rows = [];
     for (const h of others) {
       const o = option({ action: "visit", target: h.id });
-      if (o) rows.push({ order: o.order, label: "Ride to " + family(h), detail: h.host === h.id ? h.estate : "he is away" });
+      if (o) visits.push({ order: o.order, label: mapped ? "Enter the " + h.name + " estate" : "Ride to " + family(h), detail: h.host === h.id ? "1 season" : "away · 1 season" });
     }
-    if (option({ action: "visit", target: "lord" })) rows.push({ order: { action: "visit", target: "lord" }, label: "Ride to Lord " + state!.lord.name, detail: state!.lord.seat });
-    return rows.map(row => ({ ...row, open: !!option(row.order) }));
+    if (option({ action: "visit", target: "lord" })) visits.push({ order: { action: "visit", target: "lord" }, label: mapped ? "Enter " + state!.lord.seat : "Ride to Lord " + state!.lord.name, detail: "1 season" });
+    if (mapped) rows.unshift(...visits);
+    else rows.push(...visits);
+    // A rival can leave while a challenge is still pending. The player can always withdraw it.
+    if (own!.order && !option(own!.order)) rows.unshift({ order: own!.order, label: "Withdraw order", detail: "no longer possible" });
+    return rows.map(row => ({ ...row, open: !!option(row.order) || sameOrder(own!.order, row.order) }));
   }
   function choose(order: Order) {
     const own = state?.own;
-    if (!own || !connected || !own.options.some(o => sameOrder(o.order, order))) return;
+    if (!own || !connected || (!sameOrder(own.order, order) && !own.options.some(o => sameOrder(o.order, order)))) return;
+    field.cancel();
     send({ type: "order", round: state!.planning, order: sameOrder(own.order, order) ? null : order });
   }
   const answer = (accept: boolean) => { if (state?.challenge) send({ type: "answer", challenge: state.challenge.action, accept }); };
@@ -143,8 +156,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       case "ill": return who + " has fallen ill.";
       case "worse": return who + " is getting worse.";
       case "died": return who + " has died.";
-      case "visited": return who + " rode to " + (n.to === "lord" ? castle : (mine(n.to) ? "your" : "the " + house(n.to).name) + " estate") + ".";
-      case "returned": return who + " rode home.";
+      case "visited": return who + " entered " + (n.to === "lord" ? castle : (mine(n.to) ? "your" : "the " + house(n.to).name) + " estate") + ".";
+      case "returned": return who + " returned home.";
       case "missed": return "You came to " + (n.raid ? "raid " : n.murder ? "murder " : "insult ") + him + ", but he had left.";
       case "refused": return him[0].toUpperCase() + him.slice(1) + " insulted " + (who === "You" ? "you" : who) + ", who pretended not to hear. The whole province knows.";
       case "parted": return "The duel between " + (who === "You" ? "you" : who) + " and " + him + " did not take place.";
@@ -229,11 +242,15 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
 
   const fate = ({ flight, lesson }: { flight: number; lesson: number }) => "The fourth wound kills, and a kinsman with skills of his own takes over the house. " +
     "Whoever flees or surrenders lives, and loses " + flight + " honor. The winner gains " + lesson + " swordsmanship, and a loser who lives loses as much.";
+  let lastActions = "", lastOpen = "";
   function render() {
     const { own, households, lord, year, turn, turns, news, province } = state!, mine = households.find(h => h.id === own?.household);
+    const location = (h: HouseholdView) => h.host === "lord" ? lord.seat :
+      !page.classList.contains("mapped") ? h.at : households.find(other => other.id === h.host)!.name + " estate";
     page.hidden = !!bout;
+    field.update(state!, connected && !bout);
     document.title = (mine ? family(mine) + " · " : "") + "OpenSamurai campaign";
-    el("title").textContent = province;
+    el("title").textContent = province + " Province";
     el("date").textContent = "Year " + year + ", season " + turn + " of " + turns + " · under Lord " + lord.name + " of " + lord.seat;
     el("status").textContent = status();
     el("elsewhere").textContent = state!.over ? "" : state!.elsewhere.map(a => "Meanwhile: " + progress(a)).join(" ");
@@ -241,13 +258,16 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     el("claim").hidden = !!own || state!.over;
     if (own && mine) {
       el("name").textContent = family(mine);
-      el("about").textContent = mine.years + " years old, at " + (mine.host === mine.id ? mine.estate : place(mine.at)) + ", " + (ranks[mine.rank - 1] ?? mine.rank + "th") + " among the lord’s samurai";
+      el("about").textContent = mine.years + " years · " + (ranks[mine.rank - 1] ?? mine.rank + "th") + " in rank · " +
+        (mine.cell !== undefined ? "on the road" : mine.host === mine.id ? "at home" : location(mine));
       el("skills").replaceChildren(...skills.flatMap(([s, label]) => {
         const bar = make("i");
         bar.style.setProperty("--of", own.skills[s] / 1.28 + "%");
         return [make("dt", label), bar, make("dd", String(own.skills[s]))];
       }));
-      el("question").textContent = state!.over ? "The campaign is over" : own.order ? "You have decided" : state!.planning > state!.round ? "What will you do next season?" : "What will you do?";
+      el("question").textContent = state!.over ? "The campaign is over" : own.order ? "You have decided" : state!.planning > state!.round ? "Next season" :
+        mine.cell !== undefined ? own.options.some(o => o.order.action === "challenge") ? "Meeting on the road" : "On the road" :
+        mine.host === mine.id ? "At your estate" : location(mine);
       const { insulted, stakes } = own, loss = insulted ? changes(insulted.refusal) || "nothing left to lose" : "";
       const fresh = insulted && el("insult").hidden;
       el("insult").hidden = !insulted;
@@ -299,30 +319,43 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         "Each of the others can help you, help him or stay at home. If you win, the reign ends with you first. " : "") + (risky ? "He can ignore an insult or demand a duel. " + fate(stakes) : "") +
         (raid ? " A raid is a battle of your men against his, and each of the others can send men to either of you. It can only cost him men, as it can you. Whoever leads his army off the field loses " + stakes.flight + " honor." : "") +
         (murder ? " To murder him you find his room among his guards. If he wakes, or a player decides for him, he fights you himself. Nobody learns who did it, though a guest in the house may see you. You can leave at any time, but if you fall or surrender you die and everyone knows." : "");
-      // (the focus stays where it is, for the keyboard)
-      const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.value : "";
-      el("actions").replaceChildren(...rows.map(({ order, label, detail, open }, i) => {
-        const button = make("button", "", "", make("span", (i < 9 ? i + 1 : " ") + "  " + label), make("small", detail));
-        button.value = "target" in order ? order.action + " " + order.target : order.action;
-        button.disabled = !open || !connected;
-        button.ariaPressed = String(sameOrder(own.order, order));
-        button.onclick = () => choose(order);
-        return button;
-      }));
-      if (focus) el("actions").querySelector<HTMLButtonElement>(`[value="${CSS.escape(focus)}"]`)?.focus();
+      // A step elsewhere in the province must not replace a button under the pointer mid-click.
+      const key = JSON.stringify([connected, own.order, rows]);
+      if (lastActions !== key) {
+        lastActions = key;
+        const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.value : "";
+        el("actions").replaceChildren(...rows.map(({ order, label, detail, open }, i) => {
+          const button = make("button", "", "", make("span", (i < 9 ? i + 1 : " ") + "  " + label), make("small", detail));
+          button.value = "target" in order ? order.action + " " + order.target : order.action;
+          button.disabled = !open || !connected;
+          button.ariaPressed = String(sameOrder(own.order, order));
+          button.onclick = () => choose(order);
+          return button;
+        }));
+        if (focus) el("actions").querySelector<HTMLButtonElement>(`[value="${CSS.escape(focus)}"]`)?.focus();
+      }
     } else {
       const free = households.filter(h => !h.player);
-      el("open").replaceChildren(...free.map(h => {
-        const button = make("button", "", "", make("span", "House of " + h.name), make("small", "known for " + (h.advantage === "land" ? "its land" : skillNames[h.advantage!].toLowerCase())));
-        button.value = h.id;
-        button.disabled = !connected;
-        return button;
-      }));
-      if (!free.length) el("open").replaceChildren(make("p", "Every household has a player. You can watch until one is free."));
+      const key = JSON.stringify([connected, free.map(h => [h.id, h.name, h.advantage])]);
+      if (lastOpen !== key) {
+        lastOpen = key;
+        el("open").replaceChildren(...free.map(h => {
+          const button = make("button", "", "", make("span", "House of " + h.name), make("small", "known for " + (h.advantage === "land" ? "its land" : skillNames[h.advantage!].toLowerCase())));
+          button.value = h.id;
+          button.disabled = !connected;
+          return button;
+        }));
+        if (!free.length) el("open").replaceChildren(make("p", "Every household has a player. You can watch until one is free."));
+      }
     }
-    el("households").replaceChildren(...[...households].sort((a, b) => a.rank - b.rank).map(h => make("li", "", h === mine ? "own" : "",
-      make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over ? h.decided ? "decided" : "deciding" : ""),
-      make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : h.covered ? ", away: the AI decides" : ", away")) + " · " + (h.host === h.id ? h.estate : "visiting " + place(h.at)) + " · " + h.years + " years"))));
+    el("households").replaceChildren(...[...households].sort((a, b) => a.rank - b.rank).map(h => {
+      const item = make("li", "", h === mine ? "own" : "",
+        make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over ? h.decided ? "decided" : "deciding" : ""),
+        make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : h.covered ? ", away: the AI decides" : ", away")) + " · " +
+          (h.cell !== undefined ? "travelling" : h.host === h.id ? "at home" : "visiting " + place(location(h))) + " · " + h.years + " years"));
+      item.style.setProperty("--sash", field.colour(households.indexOf(h)));
+      return item;
+    }));
     el("messages").replaceChildren(...[...news].reverse().map(n => make("li", "", n.household === own?.household ? "own" : "",
       make("time", Math.floor(n.round / turns) + 1 + "." + (n.round % turns + 1) + " "), document.createTextNode(told(n)))));
   }
@@ -346,9 +379,11 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       // (the host closes a connection this page has already replaced)
       if (current !== socket) return;
       const reply: CampaignReply = JSON.parse(data);
+      if (reply.type === "province") return field.load(reply);
       if (reply.type === "error") return end(reply.message);
       if (reply.type === "welcome") return stored.set(keyOf(state!.world, name), secret = reply.credential);
       if (reply.type === "refused") {
+        field.cancel();
         if (reply.forget) {
           secret = null;
           stored.forget(keyOf(state!.world, name));

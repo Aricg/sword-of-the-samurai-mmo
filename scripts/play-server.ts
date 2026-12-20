@@ -12,6 +12,7 @@ import { campaignFightPath, campaignPath } from "../src/campaign/world.ts";
 import { playPath } from "../src/fight/protocol.ts";
 import { battleIcons } from "./battle-engine.ts";
 import { campaignRoom } from "./campaign/campaign-room.ts";
+import { provinceMap } from "./campaign/map.ts";
 import { provinces, type Province } from "./campaign/provinces.ts";
 import { encounterRoom } from "./campaign/room.ts";
 import { campaignFile, openStore } from "./campaign/save.ts";
@@ -41,7 +42,7 @@ export function chosenEncounter() {
 /** The options of a campaign (--campaign, --province, --seed), for a server that is told them by its environment. */
 export const campaignOptions = { campaign: "OPENSAMURAI_CAMPAIGN", province: "OPENSAMURAI_PROVINCE", seed: "OPENSAMURAI_SEED" } as const;
 /** The room of the campaign the host chose, going on from its file or begun as it was asked for. */
-function chosenCampaign(load: () => FightGame, icons?: Uint8Array): Room<any> & { fights?: Room<any> } {
+async function chosenCampaign(dir: string, load: () => FightGame, icons?: Uint8Array): Promise<Room<any> & { fights?: Room<any> }> {
   const { [campaignOptions.campaign]: name, [campaignOptions.province]: asked, [campaignOptions.seed]: number } = process.env;
   if (!name) return { valid: input => !!input && typeof input === "object" && "type" in input, close() {},
     join: () => "No campaign is under way here. The host starts one with --campaign NAME." };
@@ -53,8 +54,12 @@ function chosenCampaign(load: () => FightGame, icons?: Uint8Array): Room<any> & 
     const saved = store.load();
     if (saved && ((province && saved.province !== province) || (number && saved.seed !== Number(number))))
       throw new Error("The campaign " + name + " has begun in " + saved.province + " with seed " + saved.seed + ". Leave out --province and --seed to go on with it, or choose another name.");
-    const seed = number ? Number(number) : randomInt(1e9);
-    return campaignRoom(store, () => createWorld(name, seed, province ?? names[seed % names.length]), load, undefined, icons);
+    const seed = saved?.seed ?? (number ? Number(number) : randomInt(1e9));
+    const home = province ?? names[seed % names.length];
+    const map = dir !== "none" && existsSync(dir) ? await provinceMap(dir, saved?.province ?? home, seed) : undefined;
+    if (!map && saved && Object.values(saved.characters).some(c => c.walk && c.died === undefined))
+      throw new Error("This campaign has travellers on the map. Start it with the game's folder.");
+    return campaignRoom(store, () => createWorld(name, seed, home), load, undefined, icons, map);
   } catch (why) {
     store.close();
     throw why;
@@ -74,7 +79,7 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
   const icons = await battleIcons(dir).catch(why => { if (encounter) throw why; });
   const encounters = encounterRoom(() => game ??= loadGame(), icons || undefined);
   if (encounter) void host(encounters, encounter);
-  const campaign = chosenCampaign(() => game ??= loadGame(), icons || undefined);
+  const campaign = await chosenCampaign(dir, () => game ??= loadGame(), icons || undefined);
   const rooms: Record<string, Room<any>> = {
     [socketPath]: await skirmishRoom(lan),
     [playPath]: fightRoom(() => game ?? loadGame()),

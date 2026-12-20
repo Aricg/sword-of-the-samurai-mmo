@@ -63,6 +63,11 @@ $(OBJ)/meleeexe_core.o: $(MELEE)/.ready native/melee_versus.h $(wildcard $(SOURC
 $(OBJ)/host.o $(OBJ)/melee_versus.o: native/melee_versus.h
 $(OBJ)/melee_ai.o $(OBJ)/melee_versus.o: native/melee_ai.h
 
+# Travel uses RP’s own private drawing and catalog routines.
+$(OBJ)/rp_core.o: native/travel.c $(SOURCE)/rp_core.c $(wildcard $(SOURCE)/*.h)
+	@mkdir -p $(OBJ)
+	emcc $(CFLAGS) -c $< -o $@
+
 $(OBJ)/fieldwork.o: $(BATTLE)/.ready
 $(OBJ)/fieldwork.o: CFLAGS := -I $(BATTLE) $(CFLAGS)
 

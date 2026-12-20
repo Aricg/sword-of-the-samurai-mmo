@@ -1,6 +1,6 @@
 // The campaign's room with its players' connections faked: who decides, who is waited for, and what a restart keeps.
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -9,6 +9,8 @@ import { campaignRoom, validCampaignMessage, type CampaignRoom, type Times } fro
 import type { FightGame } from "../scripts/fight-engine.mjs";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
 import { createWorld } from "../scripts/campaign/world.ts";
+import { provinceMap } from "../scripts/campaign/map.ts";
+import type { ProvinceMap } from "../src/campaign/travel.ts";
 import type { CampaignMessage, CampaignReply, CampaignView, Order } from "../src/campaign/world.ts";
 
 const rooms: CampaignRoom[] = [];
@@ -16,8 +18,8 @@ after(() => { for (const room of rooms) room.close(); });
 const dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
 const long = { turn: 60_000, answer: 60_000, grace: 60_000 };
 const noGame = (): never => { throw new Error("no game"); };
-function host(file: string, times: Times = long, wrap = (s: Store) => s, load: () => FightGame = noGame) {
-  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), load, times);
+function host(file: string, times: Times = long, wrap = (s: Store) => s, load: () => FightGame = noGame, map?: ProvinceMap) {
+  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), load, times, undefined, map);
   rooms.push(room);
   return room;
 }
@@ -44,6 +46,42 @@ function enter(room: CampaignRoom) {
   };
 }
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead", { skip: !existsSync("OpenSamurai-data/RP.CAT") }, async () => {
+  const map = await provinceMap("OpenSamurai-data", "Omi", 42);
+  const start = () => host("road", long, undefined, noGame, map);
+  const room = start(), a = enter(room), b = enter(room), watching = enter(room);
+  const key = b.claim("Bun", "house-2");
+  a.claim("Aki", "house-1");
+  assert.deepEqual(a.last("province"), map);
+  b.decide({ action: "visit", target: "house-1" });
+  assert.equal(b.now.own!.order, undefined);
+  b.send({ type: "walk", round: 0, from: 269, to: 325 });
+  assert.equal(b.now.households[1].cell, undefined);
+  a.decide();
+  b.decide();
+  assert.equal(b.now.round, 1);
+  // The AI's second step would take it through Bun's gate. Meet it on the first.
+  assert.equal(b.now.households[2].cell, 290);
+  b.send({ type: "walk", round: 0, from: 269, to: 289 });
+  assert.equal(b.now.households[1].cell, undefined);
+  b.send({ type: "walk", round: 1, from: 269, to: 289 });
+  b.send({ type: "walk", round: 1, from: 289, to: 290 });
+  assert.match(b.last("refused")!.message, /step/);
+  const cells = [undefined, 289, 290, undefined];
+  assert.deepEqual(watching.now.households.map(h => h.cell), cells);
+  assert.equal(watching.now.own, undefined);
+  assert.ok(!JSON.stringify(watching.now.households).includes('"to"'));
+  room.close();
+  const again = start(), back = enter(again);
+  back.send({ type: "return", credential: key });
+  await pause(500);
+  assert.deepEqual(back.now.households.map(h => h.cell), cells);
+  assert.ok(back.now.own!.options.some(o => o.order.action === "challenge" && o.order.target === "house-3"));
+  back.send({ type: "walk", round: 1, from: 289, to: 269 });
+  assert.equal(back.now.households[1].host, "house-2");
+  again.close();
+});
 
 test("three players and the AI, whose household a fourth takes over; then a restart", () => {
   const room = host("four"), [a, b, c, d, e] = [1, 2, 3, 4, 5].map(() => enter(room));
@@ -156,7 +194,9 @@ test("a host that cannot save changes nothing", () => {
 });
 
 test("what is not a message of the campaign's", () => {
-  for (const bad of [null, {}, { type: "claim", name: "", household: "house-1" }, { type: "claim", name: "<b>", household: "house-1" }, { type: "claim", name: "x".repeat(21), household: "a" },
+  for (const bad of [null, {}, { type: "walk", round: 1, from: -1, to: 5 }, { type: "walk", round: 1, from: 3, to: 400 },
+    { type: "walk", round: 1, from: 3, to: 3.5 }, { type: "walk", from: 2, to: 3 },
+    { type: "claim", name: "", household: "house-1" }, { type: "claim", name: "<b>", household: "house-1" }, { type: "claim", name: "x".repeat(21), household: "a" },
     { type: "order", round: 0, order: { action: "win" } }, { type: "order", round: -0.5, order: { action: "rest" } }, { type: "order", round: 0 }, { type: "order", round: 0, order: { action: "rest", target: "a" } },
     { type: "order", round: 0, order: { action: "challenge" } }, { type: "answer", challenge: 1 }, { type: "return" }, { type: "return", credential: "x".repeat(65) }])
     assert.ok(!validCampaignMessage(bad), JSON.stringify(bad));

@@ -1,0 +1,305 @@
+// The host confirms each step. Only the path yet to walk, held keys and the animation between cells live here.
+import { canStep, col, duration, ferry, gateAt, near, route, row, seatOf, terrain, type Gate, type ProvinceMap } from "./travel.ts";
+import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
+
+const colours = ["#ff7770", "#71dfff", "#ffd456", "#e9a3ff"];
+const keys: Record<string, [number, number]> = {
+  ArrowUp: [0,-1], KeyW: [0,-1], ArrowRight: [1,0], KeyD: [1,0],
+  ArrowDown: [0,1], KeyS: [0,1], ArrowLeft: [-1,0], KeyA: [-1,0],
+};
+const directions = [7,0,1,6,4,2,5,4,3], stride = [0,1,2,3,2,1];
+const decode = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const center = (n: number) => ({ x: col(n)*16 + 8, y: row(n)*10 + 5 });
+type Point = { x: number; y: number };
+type Figure = Point & { cell: number; from: Point; since: number; time: number; direction: number };
+
+function artwork(map: ProvinceMap) {
+  const palette = decode(map.palette), walkers = decode(map.walkers), portraits = decode(map.portraits), pixels = decode(map.picture);
+  const expand = (v: number) => v << 2 | v >> 4;
+  function picture(data: Uint8Array, start: number, width: number, height: number, sash?: string) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d")!, pixels = ctx.createImageData(width, height);
+    for (let i = 0; i < width*height; i++) {
+      const c = data[start + i];
+      if (sash && !c) continue;
+      for (let k = 0; k < 3; k++) pixels.data[i*4+k] = sash && c === 14 ? parseInt(sash.slice(1+k*2, 3+k*2), 16) : expand(palette[c*3+k]);
+      pixels.data[i*4+3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return canvas;
+  }
+  return {
+    province: picture(pixels, 0, 320, 200),
+    pixels,
+    portraits: colours.map((_, i) => picture(portraits, i*6400, 64, 100)),
+    figures: colours.map(colour => Array.from({ length: 32 }, (_, frame) => picture(walkers, frame*18*14, 18, 14, colour))),
+  };
+}
+
+export function overworld(send: (m: CampaignMessage) => void, enter: () => void) {
+  const el = (id: string) => document.getElementById("campaign-" + id)!;
+  const canvas = el("map") as HTMLCanvasElement, ctx = canvas.getContext("2d")!;
+  const portrait = el("portrait") as HTMLCanvasElement;
+  const held = new Set<string>(), figures = new Map<string, Figure>();
+  let map: ProvinceMap, art: ReturnType<typeof artwork>, state: CampaignView, mine: HouseholdView | undefined;
+  let active = false, path: number[] = [], hover: number | undefined, pending = false;
+  let tap: string | undefined;
+  let frame = 0, next = 0, notice = "", labels = "", timer = 0;
+  const signs = new Map<HTMLButtonElement, { x: number; y: number; w: number; h: number }>();
+  const cellOf = (h: HouseholdView) => h.cell ?? seatOf(map, h.host);
+  const here = () => cellOf(mine!);
+  const walking = () => active && state.own?.canWalk && !document.getElementById("campaign")!.hidden;
+  const gateName = (g: Gate) => g.household === "lord" ? state.lord.seat : state.households.find(h => h.id === g.household)!.name + " estate";
+  const describe = (c: number) => {
+    const gate = gateAt(map, c);
+    return gate ? gateName(gate) : terrain(map.tiles[c]);
+  };
+  const nearby = () => mine?.cell === undefined ? [] : state.households.filter(h => h !== mine && h.cell !== undefined && near(h.cell, mine!.cell!));
+  function caption() {
+    if (!map || !state) return;
+    const company = nearby(), gate = mine && gateAt(map, here());
+    const passing = hover === undefined ? [] : state.households.filter(h => h !== mine && h.cell === hover);
+    const names = (people: HouseholdView[]) => people.map(h => h.name + " " + h.character).join(" and ");
+    const place = gate ? (mine?.cell === undefined ? "" : "At the gate of ") + gateName(gate) : mine ? describe(here()) : state.province + " Province";
+    el("location").textContent = (mine ? "You · " : "") + place +
+      (company.length ? "   /   You meet " + names(company) : path.length ? "   →   " + describe(path.at(-1)!) :
+        passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
+    el("directions").textContent = !mine ? "Choose a household to take the road." : state.over ? "The reign has ended." :
+      state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
+      notice || (path.length ? "Walking · Esc to stop" : gate && mine.cell !== undefined ? "Enter to visit · Arrows to walk on" :
+        company.length ? "Insult a rival or walk on." : "Arrows or WASD to walk · Click a gate or the ground");
+  }
+
+  // Keep the original stamps clear, including on maps with two estates only a few cells apart.
+  function signposts() {
+    const key = JSON.stringify([state.own?.household, state.households.map(h => h.name), state.province]);
+    if (labels === key) return;
+    labels = key;
+    signs.clear();
+    const used = map.gates.map(g => ({ x: g.x - 8, y: g.y - 7, w: 17, h: 24 }));
+    el("gates").replaceChildren(...map.gates.map((g, i) => {
+      const button = document.createElement("button"), lord = g.household === "lord";
+      button.type = "button";
+      button.value = g.household;
+      button.textContent = lord ? "Castle" : state.households[i].name;
+      button.setAttribute("aria-label", "Walk to " + gateName(g));
+      button.style.setProperty("--sash", colours[i] ?? "#ffefba");
+      const w = 11 + button.textContent.length*4.5, h = 10;
+      const choices = [[g.x, g.y-14], [g.x+w/2+10,g.y], [g.x-w/2-10,g.y], [g.x,g.y+23]];
+      const spots = choices.map(([cx, cy]) => ({ x: Math.max(1,Math.min(319-w,cx-w/2)), y: Math.max(1,Math.min(199-h,cy-h/2)), w, h }));
+      function overlap(p: typeof used[number]) {
+        const area = used.reduce((n, q) => n +
+          Math.max(0, Math.min(p.x+w,q.x+q.w)-Math.max(p.x,q.x)) * Math.max(0, Math.min(p.y+h,q.y+q.h)-Math.max(p.y,q.y)), 0);
+        // RP has already painted the province names and exits in black, white and dark blue.
+        let ink = 0;
+        for (let y = Math.floor(p.y); y < p.y+h; y++) for (let x = Math.floor(p.x); x < p.x+w; x++) {
+          const pixel = art.pixels[y*320+x];
+          if (pixel === 0 || pixel === 1 || pixel === 15) ink++;
+        }
+        return area * 10 + ink;
+      }
+      const spot = spots.sort((a,b) => overlap(a)-overlap(b))[0];
+      used.push(spot);
+      signs.set(button, spot);
+      button.style.left = (spot.x+w/2)/3.2 + "%";
+      button.style.top = (spot.y+h/2)/2 + "%";
+      button.onclick = () => go(g.cell);
+      button.onpointerenter = () => point(g.cell);
+      button.onpointerleave = () => point();
+      return button;
+    }));
+  }
+
+  function draw() {
+    if (!frame) frame = requestAnimationFrame(paint);
+  }
+  function paint(now: number) {
+    frame = 0;
+    if (!map || !state || document.getElementById("campaign")!.hidden) return;
+    ctx.drawImage(art.province, 0, 0);
+    if (walking()) {
+      for (const n of path) {
+        const p = center(n);
+        ctx.fillStyle = "#211510";
+        ctx.fillRect(p.x-2, p.y-2, 4, 4);
+        ctx.fillStyle = "#ffff55";
+        ctx.fillRect(p.x-1, p.y-1, 2, 2);
+      }
+      const target = path.at(-1) ?? hover;
+      if (target !== undefined) {
+        const p = gateAt(map, target) ?? center(target);
+        ctx.fillStyle = map.tiles[target] === 0xff ? "#aa0000" : "#17120d";
+        for (const x of [-1, 1]) for (const y of [-1, 1]) {
+          ctx.fillRect(p.x + x*10, p.y + y*8, -x*4, y);
+          ctx.fillRect(p.x + x*10, p.y + y*8, x, -y*4);
+        }
+      }
+    }
+    const obscured = new Set<HTMLButtonElement>();
+    for (const h of [...state.households].sort((a, b) => +(a === mine) - +(b === mine))) {
+      const i = state.households.indexOf(h), f = figures.get(h.id)!;
+      const t = f.time ? Math.min(1, Math.max(0,(now - f.since)/f.time)) : 1;
+      const x = Math.round(f.from.x + (f.x-f.from.x)*t), y = Math.round(f.from.y + (f.y-f.from.y)*t);
+      const pose = t < 1 ? stride[Math.floor(Math.max(0,now-f.since)/68) % 6] : 0;
+      if (t < 1) draw();
+      for (const [button, box] of signs) {
+        if (x+4 > box.x && x-4 < box.x+box.w && y+5 > box.y && y-5 < box.y+box.h) obscured.add(button);
+      }
+      ctx.fillStyle = "#343324";
+      ctx.fillRect(x-4, y+5, 9, 1);
+      ctx.drawImage(art.figures[i][4*f.direction + pose], x-9, y-7);
+      ctx.fillStyle = "#120f0b";
+      ctx.fillRect(x-4, y+6, 9, 3);
+      ctx.fillStyle = colours[i];
+      ctx.fillRect(x-3, y+7, 7, 1);
+      if (h === mine) {
+        // Point from the side so the marker never covers the gate.
+        const crowded = map.gates.some(g => x > g.x && x-g.x <= 22 && Math.abs(y-g.y) < 10) ||
+          [...figures.values()].some(o => o !== f && x > o.x && x-o.x <= 20 && Math.abs(y-o.y) < 10);
+        const side = x < 16 || (crowded && x < 304) ? -1 : 1;
+        for (let j = -4; j <= 4; j++) {
+          ctx.fillStyle = "#170e0c";
+          ctx.fillRect(x-15*side, y+j, (9-Math.abs(j))*side, 1);
+          if (Math.abs(j) < 4) {
+            ctx.fillStyle = "#ffff55";
+            ctx.fillRect(x-14*side, y+j, (6-Math.abs(j))*side, 1);
+          }
+        }
+      }
+    }
+    for (const button of signs.keys()) button.classList.toggle("obscured", obscured.has(button));
+  }
+
+  function stop() {
+    held.clear();
+    tap = undefined;
+    path = [];
+    notice = "";
+    caption();
+    draw();
+  }
+  function step() {
+    clearTimeout(timer);
+    if (!walking() || pending || !mine || (!held.size && !tap && !path.length)) return;
+    const from = here(), wait = next - performance.now();
+    if (wait > 0) { timer = window.setTimeout(step, Math.ceil(wait)); return; }
+    let to = path.shift();
+    if (held.size || tap) {
+      let dx = 0, dy = 0;
+      for (const key of held.size ? held : [tap!]) { dx += keys[key][0]; dy += keys[key][1]; }
+      tap = undefined;
+      if (!dx && !dy) return;
+      const across = ferry(map, from);
+      to = across >= 0 && Math.sign(across-from) === Math.sign(dx) && !dy ? across : from + Math.sign(dx) + Math.sign(dy)*20;
+    }
+    if (to === undefined || !canStep(map, from, to)) {
+      stop();
+      notice = "The way is blocked.";
+      return caption();
+    }
+    pending = true;
+    notice = "";
+    send({ type: "walk", from, to, round: state.planning });
+  }
+  function go(to: number) {
+    if (!walking()) return;
+    stop();
+    canvas.focus({ preventScroll: true });
+    if (here() === to) return enter();
+    path = route(map, here(), to);
+    if (!path.length) notice = "The way is blocked.";
+    caption();
+    draw();
+    step();
+  }
+  function point(cell?: number) {
+    if (hover === cell) return;
+    hover = cell;
+    caption();
+    draw();
+  }
+  function hit(e: MouseEvent) {
+    const rect = canvas.getBoundingClientRect(), x = (e.clientX-rect.left)*320/rect.width, y = (e.clientY-rect.top)*200/rect.height;
+    const gate = map.gates.find(g => Math.abs(g.x-x) <= 8 && Math.abs(g.y-y) <= 7);
+    return gate?.cell ?? Math.floor(y/10)*20 + Math.floor(x/16);
+  }
+  canvas.onpointermove = e => point(hit(e));
+  canvas.onpointerleave = () => point();
+  canvas.onclick = e => go(hit(e));
+  addEventListener("keydown", e => {
+    if (!map || !walking() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (e.code === "Escape") return stop();
+    if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+      if (!e.repeat && !pending) enter();
+      return;
+    }
+    if (!Object.hasOwn(keys, e.code)) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    canvas.focus({ preventScroll: true });
+    path = [];
+    held.add(e.code);
+    tap = e.code; // Remember a brief press while the preceding step is still playing.
+    step();
+  });
+  addEventListener("keyup", e => held.delete(e.code));
+  addEventListener("blur", stop);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+
+  return {
+    load(data: ProvinceMap) {
+      map = data;
+      art = artwork(data);
+      labels = "";
+      figures.clear();
+      document.getElementById("campaign")!.classList.add("mapped");
+      el("province").hidden = false;
+    },
+    cancel() { pending = false; stop(); },
+    update(s: CampaignView, enabled: boolean) {
+      if (!map) return;
+      const last = state, previous = mine, before = nearby().map(h => h.id);
+      state = s;
+      mine = s.households.find(h => h.id === s.own?.household);
+      active = enabled;
+      if (!walking() || last?.planning !== s.planning || previous?.id !== mine?.id) { pending = false; stop(); }
+      const now = performance.now();
+      for (const h of s.households) {
+        const cell = cellOf(h), old = figures.get(h.id), moved = old && old.cell !== cell;
+        // Two adjacent rows are closer than a figure is tall. Leave room to see both travellers.
+        const group = s.households.filter(o => cellOf(o) === cell ||
+          (h.cell !== undefined && o.cell !== undefined && Math.abs(h.cell-o.cell) === 20));
+        const g = gateAt(map, cell), p = g && (h.cell === undefined || g.cell === cell) ? { x:g.x, y:g.y+10 } : center(cell);
+        p.x = Math.max(8, Math.min(311, p.x + (group.indexOf(h) - (group.length-1)/2)*11));
+        p.y = Math.max(7, Math.min(190, p.y));
+        if (old && !moved && old.x === p.x && old.y === p.y) continue;
+        const time = moved && canStep(map, old.cell, cell) ? duration(map, old.cell, cell) : 0;
+        const dx = old ? Math.sign(col(cell)-col(old.cell)) : 0, dy = old ? Math.sign(row(cell)-row(old.cell)) : 0;
+        figures.set(h.id, { ...p, cell, time, since: now, from: time && old ? { x:old.x, y:old.y } : p, direction: directions[(dy+1)*3+dx+1] });
+        if (mine === h && moved) {
+          pending = false;
+          next = now + time;
+          if (held.size && g && gateAt(map, old.cell) !== g) stop();
+        }
+      }
+      if (nearby().some(h => !before.includes(h.id))) stop();
+      portrait.hidden = !mine;
+      if (mine) portrait.getContext("2d")!.drawImage(art.portraits[s.households.indexOf(mine)], 0, 0);
+      el("company").replaceChildren(...nearby().map(h => {
+        const i = s.households.indexOf(h), row = document.createElement("div"), name = document.createElement("strong");
+        row.style.setProperty("--sash", colours[i]);
+        name.textContent = h.name + " " + h.character;
+        row.append(art.portraits[i], name, document.createTextNode((h.player || "AI") + " · Rank " + h.rank));
+        return row;
+      }));
+      signposts();
+      for (const button of el("gates").querySelectorAll("button")) button.disabled = !walking();
+      caption();
+      draw();
+      step();
+    },
+    colour(i: number) { return colours[i]; },
+  };
+}

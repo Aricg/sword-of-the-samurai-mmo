@@ -2,6 +2,7 @@
 // Everything has an id of its own, so that a promotion, an heir or a new connection each changes one thing only.
 
 import type { Fate } from "./encounter.ts";
+import type { ProvinceMap } from "./travel.ts";
 
 export const campaignPath = "/campaign/1";
 /** Where its players fight, in the room of src/campaign/protocol.ts. */
@@ -28,8 +29,9 @@ export type Character = { name: string; household: string;
   honor: number; troops: number; swordsmanship: number; generalship: number; land: number;
   /** -1 cautious to 1 aggressive: how he decides when nobody does it for him. */
   temperament: number;
-  /** The holding where he is. */
+  /** The last holding entered. While walking he is outside it. Only the AI keeps a destination here. */
   at: string;
+  walk?: { cell: number; gate?: string; to?: string };
   /** What he has set out to do to somebody, if the AI decided it. */
   after?: Order;
   /** The round in which he fell. */
@@ -177,6 +179,7 @@ export type CampaignMessage =
   /** Back to the household he left, with the credential he was given. */
   | { type: "return"; credential: string }
   | { type: "claim"; name: string; household: string }
+  | { type: "walk"; round: number; from: number; to: number }
   /** For the round being planned. */
   | { type: "order"; round: number; order: Order | null }
   /** Whether he demands a duel for the insult. */
@@ -190,6 +193,8 @@ export type Skills = Pick<Character, "honor" | "troops" | "swordsmanship" | "gen
 export type HouseholdView = { id: string; name: string; character: string; years: number; estate: string;
   /** Where he is, and whose estate it is. */
   at: string; host: string;
+  /** Only those outside a holding have a position on the road. */
+  cell?: number;
   /** 1: first among the lord's samurai. */
   rank: number;
   /** Nobody: the AI. `here`: connected. `covered`: away for so long that the AI decides for now. */
@@ -214,6 +219,7 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   households: HouseholdView[];
   /** Whoever has a household. */
   own?: { household: string; skills: Skills; order?: Order;
+    canWalk?: boolean;
     /** What each would do to him now. Only those open to him. `refusal`: what ignoring his insult would cost the other. */
     options: { order: Order; change: Partial<Skills>; refusal?: number }[];
     /** He has been insulted, and this is what ignoring it does to him. */
@@ -228,6 +234,7 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   remaining: number | null;
   news: News[] };
 export type CampaignReply = CampaignView
+  | ProvinceMap
   | { type: "welcome"; credential: string }
   /** What he asked for was not done. He stays connected. */
   | { type: "refused"; message: string; forget?: boolean }

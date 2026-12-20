@@ -35,7 +35,9 @@ try {
   }
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   const { own, households } = await state(aki), free = households.find(h => !h.player)!.id, killer = households.find(h => h.id === own!.household)!;
+  await aki.locator(`#campaign-gates [value="${free}"]`).click();
   await choose(aki, "visit " + free);
+  await bun.locator(`#campaign-gates [value="${free}"]`).click();
   await choose(bun, "visit " + free);
   await choose(cho, "rest");
   await aki.locator("#campaign-risk").getByText("To murder him").waitFor();

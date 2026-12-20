@@ -244,7 +244,16 @@
     <p id="campaign-status" role="status"></p>
     <p id="campaign-elsewhere"></p>
   </header>
+  <section id="campaign-province" aria-label="Travel map" hidden>
+    <div id="campaign-field">
+      <canvas id="campaign-map" width="320" height="200" tabindex="0" aria-label="Walk with the arrow keys or WASD, or click the map" aria-describedby="campaign-directions"></canvas>
+      <div id="campaign-gates"></div>
+    </div>
+    <p id="campaign-location"></p>
+    <p id="campaign-directions"></p>
+  </section>
   <section id="campaign-own" aria-labelledby="campaign-name">
+    <canvas id="campaign-portrait" width="64" height="100" hidden></canvas>
     <h2 id="campaign-name"></h2>
     <p id="campaign-about"></p>
     <dl id="campaign-skills"></dl>
@@ -267,6 +276,7 @@
       <button id="campaign-stand-away">Stay at home<small></small></button>
     </div>
     <h2 id="campaign-question"></h2>
+    <div id="campaign-company"></div>
     <div id="campaign-actions"></div>
     <p id="campaign-risk" hidden></p>
     <p id="campaign-refused" role="alert"></p>

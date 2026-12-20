@@ -92,7 +92,7 @@ try {
   }
   await Promise.all([aki, dai].map(p => round(p, 2)));
 
-  // Aki rides to Bun and insults him: first he pretends not to hear, then he demands a duel.
+  // Aki walks to Bun and insults him: first he pretends not to hear, then he demands a duel.
   const all = [aki, bun, chie, dai], target = (await state(bun)).own!.household;
   const choose = async (p: Page, value: string) => {
     await p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
@@ -104,6 +104,7 @@ try {
     if (next) await Promise.all(all.map(p => round(p, next)));
   };
   const fight = (p: Page) => p.evaluate(() => (window.openSamurai as unknown as { encounter(): EncounterState }).encounter());
+  await aki.locator(`#campaign-gates [value="${target}"]`).click();
   await season("visit " + target, 3);
   await aki.locator("#campaign-risk").getByText("The fourth wound kills").waitFor();
   await aki.screenshot({ path: shots + "/campaign-visit.png" });
@@ -115,7 +116,12 @@ try {
   await bun.click("#campaign-refuse");
   await Promise.all(all.map(p => round(p, 4)));
   await chie.locator("#campaign-messages").getByText("pretended not to hear").waitFor();
-  await season("visit " + target, 5);
+  await aki.locator(`#campaign-gates [value="${target}"]`).click();
+  await aki.locator(`#campaign-actions [value="visit ${target}"]:enabled`).waitFor();
+  await aki.keyboard.press("Enter");
+  await aki.locator(`#campaign-actions [value="visit ${target}"][aria-pressed=true]`).waitFor();
+  for (const p of [bun, chie, dai]) await choose(p, "rest");
+  await Promise.all(all.map(p => round(p, 5)));
   await season("challenge " + target, 0);
   await bun.click("#campaign-accept");
   for (const p of [aki, bun]) await p.locator("#fight-ready").waitFor();
@@ -154,11 +160,43 @@ try {
   await dai.setViewportSize({ width: 390, height: 844 });
   await dai.screenshot({ path: shots + "/campaign-narrow.png", fullPage: true });
   await aki.screenshot({ path: shots + "/campaign.png" });
+  // On Tosa's map Aki steps east, reconnects on the road, then meets Bun coming north.
+  assert.equal(await aki.locator('#campaign-actions [value^="visit "]').count(), 0);
+  await aki.keyboard.press("ArrowRight");
+  const east = (p: Page) => p.waitForFunction(() =>
+    (window.openSamurai as unknown as { campaign(): CampaignView | undefined } | undefined)?.campaign()?.households[0].cell === 85);
+  await east(bun);
+  await aki.reload();
+  await east(aki);
+  await aki.locator("#campaign-own").waitFor();
+  const field = (await bun.locator("#campaign-map").boundingBox())!;
+  await bun.mouse.click(field.x + field.width * 5.5/20, field.y + field.height * 5.5/20);
+  await aki.locator("#campaign-location").getByText("You meet").waitFor();
+  await bun.locator("#campaign-location").getByText("You meet").waitFor();
+  await aki.locator("#campaign-company canvas").waitFor();
+  assert.equal((await state(aki)).households[1].cell, 105);
+  assert.equal(await aki.locator('#campaign-actions [value^="raid "]').count(), 0);
+  await aki.waitForTimeout(400);
+  await aki.screenshot({ path: shots + "/campaign-road.png" });
+  await choose(aki, "challenge " + target);
+  await choose(bun, "rest");
+  await choose(dai, "rest");
+  await bun.click("#campaign-refuse");
+  await Promise.all(all.map(p => round(p, 7)));
+  assert.equal((await state(bun)).households[1].cell, 105);
+  assert.equal((await state(aki)).households[0].host, (await state(aki)).own!.household);
+  // Quick successive key taps each get a step, even when the first one is still animating.
+  await bun.keyboard.press("s");
+  await bun.keyboard.press("w");
+  const bunAt = (cell: number) => aki.waitForFunction(n =>
+    (window.openSamurai as unknown as { campaign(): CampaignView }).campaign().households[1].cell === n, cell);
+  await bunAt(125);
+  await bunAt(105);
   dai.once("dialog", d => d.accept());
   await dai.click("#campaign-release");
   await dai.locator("#campaign-claim").waitFor();
   await aki.locator("#campaign-households").getByText(/^AI ·/).waitFor();
-  assert.equal(JSON.parse(readFileSync(join(campaigns, "smoke.json"), "utf8")).round, 6);
+  assert.equal(JSON.parse(readFileSync(join(campaigns, "smoke.json"), "utf8")).round, 7);
   assert.deepEqual(errors, []);
   console.log("Campaign pages passed" + (lan ? " on a LAN server." : "."));
 } finally {

@@ -33,7 +33,7 @@ const text = (value: unknown, most: number) => typeof value === "string" && valu
 function validOrder(input: unknown): input is Order {
   if (!input || typeof input !== "object") return false;
   const { action, target } = input as Record<string, unknown>;
-  return action === "visit" || action === "challenge" || action === "raid" || action === "assassinate" ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || actions.includes(action as never));
+  return action === "visit" || action === "challenge" || action === "raid" || action === "assassinate" ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || action === "court" || action === "retire" || actions.includes(action as never));
 }
 export function validCampaignMessage(input: unknown): input is CampaignMessage {
   if (!input || typeof input !== "object" || !("type" in input)) return false;

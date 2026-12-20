@@ -62,6 +62,9 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       const o = option({ action });
       rows.push({ order: { action }, label: labels[action], detail: o ? changes(o.change) : closed[action] });
     }
+    const bride = own!.bride, suit = option({ action: "court" }), heir = own!.family.find(r => r.heir), leave = option({ action: "retire" });
+    if (bride && suit) rows.push({ order: suit.order, label: "Ask for the bride’s hand", detail: "if nobody of higher rank does: " + changes(suit.change) });
+    if (heir && leave) rows.push({ order: leave.order, label: "Leave the house to " + heir.name, detail: changes(leave.change) });
     const others = households.filter(h => h !== mine);
     for (const h of others) {
       const o = option({ action: "challenge", target: h.id });
@@ -196,7 +199,13 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       case "executed": return who + " paid for it with " + (who === "You" ? "your" : "his") + " life.";
       case "dispersed": return (n.private ? "Your night at the house of " + him : him ? "The battle between " + (who === "You" ? "you" : who) + " and " + him : "The fight for " + castle) + " was never finished, and everyone went home.";
       case "usurped": return who + " killed Lord " + lord.name + " and took his castle.";
-      case "succeeded": return house(n.household).name + " " + n.by + " takes over the house of " + house(n.household).name + (mine(n.household) ? ". You decide for him now." : ".");
+      case "succeeded": return house(n.household).name + " " + n.by + (n.heir ? ", his heir," : "") + " takes over the house of " + house(n.household).name + (mine(n.household) ? ". You decide for him now." : ".");
+      case "retired": return who + " withdrew from the world and left the house to " + (who === "You" ? "your" : "his") + " heir, " + n.by + (who === "You" ? ". You decide for him now." : ".");
+      case "bride": return (n.daimyo ? "The daimyo" : who) + (who === "You" && !n.daimyo ? " look" : " looks") + " for a husband for a young lady of good family.";
+      case "courted": return "You asked for the bride’s hand.";
+      case "wed": return who + " married the bride, for land worth " + n.dowry + ".";
+      case "jilted": return "The bride went to " + name(n.by) + " and not to you.";
+      case "born": return who + (who === "You" ? " have" : " has") + " a " + (n.son ? "son" : "daughter") + ", " + n.child + (n.heir ? ", who will inherit the house." : ".");
       case "duelled": {
         const [first, second] = n.fates, people = [who, him[0].toUpperCase() + him.slice(1)];
         const fate = { fell: "fell", withdrew: "fled", surrendered: "surrendered", survived: "walked away" };
@@ -253,7 +262,20 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     return "";
   }
 
-  const fate = ({ flight, lesson }: { flight: number; lesson: number }) => "The fourth wound kills, and a kinsman with skills of his own takes over the house. " +
+  /** Who would take over his house. */
+  const successor = () => {
+    const heir = state!.own?.family.find(r => r.heir);
+    return heir ? "your heir " + heir.name : "a kinsman with skills of his own";
+  };
+  /** His family, and the bride he could have. A child is ten when RP begins to count, and an heir of fifteen can take over. */
+  function kin({ family, bride }: NonNullable<CampaignView["own"]>, castle: boolean): string {
+    const wife = family.find(r => r.kind === "wife"), children = family.filter(r => r !== wife);
+    const child = ({ name, heir, age }: typeof children[number]) => name + (heir ? age >= 150 ? " (your heir, " + Math.floor(age / 10) + ")" : " (your heir, of age in " + Math.ceil((150 - age) / 10) + (age >= 140 ? " year)" : " years)") : "");
+    const own = wife ? "Married to " + wife.name + (children.length ? " · " + children.map(child).join(", ") : " · no children") : "Unmarried, without an heir";
+    return own + (bride ? ". " + (castle ? "The daimyo" : "Lord " + state!.lord.name) + " looks for a husband for a lady whose father asks for land worth " + bride.dowry + ": ask for her " +
+      (castle ? "from here" : "in his castle") + " within " + bride.rounds + (bride.rounds === 1 ? " season" : " seasons") : "");
+  }
+  const fate = ({ flight, lesson }: { flight: number; lesson: number }) => "The fourth wound kills, and " + successor() + " takes over the house. " +
     "Whoever flees or surrenders lives, and loses " + flight + " honor. The winner gains " + lesson + " swordsmanship, and a loser who lives loses as much.";
   let lastActions = "", lastOpen = "";
   function render() {
@@ -272,6 +294,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       el("name").textContent = family(mine);
       el("about").textContent = mine.years + " years · " + (ranks[mine.rank - 1] ?? mine.rank + "th") + (mine.castle ? " among the lords · " : " in rank · ") +
         (mine.cell !== undefined ? "on the road" : mine.host === mine.id ? "at home" : location(mine)) + (mine.castle ? " · your land and men count five times a samurai’s" : "");
+      el("family").textContent = kin(own, !!mine.castle);
       el("skills").replaceChildren(...skills.flatMap(([s, label]) => {
         const bar = make("i");
         bar.style.setProperty("--of", own.skills[s] / 1.28 + "%");
@@ -327,7 +350,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       const rows = state!.over ? [] : choices(), risky = rows.some(r => r.order.action === "challenge");
       const revolt = rows.some(r => r.order.action === "usurp"), raid = rows.some(r => r.order.action === "raid"), murder = rows.some(r => r.order.action === "assassinate");
       el("risk").hidden = !(risky || revolt || raid || murder) || !!insulted || !!asked;
-      el("risk").textContent = (revolt ? "To take his place you must beat his army of " + lord.men + " men, find him in his castle and kill him in a duel. If any of it fails you die, and a kinsman takes over the house. " +
+      el("risk").textContent = (revolt ? "To take his place you must beat his army of " + lord.men + " men, find him in his castle and kill him in a duel. If any of it fails you die, and " + successor() + " takes over the house. " +
         "Each of the others can help you, help him or stay at home. If you win, the castle is yours" + (state!.tier === 1 ? ", and all the players rise with you. " : ". ") : "") + (risky ? "He can ignore an insult or demand a duel. " + fate(stakes) : "") +
         (raid ? " A raid is a battle of your men against his, and each of the others can send men to either of you. It can only cost him men, as it can you. Whoever leads his army off the field loses " + stakes.flight + " honor." : "") +
         (murder ? " To murder him you find his room among his guards. If he wakes, or a player decides for him, he fights you himself. Nobody learns who did it, though a guest in the house may see you. You can leave at any time, but if you fall or surrender you die and everyone knows." : "");
@@ -371,7 +394,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       const item = make("li", "", h === mine ? "own" : "",
         make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over ? h.decided ? "decided" : "deciding" : ""),
         make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : h.covered ? ", away: the AI decides" : ", away")) + " · " +
-          (h.cell !== undefined ? "travelling" : h.host === h.id ? "at home" : "visiting " + place(location(h))) + " · " + h.years + " years"));
+          (h.cell !== undefined ? "travelling" : h.host === h.id ? "at home" : "visiting " + place(location(h))) + " · " + h.years + " years" + (h.married ? ", married" : "") + (h.heir ? ", has an heir" : "")));
       item.style.setProperty("--sash", field.colour(h.look));
       return item;
     })]));

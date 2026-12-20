@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
+import type { Relative } from "../src/campaign/world.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { battleUnseen, commanded, assess, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeRaid, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
+import { battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeRaid, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -172,6 +173,84 @@ test("a murder among rivals ends as RP's dice have it", { skip }, () => {
     assert.deepEqual(left, numbers(shamed(all[a], murderShame)));
   });
   assert.ok(killed > 100 && killed < 300);
+});
+
+/** Somebody's wife, children and heir, as RP keeps them: two words each, for his name, whose house he is in, what he is and his age. */
+const kinsfolk = (): Relative[] => {
+  const family: Relative[] = [];
+  if (random(4)) family.push({ name: "", kind: "wife", age: between(150, 600) });
+  for (let n = family.length ? random(4) : 0; n--;) family.push({ name: "", kind: random(2) ? "son" : "daughter", age: between(100, 700) });
+  const son = family.find(r => r.kind === "son");
+  if (son) son.heir = true;
+  return family;
+};
+const withFamily = (): Rival => {
+  const c = person(), family = kinsfolk(), bonus = family.reduce((sum, r) => sum + (r.heir ? 8 : r.kind === "wife" ? 4 : 2), 0);
+  return { ...c, honor: c.honor + bonus, family };
+};
+const home = (all: Rival[]) => all.flatMap((c, i) => [working, master].map(block => `w ${block + i * size + 0x18} ` + Array.from({ length: 4 }, (_, k) => {
+  const r = c.family?.[k], word = r ? (r.age * 0x2000 + (r.heir ? 0x400 : r.kind === "wife" ? 0x1800 : r.kind === "daughter" ? 0x800 : 0) + i * 0x80 + k + 1) : 0;
+  return (word & 0xffff) + " " + (word >>> 16);
+}).join(" ")));
+
+test("honour with a family, and what an heir has of his father", { skip }, () => {
+  const cases = Array.from({ length: 400 }, () => ({ all: [withFamily(), person(), person(), person()], loss: between(-40, 40) }));
+  // (as character 0, its player: RP rolls a family for a rival's heir at once)
+  const answers = ask(cases.flatMap(({ all, loss }) => [...roster(all), ...home(all), `c 0x15680434 0 ${-loss}`, `r ${working + 0xe} 1`,
+    ...roster(all), ...home(all), "w 0x380 0", "c 0x133f1456 0 128 1", `r ${working + 0xe} 5`]));
+  let heirs = 0;
+  cases.forEach(({ all: [c], loss }, i) => {
+    const [, [honor], , left] = answers.slice(4 * i);
+    assert.equal(shamed(c, loss).honor, honor, JSON.stringify([c, loss]));
+    if (!c.family!.some(r => r.heir)) return;
+    heirs++;
+    assert.deepEqual(numbers(inherit(c)), left, JSON.stringify(c));
+  });
+  assert.ok(heirs > 50, heirs + " heirs");
+});
+
+test("a wedding costs and brings what it does in RP, and children come as there", { skip }, () => {
+  const weddings = Array.from({ length: 200 }, () => ({ c: { ...person(), land: between(30, 128) }, honor: 16 * random(6) + 20 }));
+  const married = ask(weddings.flatMap(({ c, honor }) => [...roster([c, c, c, c]), "w 0x380 1", `w 0x7b32 ${honor}`, `w 0x792c ${honor >> 2}`, "w 0x7c70 256", "c 0x23f70c88 1", `r ${working + size + 0xe} 5`]));
+  weddings.forEach(({ c, honor }, i) => assert.deepEqual(numbers(wedded(c, { honor, dowry: honor >> 2 }, { name: "", kind: "wife", age: 150 })), married[2 * i + 1], JSON.stringify(c)));
+  // (a draw for what happens, six of 64 for children, then one for each child)
+  const births = Array.from({ length: 3000 }, () => ({ c: withFamily(), seed: between(0, 32767) })).filter(({ seed }) => [6, 7, 9, 37, 38, 39].includes(msRandom(seed)(64)));
+  const answers = ask(births.flatMap(({ c, seed }) => [...roster([person(), c, person(), person()]), ...home([person(), c]), `w 0x34fc ${seed} 0`, "c 0x23f70000", `r ${master + size + 0xe} 1`, `r ${master + size + 0x18} 8`]));
+  let born = 0;
+  births.forEach(({ c, seed }, i) => {
+    const [, [honor], words] = answers.slice(3 * i), n = c.family!.length, came = n < 4 && words[2 * n] !== 0;
+    assert.equal(fertile(c), came, JSON.stringify(c));
+    if (!came) return;
+    born++;
+    const draw = msRandom(seed), heirless = !c.family!.some(r => r.heir), son = (draw(64), n === 3 && heirless) || draw(2) === 0;
+    const child: Relative = { name: "", kind: son ? "son" : "daughter", age: 100, ...son && heirless && { heir: true } }, word = (words[2 * n] & 0xffff) + (words[2 * n + 1] & 0xffff) * 0x10000;
+    assert.deepEqual([blessed(c, child).honor, child.age, son, !!child.heir], [honor, word >>> 13, !(word & 0x800), !!(word & 0x400)]);
+  });
+  assert.ok(born > 50, born + " of " + births.length);
+});
+
+test("the AI counts on heirs as RP's rivals do", { skip }, () => {
+  // What they expect of an heir depends on the family RP rolls for him, so whole decisions are compared without heirs, and then what is foreseen but for his honour.
+  const heirless = (): Rival => { for (;;) { const c = withFamily(); if (!c.family!.some(r => r.heir)) return c; } };
+  const cases = Array.from({ length: 800 }, (_, i) => ({ all: [heirless(), heirless(), heirless(), heirless()], who: between(1, 3), reign: between(0, reignLength - 1), province: i % 48 })).filter(({ all, who }) => all[who].land < 128);
+  const tables = [...narrowed(), "w 0x604 " + Array(6).fill(murder).join(" ")];
+  const answers = ask(cases.flatMap(({ all, who, reign, province }) => [...roster(all, reign), ...home(all), ...born(province), ...tables, `c 0x106a01a8 ${who}`,
+    `r ${master + who * size + 0xe} 5`, `r ${master + who * size + 0x2e} 1`, `r ${master + who * size + 4} 1`]));
+  let hopeless = 0;
+  cases.forEach(({ all, who, reign, province }, i) => {
+    const decision = decide(all, who, reign, undefined, values(province), [0]), [left, [code], [target]] = answers.slice(4 * i + 1);
+    // (narrowed() makes resting worth nothing, which is still more than anything a hopeless man can do)
+    if (code === 18 && left.join() === numbers(all[who]).join() && ++hopeless) return;
+    if ("target" in decision) assert.deepEqual([deeds[decision.action], decision.target], [code, target], JSON.stringify(all));
+    else assert.deepEqual(numbers(perform(all[who], decision.action)!), left, decision.action + " " + JSON.stringify(all[who]));
+  });
+  assert.ok(hopeless < 5, hopeless + " hopeless");
+  const duels = Array.from({ length: 300 }, (_, i) => ({ all: [withFamily(), withFamily(), withFamily(), withFamily()], c: i % 4, t: (i + 1 + i % 3) % 4, province: i % 48 }));
+  const foreseen = ask(duels.flatMap(({ all, c, t, province }) => [...roster(all, 3), ...home(all), ...born(province), "w 0x380 0", `c 0x1b280000 ${c} ${challenge} ${t}`, ...[c, t].map(i => `r ${working + i * size + 0xe} 5`)]));
+  duels.forEach(({ all, c, t, province }, n) => {
+    const [after] = foreseeChallenge(all, c, t, values(province)), skills = (row: number[]) => row.slice(1);
+    [c, t].forEach((i, k) => assert.deepEqual(skills(numbers(after[i])), skills(foreseen[3 * n + 1 + k]), JSON.stringify(all[i])));
+  });
 });
 
 test("families, age and what is not open to everyone", () => {

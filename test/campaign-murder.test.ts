@@ -177,7 +177,7 @@ test("a save from before murders is read, a raid under way included", () => {
   writeFileSync(file, JSON.stringify({ ...world, version: 4, war }));
   const store = openStore(file), now = store.load()!;
   store.close();
-  assert.deepEqual([now.version, warOf(now)!.kind, nextFight(now, nobody).encounter], [8, "raid", "raid"]);
+  assert.deepEqual([now.version, warOf(now)!.kind, nextFight(now, nobody).encounter], [9, "raid", "raid"]);
 });
 
 const inside = (mission: number, lord?: string) => ({ kind: "melee", mission, difficulty: 1, lord }) as const;

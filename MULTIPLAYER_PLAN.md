@@ -4,7 +4,7 @@
 [what is done and what comes next](#continue-here-for-4a). Players and AI can now
 [walk the starting province](#walking-the-starting-province), visit estates
 and meet on the road. [Controls and play instructions](HANDOFF.md#campaign).
-Players can [become lords](#5-full-campaign) too. Promotion, murders, raids and the fight for the lord's castle have been tested with scripts
+Players can [become lords](#5-full-campaign) and [found families](#families) too. The next thing to build is [kidnapping and rescue](#next-kidnapping-and-rescue). Families, promotion, murders, raids and the fight for the lord's castle have been tested with scripts
 and in Chrome, but people have not played them yet. Do that first: the
 timers and the pace are guesses. Up to 16 players now fit
 in one province, and [their fights run at once](#run-independent-encounters-together). Step 5 of [3A](#continue-here) needs two computers.
@@ -41,9 +41,9 @@ of more than four, are [phase two](#phase-two-not-now), which nobody should star
 | [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, province map, road meetings, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
-| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, rescue waits for families | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
+| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, kidnapping and rescue next | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) **under way**: neighbouring lords ✅, fights at once ✅ | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
-| [5. Full campaign](#5-full-campaign) **under way**: players become lords ✅ | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
+| [5. Full campaign](#5-full-campaign) **under way**: players become lords ✅, families and heirs ✅ | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
 ### Keep standalone play available
 
@@ -312,7 +312,7 @@ and the turn order pointing at the wrong people.
   Separate the domain types and per-player views in `src/campaign/` from
   scheduling, AI, saves and encounter dispatch in `scripts/campaign/`.
   Use `native/` for narrow adapters to the reconstructed routines.
-- [ ] (IDs done. Family, hostages and alliances come with their rules.)
+- [ ] (IDs and families done. Hostages and alliances come with their rules.)
   Give players, households, living characters, offices, holdings, clans
   and provinces independent IDs. A player controls a household. Its living
   character holds rank, age, skills, honor, family, land, troops and location.
@@ -497,7 +497,7 @@ The defender chooses it with his side (`War.inPerson`). Decisions and findings:
 
 **Next in 4A.**
 
-- Rescue and kidnapping (missions 2 to 4) need families, so they wait for milestone 5. What
+- [Kidnapping and rescue](#next-kidnapping-and-rescue), now that there are families. What else
   remains of 4A is below and in the open boxes of [its section](#4a-campaign-warfare).
 - Whether an attack on the lord can be won is not known. He has 122 men, and a young
   samurai about 30. Play it before changing any number.
@@ -678,12 +678,44 @@ A second claim on a reserved castle must wait for the first chain to settle.
   but he is safe while he is away. Let play show whether that is abused.
 - A fresh lord has few men, so his samurai can overthrow him more easily than one of RP's 122.
 - Lords and samurai cannot insult, raid or murder each other. RP lets a samurai murder his lord.
-- Nobody has an heir yet, and samurai who live through both reigns are 87, with little swordsmanship left.
-  Families come next, with rescue and kidnapping (4A).
+- Samurai who live through both reigns are 87, with little swordsmanship left. They can leave the house to an heir now.
 - The daimyo is only news. Provinces, and what is beyond the first of the lords, are step 3.
 - How a promotion treats more than four players stays as it is until [phase two](#phase-two-not-now).
 
-1. Connect the 48 provinces and add more road encounters, service, intrigue, courtship, family, hostages and rescue.
+### Families
+
+**Done: brides, children, heirs and retirement.** [How it plays](HANDOFF.md#campaign). The wedding, the births, the honor of a family,
+inheritance and what the AI expects of people with families are compared with RP. Departures and findings:
+
+- **An heir has the better of RP's share and a kinsman's skills.** With RP's share alone he had a worse score than a kinsman in about 90% of
+  cases (96 simulated campaigns), because in RP a player without an heir has lost. Nobody would have wanted a son.
+- An heir under fifteen begins at fifteen. RP's player waits for him while the others gain 16 of everything, and a rival's young heir dies.
+- All who want a bride ask for her in one season, and the first in rank gets her. The AI does not marry her while a player could still come, except in her last season.
+- In RP half of all brides are carried off and have to be rescued on the way (mission 0x19). Open: it belongs with the rescues.
+- RP has children arrive at ten years old. The page says only when the heir is of age.
+- Those 96 campaigns, without players, had about ten brides, six weddings and fourteen children each in 36 years. From the 18th year on
+  about a third of the samurai had an heir. Whether that is the right pace is for play to show.
+- An AI who becomes lord while nobody plays the lords loses his family from sight, since he is given what all of RP's lords have.
+- The AI never retires. RP's rivals can, but it never brings them forward.
+
+### Next: kidnapping and rescue
+
+It finishes 4A's missions. What RP does, read from its code and not yet compared:
+
+- **Who can be taken.** Anybody of a family who is at home. Each relative needs a field for the house that holds him (`RP`: bits 7 to 9).
+  His own house loses his part of its honor until he is back, and whoever holds him counts 6 for him like a debt, or 12 for an heir (`177D:2C28`, record `+40`).
+- **Kidnapping** (action 0x89, `177D:1B68`) is **mission 8** in the victim's house, not 2 to 4 as this plan said before. If the master is met there, a duel follows as in a murder.
+  Success moves one relative and 18 of the lord's favor. Whoever runs away loses a quarter of his honor. Whoever is caught and let go pays 12 to 20 land to the victim,
+  loses half his honor and owes 16. The AI first asks a player for land instead (window 0x60). Between rivals it is one roll of swordsmanship, against 48 if the master is away.
+- **Rescue** (0x8A, `177D:24E8`) is **mission 7** at the captor's. Running away costs 32 honor, being caught 20 to 28 land. If an AI comes to rescue somebody from a player who is at home, the player defends his house in **mission 0x0D**.
+- **A raid** on the captor's estate frees the hostages too (`177D:39F6`), and that is when raiding the estate of somebody who is away makes sense.
+- When a captor or a victim dies, his successor takes over: `177D:2A8E` sends the hostages he held home if he has an heir.
+- **Try first:** whether `melee_versus.c` and the AI's samurai can play missions 7, 8 and 0x0D. Only 1, 5, 0x0C and the open ones have been played.
+- **Multiplayer:** helpers and secrecy can follow the murder (`War.kind`, `settleMurder()`).
+
+### The rest
+
+1. Connect the 48 provinces and add more road encounters, service, intrigue, hostages and rescue.
    Track each action's availability, AI decision, costs and outcomes against
    `OpenSamurai/docs/FINDINGS.md` §5.14 and seeded RP runs.
 2. Add competing claims on a vacant office, succession crises and promotion

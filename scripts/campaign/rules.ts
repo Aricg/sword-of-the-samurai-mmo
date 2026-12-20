@@ -1,9 +1,9 @@
 // The campaign's arithmetic as RP.EXE has it (OpenSamurai/source/rp_core.c, whose addresses are given), for any number of
 // rivals with none of them singled out as the player. test/campaign-rules.test.ts compares it with the original's code.
-import type { Action, Advantage } from "../../src/campaign/world.ts";
+import type { Action, Advantage, Relative } from "../../src/campaign/world.ts";
 
 /** What the rules count of a character, each from 1 to 128. Honour stops at 112 without a family. */
-export type Standing = { honor: number; troops: number; swordsmanship: number; generalship: number; land: number };
+export type Standing = { honor: number; troops: number; swordsmanship: number; generalship: number; land: number; family?: readonly Relative[] };
 export type Rival = Standing & {
   /** -1 cautious, 0, 1 aggressive. */
   temperament: number;
@@ -21,6 +21,14 @@ export function msRandom(seed: number): (n: number) => number {
 }
 const clamp = (v: number, low = 1, high = 128) => Math.max(low, Math.min(high, v));
 const div = (a: number, b: number) => Math.trunc(a / b);
+
+/** The honour of having a family (DS:0502), which is not lost with his own. */
+const kinHonor = (c: Standing) => (c.family ?? []).reduce((sum, r) => sum + (r.heir ? 8 : r.kind === "wife" ? 4 : 2), 0);
+/** Changes his own honour (1568:0434). */
+function withHonor<T extends Standing>(c: T, change: number): T {
+  const kin = kinHonor(c);
+  return { ...c, honor: clamp(c.honor - kin + change, 1, 112) + kin };
+}
 
 export type ProvinceValues = readonly [swordsmanship: number, generalship: number, honor: number, land: number];
 const rolls = [-48, -32, -32, -16, -16, -16, 0, 0, 0, 0, 0, 0, 0, 0, 16, 16, 16, 32, 32, 48];
@@ -54,10 +62,10 @@ export function perform<T extends Standing>(c: T, action: Action): T | undefined
       if (c.land <= 16) return undefined;
       const land = c.land - 16;
       // (whoever the land no longer feeds deserts: 1568:0788)
-      return { ...c, land, honor: clamp(c.honor + div(128 - c.honor, 10), 1, 112), troops: Math.min(c.troops, land) };
+      return { ...withHonor(c, div(128 - c.honor, 10)), land, troops: Math.min(c.troops, land) };
     }
     // RP offers the player none at 128, where it would only cost him honour.
-    case "rents": return c.honor > 8 && c.land < 128 ? { ...c, honor: c.honor - 8, land: clamp(c.land + div(128 - c.land, 6)) } : undefined;
+    case "rents": return c.honor - kinHonor(c) > 8 && c.land < 128 ? { ...withHonor(c, -8), land: clamp(c.land + div(128 - c.land, 6)) } : undefined;
     case "rest": return c;
   }
 }
@@ -129,8 +137,20 @@ export function decide(all: readonly Rival[], who: number, reign: number, ties?:
   }
   return choice;
 }
-/** What is left of somebody who may die, `risk` of 128, and who has no heir (133F:1456). `born`: what his successor is thought to bring. */
+export const heirOf = (c: Standing) => c.family?.find(r => r.heir);
+/** What somebody's heir has of his skills, honour, land and men, more the older he is (133F:1456). A family of his own is still to come. RP counts
+ * the honour of his father's family twice (177D:2C28, meant for hostages who come home). Kept. */
+export function inherit<T extends Standing>(c: T): T {
+  const years = div(heirOf(c)!.age, 10), part = years < 15 ? 64 : years < 21 ? 77 : years < 31 ? 90 : years < 51 ? 102 : years < 71 ? 115 : 128;
+  const of = (v: number) => clamp(v * part >> 7);
+  return { ...c, honor: of(c.honor + kinHonor(c)), troops: of(c.troops), swordsmanship: of(c.swordsmanship), generalship: of(c.generalship), land: of(c.land), family: [] };
+}
+/**
+ * What is left of somebody who may die, `risk` of 128 (133F:1456). `born`: what his successor is thought to bring. RP's rivals
+ * count somebody with an heir for dead, however small the risk.
+ */
 function atRisk<T extends Rival>(c: T, risk: number, born?: ProvinceValues): T {
+  if (heirOf(c)) return inherit(c);
   const left = (v: number) => div(v * (128 - risk), 128), [swordsmanship, generalship, honor, land] = (born ?? [0, 0, 0, 0]).map(v => div(v * risk, 128));
   return { ...c, honor: left(c.honor) + honor, troops: left(c.troops) + (born ? div((born[2] * born[2] >> 7) * risk, 128) : 0),
     swordsmanship: left(c.swordsmanship) + swordsmanship, generalship: left(c.generalship) + generalship, land: left(c.land) + land };
@@ -163,7 +183,7 @@ export function foreseeRaid(all: readonly Rival[], raider: number, target: numbe
 export function foreseeMurder(all: readonly Rival[], murderer: number, target: number, born: ProvinceValues, ties?: Ties): [Rival[], Ties | undefined] {
   const c = all[murderer], t = all[target], after = [...all];
   after[target] = atRisk(t, div(c.swordsmanship * 128, c.swordsmanship + t.swordsmanship), born);
-  after[murderer] = shamed(c, c.honor >> 1);
+  after[murderer] = shamed(c, c.honor - kinHonor(c) >> 1);
   return [after, ties];
 }
 /** What a murder costs whoever gets away with it: RP's rivals pay this (119E:148E), its player nothing. */
@@ -171,7 +191,7 @@ export const murderShame = 16;
 /** What attacking a neighbour costs, and what it does to whoever owes him `debt`: RP counts that twice, unlike in a challenge. */
 const raidShame = 16;
 export const raided = <T extends Standing>(c: T, debt: number): T => shamed(shamed(c, 4 * debt), raidShame);
-export const shamed = <T extends Standing>(c: T, loss: number): T => ({ ...c, honor: clamp(c.honor - loss, 1, 112) });
+export const shamed = <T extends Standing>(c: T, loss: number): T => withHonor(c, -loss);
 /** What ignoring an insult costs: more from an honourable man. */
 export const refusalCost = (challenger: Standing) => clamp(challenger.honor, 32);
 /** Leaving a duel alive without having won it. */
@@ -189,7 +209,7 @@ export const lends = (c: Standing) => c.troops >> 1;
 /** What whoever is helped owes for the men (177D:08D5), and the honour of having helped (177D:0979). */
 export const debtFor = (men: number) => men >> 1;
 export const helpHonor = 4;
-export const honored = <T extends Standing>(c: T, gain: number): T => ({ ...c, honor: Math.max(c.honor, clamp(c.honor + gain, 1, 112)) });
+export const honored = <T extends Standing>(c: T, gain: number): T => ({ ...c, honor: Math.max(c.honor, withHonor(c, gain).honor) });
 /**
  * Whom the AI helps when somebody marches on the lord or on one of his samurai. Not RP's, where nobody else has a say: whoever
  * owes one of them more than the other (`debt`: to the attacker, below 0 to the defender) follows him, the bold take the side their honour leaves them, and of the rest only the most honourable stir.
@@ -222,6 +242,19 @@ export const lordsValues = ([swordsmanship, generalship, honor, land]: ProvinceV
   const c = promoted({ swordsmanship, generalship, honor, land, troops: 1 });
   return [c.swordsmanship, c.generalship, c.honor, c.land];
 };
+
+/** A wedding (23F7:0C88): the land her father asks for goes, with the men it fed, and his honour rubs off. */
+export function wedded<T extends Standing>(c: T, father: { honor: number; dowry: number }, wife: Relative): T & { family: Relative[] } {
+  const own = c.honor - kinHonor(c), raised = withHonor(c, div(father.honor - own, 2)), land = clamp(c.land - father.dowry);
+  return { ...raised, honor: raised.honor + 4, land, troops: Math.min(c.troops, land), family: [...c.family ?? [], wife] };
+}
+/** Whether a child can come (23F7:050A): the last one has to be out of its first year. */
+export const fertile = ({ family = [] }: Standing) => family.length < 4 && family.some(r => r.kind === "wife" && r.age < 510) && !family.some(r => div(r.age, 10) === 10);
+export const blessed = <T extends Standing>(c: T, child: Relative): T & { family: Relative[] } =>
+  ({ ...c, honor: c.honor + (child.heir ? 8 : 2), family: [...c.family ?? [], child] });
+/** Of 128, how likely one of the AI's asks for a bride when somebody else does (119E:16FE), and how likely he gets her when nobody has (23F7:0C24). */
+export const tempted = (c: Standing, father: number) => father - c.honor + 96;
+export const matched = (c: Standing, years: number, father: number) => father - c.honor + 64 + 2 * years - 60;
 
 /** RP computes in sixteen bits, and its rivals decide by what is left. */
 const word = (v: number) => v << 16 >> 16;

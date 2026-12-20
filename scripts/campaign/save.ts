@@ -54,8 +54,11 @@ const warOf = (world: World) => (world as Single).war;
 /** Version 6 had one lord. */
 const fromSixth = (world: World): World => ({ ...world, version: 7 as never });
 /** Version 7 ended with the first lord who fell. Only neighbours' estates said where they are entered. */
-const fromSeventh = (world: World): World => ({ ...world, version: 8, tier: 1,
+const fromSeventh = (world: World): World => ({ ...world, version: 8 as never, tier: 1,
   holdings: Object.fromEntries(Object.entries(world.holdings).map(([id, h]) => [id, { ...h, gate: h.gate ?? h.household }])) });
+/** Version 8 knew of no families. */
+const fromEighth = (world: World): World => ({ ...world, version: 9, brides: [],
+  characters: Object.fromEntries(Object.entries(world.characters).map(([id, c]) => [id, { ...c, family: [] }])) });
 function fromFifth(world: World): World {
   const { challenge, war, ...rest } = world as World & Single;
   return { ...rest, version: 6 as never, affairs: challenge ? [{ kind: "challenge", ...challenge }] : war ? [war] : [] };
@@ -82,7 +85,8 @@ export function openStore(file: string): Store {
       if ((world as { version?: number } | null)?.version === 5) world = fromFifth(world);
       if ((world as { version?: number } | null)?.version === 6) world = fromSixth(world);
       if ((world as { version?: number } | null)?.version === 7) world = fromSeventh(world);
-      if (world?.version !== 8) throw new Error(file + " is from another version of the game. It was left as it is.");
+      if ((world as { version?: number } | null)?.version === 8) world = fromEighth(world);
+      if (world?.version !== 9) throw new Error(file + " is from another version of the game. It was left as it is.");
       return world;
     },
     save(world) {

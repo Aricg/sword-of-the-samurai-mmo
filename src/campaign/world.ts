@@ -14,19 +14,27 @@ export type Action = typeof actions[number];
 /**
  * What he does with his round: an action on his own estate, a ride to a household's estate or to the lord's castle, the way
  * home, an insult to a household's head, who is in the same place, that only a duel can answer, a raid on him at his own
- * estate or his murder in the night there, or before the castle an attempt to take the lord's place by force.
+ * estate or his murder in the night there, or before the castle an attempt to take the lord's place by force, or to win the
+ * hand of a bride he has announced. Whoever has a grown heir can leave the house to him.
  */
-export type Order = { action: Action | "home" | "usurp" } | { action: "visit" | "challenge" | "raid" | "assassinate"; target: string };
+export type Order = { action: Action | "home" | "usurp" | "court" | "retire" } | { action: "visit" | "challenge" | "raid" | "assassinate"; target: string };
 export const sameOrder = (a?: Order | null, b?: Order | null) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** What a family is known for. */
 export const advantages = ["swordsmanship", "generalship", "honor", "land"] as const;
 export type Advantage = typeof advantages[number];
 
+/** One of a family, its head not counted. RP has children count from their tenth year on, `age` in tenths of a year like his. */
+export type Relative = { name: string; kind: "wife" | "son" | "daughter"; age: number;
+  /** The first son takes over the house. */
+  heir?: true };
 /** The living head of a household, his skills from 1 to 128. */
 export type Character = { name: string; household: string;
   /** In tenths of a year, as RP counts. */
   age: number;
+  /** Honour includes what his family adds to it. */
   honor: number; troops: number; swordsmanship: number; generalship: number; land: number;
+  /** A wife first, and three children at most. */
+  family: Relative[];
   /** -1 cautious to 1 aggressive: how he decides when nobody does it for him. */
   temperament: number;
   /** The last holding entered. While walking he is outside it. Only the AI keeps a destination here. */
@@ -34,7 +42,7 @@ export type Character = { name: string; household: string;
   walk?: { cell: number; gate?: string; to?: string };
   /** What he has set out to do to somebody, if the AI decided it. */
   after?: Order;
-  /** The round in which he fell. */
+  /** The round in which he fell, or left the house to his heir. */
   died?: number };
 export type Household = { name: string; character: string; advantage?: Advantage;
   /** Who decides for it. Nobody: the AI, and anyone may take it over. */
@@ -49,6 +57,16 @@ export type Office = { title: "lord" | "samurai"; clan: string; holder: string; 
   began?: number;
   /** The office it serves. */
   under?: string };
+/** A bride whose father looks for a husband among the samurai of one lord, or among the lords. */
+export type Bride = {
+  /** The office her suitors serve, or `daimyo` if they are lords. */
+  court: string;
+  /** Her father's honour, and the land he asks for her. */
+  honor: number; dowry: number;
+  /** The round that is too late for her. */
+  until: number;
+  /** The households whose heads have asked for her in the round under way. */
+  suitors: string[] };
 export type Tie = {
   /** What `to` owes `from`, and how the lord favours `from` over `to`. */
   from: string; to: string; debt: number; favor: number };
@@ -95,8 +113,17 @@ export type News = { round: number; household: string;
   | { kind: "dispersed"; whom?: Person }
   /** He killed the lord and has his castle. */
   | { kind: "usurped" }
-  /** A kinsman succeeded him. */
-  | { kind: "succeeded"; by: string }
+  /** A kinsman succeeded him, or his own son. */
+  | { kind: "succeeded"; by: string; heir?: true }
+  /** He left the house to his heir. */
+  | { kind: "retired"; by: string }
+  /** The lord, or the daimyo, announces a bride. */
+  | { kind: "bride"; daimyo?: boolean }
+  /** He asked for her, and in the end married her, or somebody better did. */
+  | { kind: "courted" }
+  | { kind: "wed"; dowry: number }
+  | { kind: "jilted"; by: Person }
+  | { kind: "born"; child: string; son: boolean; heir?: true }
   /** Somebody took the household over, or gave it up. */
   | { kind: "claimed" | "released"; player: string }
   /** The AI decided in his place, answered an insult for him, or kept him out of the others' war. */
@@ -164,7 +191,7 @@ export type Affair = Challenge | War;
 export type Settled = { action: number; step: number; round: number; attempt: number; winner: string | null;
   people: { character: string; fate: Fate; wounds: number }[] };
 export type World = {
-  version: 8; id: string; seed: number; province: string;
+  version: 9; id: string; seed: number; province: string;
   /** Rounds resolved, in each of which every household acts once. */
   round: number;
   over: boolean;
@@ -178,6 +205,8 @@ export type World = {
   holdings: Record<string, Holding>;
   offices: Record<string, Office>;
   ties: Tie[];
+  /** One for each court at a time. */
+  brides: Bride[];
   /** By household, for the next round to be resolved. */
   orders: Record<string, Order>;
   /** A round that waits for its affairs: its orders, and who has not had his turn. */
@@ -211,6 +240,8 @@ export type Skills = Pick<Character, "honor" | "troops" | "swordsmanship" | "gen
 /** `men`: as his samurai count them. */
 export type LordView = { id: string; name: string; seat: string; gate: string; men: number };
 export type HouseholdView = { id: string; name: string; character: string; years: number; estate: string;
+  /** What everybody knows of his family. */
+  married: boolean; children: number; heir: boolean;
   /** The household of the lord he serves, or his own if he is one, and the gate of his home. */
   lord: string; gate: string; castle?: true;
   /** Which colour and portrait are his, always the same. */
@@ -246,7 +277,9 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   victor?: string;
   households: HouseholdView[];
   /** Whoever has a household. */
-  own?: { household: string; skills: Skills; order?: Order;
+  own?: { household: string; skills: Skills; order?: Order; family: Relative[];
+    /** A bride he could ask for if he is rich enough and goes to the castle. `rounds`: how long she is to be had. */
+    bride?: { honor: number; dowry: number; rounds: number };
     canWalk?: boolean;
     /** What each would do to him now. Only those open to him. `refusal`: what ignoring his insult would cost the other. */
     options: { order: Order; change: Partial<Skills>; refusal?: number }[];

@@ -119,11 +119,11 @@ test("the AI raids its neighbours, though not in a late player's name", () => {
   let raids = 0;
   for (let seed = 0; seed < 20; seed++) {
     const world = createWorld("w", seed, "Kai");
-    while (!world.over) resolve(world);
+    while (world.round < 180) resolve(world);
     raids += world.challenges;
     const covered = createWorld("w", seed, "Kai");
     claim(covered, "Aki", "house-1");
-    while (!covered.over) {
+    while (covered.round < 179) {
       resolve(covered);
       assert.notEqual(warOf(covered)?.aggressor, "house-1");
       if (challengeOf(covered) || warOf(covered)) callOff(covered);
@@ -140,7 +140,7 @@ test("a save from before raids is read, a war under way included", () => {
   writeFileSync(file, JSON.stringify(old));
   const store = openStore(file), now = store.load()!;
   store.close();
-  assert.deepEqual([now.version, warOf(now)!.kind, warOf(now)!.aggressor, warOf(now)!.target, warOf(now)!.commanders, "usurpation" in now], [7, "usurpation", "house-1", "lord", ["house-1", "house-2"], false]);
+  assert.deepEqual([now.version, warOf(now)!.kind, warOf(now)!.aggressor, warOf(now)!.target, warOf(now)!.commanders, "usurpation" in now], [8, "usurpation", "house-1", "lord", ["house-1", "house-2"], false]);
   assert.deepEqual([head(now, "house-4").after, (now.news[0] as { war?: boolean }).war], [{ action: "challenge", target: "house-1" }, true]);
   assert.equal(nextFight(now, nobody).attempt, 1);
 });

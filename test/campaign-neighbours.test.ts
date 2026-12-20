@@ -106,33 +106,34 @@ test("in a raid on a neighbour, players may help whoever they like, and the AI i
 });
 const gateHome = (w: World, h: string) => Object.values(w.offices).find(o => o.holder === w.households[h].character)!.seat;
 
-test("a neighbour takes his own lord's place", () => {
-  const { world, ids } = campaign(5);
+test("a neighbour takes his own lord's place, and the best three of the other players rise with him", () => {
+  const { world } = campaign(5);
   assert.ok(!offered(world, "house-5", { action: "visit", target: "lord" }));
   round(world, { "house-5": { action: "visit", target: "lord-2" } });
   round(world, { "house-5": { action: "usurp" } });
   assert.deepEqual([warOf(world)!.target, unasked(world), due(world)], ["lord-2", all.slice(0, 4), false]);
   for (const h of unasked(world)) stand(world, h, "away");
-  while (!world.over) {
+  while (warOf(world)) {
     const request = nextFight(world, () => false);
     if (request.setup.kind === "battle") assert.ok(request.setup.forces.some(f => f.owner === "lord-2" && f.troops === 122));
     if (request.setup.kind === "melee") assert.equal(request.setup.lord, "lord-2-1");
     assert.ok(settle(world, { ...request, winner: "assault", participants: request.participants.map(({ household, character }) =>
       ({ household, character, fate: household === "lord-2" ? "fell" as const : "survived" as const, wounds: 0 })) }));
   }
-  assert.equal(world.victor, "house-5");
-  assert.deepEqual([head(world, "lord-2").died, head(world, "lord").died], [world.round, undefined]);
-  const ranks = look(world, ids["house-1"]).households;
-  assert.equal(ranks.find(h => h.id === "house-5")!.rank, 1);
-  for (const lord of ["lord", "lord-2"]) assert.deepEqual(ranks.filter(h => h.lord === lord).map(h => h.rank).sort(), [1, 2, 3, 4]);
+  assert.deepEqual([world.tier, world.offices["lord-2"].holder, lordly(world).length], [2, "house-5-1", 4]);
+  assert.ok(lordly(world).every(h => world.households[h].player));
+  const [left] = all.slice(0, 5).filter(h => !lordly(world).includes(h));
+  assert.equal(world.offices[Object.values(world.offices).find(o => o.holder === left + "-1")!.under!].holder, "house-5-1", "the fifth serves the first");
+  assert.deepEqual(world.ties.filter(t => t.favor && !peers(world, t.from).includes(t.to)), []);
 });
+const lordly = (w: World) => Object.values(w.offices).filter(o => o.title === "lord").map(o => w.characters[o.holder].household);
 
-test("sixteen households play to the end of the reign by themselves", () => {
+test("sixteen households go on by themselves after their lords' reign", () => {
   const { world, ids } = campaign(16);
   for (const h of all) release(world, ids[h]);
-  for (let i = 0; i < 400 && !world.over; i++) resolve(world);
-  assert.deepEqual([world.over, world.round, world.affairs], [true, 180, []]);
-  assert.equal(world.news.filter(n => n.kind === "died" && n.round === 180).length, 4);
+  for (let i = 0; i < 220; i++) resolve(world);
+  assert.deepEqual([world.over, world.round, world.affairs, peers(world).length, lordly(world).length], [false, 220, [], 16, 4]);
+  assert.equal(world.settled.length > 0 && Object.values(world.characters).filter(c => c.died === 180 && c.household.startsWith("lord")).length, 4);
   for (const { from, to, favor } of world.ties) if (favor) assert.ok(peers(world, from).includes(to), from + " and " + to);
 });
 

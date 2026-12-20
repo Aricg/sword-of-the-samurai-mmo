@@ -1,9 +1,10 @@
 # What happens when somebody becomes lord?
 
-**Undecided. No code has been changed for this.** Today the campaign ends for
-everybody as soon as any lord loses his place or dies (`reignEnds()` and `pass()` in
-[scripts/campaign/world.ts](scripts/campaign/world.ts)). To play on, we need an
-answer to the questions below. This belongs to
+**Decided on 2026-12-20 and built:** the [suggestion](#suggestion) below, as a trial. Who rises and
+how is in `ascend()`, the AI's succession in `replace()`
+([scripts/campaign/world.ts](scripts/campaign/world.ts)), and the cuts are in `promoted()`
+([rules.ts](scripts/campaign/rules.ts)). The options are kept in case play shows
+that another is better. This belongs to
 [milestone 5](MULTIPLAYER_PLAN.md#5-full-campaign).
 
 ## What the original does
@@ -73,9 +74,14 @@ In every case name, age, debts and grudges can stay.
    stay samurai.
 4. **End after another 36 years** for now, until there are daimyo.
 
-## Your decision
+## The decision
 
-- Who moves up:
-- Numbers:
-- What sets it off, and if an AI wins:
-- The end:
+- **Who moves up:** all players together. The best four households get castles, players'
+  before the AI's, and the rest serve them in groups of four.
+- **Numbers:** cut as in the original. The winner keeps 30% of his land and troops (not 20%), 85%
+  of his honor, 70% of his swordsmanship and 60% of his generalship. These four are guesses to playtest.
+- **The winner's castle** is the one he took. He does not choose another:
+  castles differ only in where they are, so a choice did not seem worth a screen.
+- **What sets it off:** a player who takes the castle, or is first in rank when his lord dies. An AI
+  who is first becomes lord, and the players serve on.
+- **The end:** 36 years after the players rise, when the first of the lords becomes daimyo.

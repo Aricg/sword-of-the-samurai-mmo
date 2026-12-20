@@ -42,9 +42,11 @@ export type Household = { name: string; character: string; advantage?: Advantage
   /** The households whose heads the AI has tried to murder for it: it tries once with each. */
   plotted?: string[] };
 export type Holding = { name: string; kind: "castle" | "estate"; province: string; household: string;
-  /** Where it is entered from the road, if that is not a gate of its own: below the castle of the household named. */
-  gate?: string };
+  /** The gate on the map by which it is entered: a name that stays the same whoever lives there. */
+  gate: string };
 export type Office = { title: "lord" | "samurai"; clan: string; holder: string; seat: string;
+  /** The round from which a lord's reign is counted. */
+  began?: number;
   /** The office it serves. */
   under?: string };
 export type Tie = {
@@ -55,6 +57,8 @@ export type Person = { household: string; name: string };
 export type News = { round: number; household: string;
   /** Its head at the time. */
   who: string;
+  /** The lord he served, and his castle, or himself if he is one. (Not in older news.) */
+  lord?: string; castle?: string;
   /** Only for his own eyes. */
   private?: boolean } & (
   | { kind: "acted"; action: Action; amount?: number }
@@ -97,7 +101,17 @@ export type News = { round: number; household: string;
   | { kind: "claimed" | "released"; player: string }
   /** The AI decided in his place, answered an insult for him, or kept him out of the others' war. */
   | { kind: "covered"; insult?: boolean; war?: boolean }
-  | { kind: "ill" | "worse" | "died" });
+  /** `daimyo`: not the lord himself, but the one above all of them. */
+  | { kind: "ill" | "worse" | "died"; daimyo?: boolean }
+  /** He succeeded a lord who left nobody better. */
+  | { kind: "inherited" }
+  /** His house lost its castle, and serves the new lord. */
+  | { kind: "reduced" }
+  /** All the players rose together: he has a castle, or serves one who has. */
+  | { kind: "ascended"; seat: string }
+  | { kind: "serves"; whom: Person }
+  /** The first of the lords at the end. */
+  | { kind: "daimyo" });
 /** A challenge under way, in the middle of a round: it waits for the answer of a player, then for the duel. */
 export type Challenge = {
   kind: "challenge";
@@ -150,11 +164,13 @@ export type Affair = Challenge | War;
 export type Settled = { action: number; step: number; round: number; attempt: number; winner: string | null;
   people: { character: string; fate: Fate; wounds: number }[] };
 export type World = {
-  version: 7; id: string; seed: number; province: string;
+  version: 8; id: string; seed: number; province: string;
   /** Rounds resolved, in each of which every household acts once. */
   round: number;
   over: boolean;
-  /** The household that took its lord's castle, which ended the campaign. */
+  /** 1: the samurai compete, and their lords are the AI's. 2: the best of them have become lords, and compete as such. */
+  tier: 1 | 2;
+  /** The household whose head became daimyo, which ended the campaign. (In the first versions: lord.) */
   victor?: string;
   clans: Record<string, { name: string }>;
   households: Record<string, Household>;
@@ -192,15 +208,18 @@ export type CampaignMessage =
   | { type: "leave" };
 
 export type Skills = Pick<Character, "honor" | "troops" | "swordsmanship" | "generalship" | "land">;
-export type LordView = { id: string; name: string; seat: string; men: number };
+/** `men`: as his samurai count them. */
+export type LordView = { id: string; name: string; seat: string; gate: string; men: number };
 export type HouseholdView = { id: string; name: string; character: string; years: number; estate: string;
-  /** The household of the lord he serves, and the gate of his estate. */
-  lord: string; gate: string;
+  /** The household of the lord he serves, or his own if he is one, and the gate of his home. */
+  lord: string; gate: string; castle?: true;
+  /** Which colour and portrait are his, always the same. */
+  look: number;
   /** Where he is, and whose estate it is. */
   at: string; host: string;
   /** Only those outside a holding have a position on the road. */
   cell?: number;
-  /** 1: first among his lord's samurai. */
+  /** 1: first among his lord's samurai, or among the lords. */
   rank: number;
   /** Nobody: the AI. `here`: connected. `covered`: away for so long that the AI decides for now. */
   player?: string; here: boolean; covered: boolean;
@@ -218,7 +237,9 @@ export type AffairView = {
 export type CampaignView = AffairView & { type: "state"; world: string; province: string;
   /** The player's own, or else the first. */
   lord: LordView; lords: LordView[];
-  round: number; year: number; turn: number; turns: number; over: boolean;
+  round: number; year: number; turn: number; turns: number; over: boolean; tier: 1 | 2;
+  /** Of every household there has been. */
+  names: Record<string, string>;
   /** The round that orders are for: the next one while this one waits for a challenge or a war. */
   planning: number;
   elsewhere: AffairView[];

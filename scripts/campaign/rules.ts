@@ -200,6 +200,29 @@ export function takesSide({ honor, temperament }: Rival, debt: number): "assault
   return honor >= 96 ? "defense" : "away";
 }
 
+/**
+ * What a samurai's numbers become when he is a lord (133F:1B40), whose land and men are counted in larger measures. `first`: he who took
+ * the place himself is cut less. That is not RP's, which promotes nobody but its player.
+ */
+export function promoted<T extends Standing>(c: T, first = false): T {
+  const part = (v: number, of: number, better: number) => clamp(div(v * (first ? better : of), 100));
+  return { ...c, honor: part(c.honor, 75, 85), troops: part(c.troops, 20, 30), swordsmanship: part(c.swordsmanship, 60, 70), generalship: part(c.generalship, 50, 60), land: part(c.land, 20, 30) };
+}
+/** Men for each one a lord counts, as samurai count them. */
+export const lordsMen = 5;
+/** What every lord of RP's has of everything, in the eyes of his samurai. */
+export const lordly = 122;
+/** A lord's numbers as his samurai count them: the other way round, and no more than RP's lords have. */
+export function fromBelow<T extends Standing>(c: T): T {
+  const up = (v: number, to: number, from: number) => clamp(div(v * to, from), 1, lordly);
+  return { ...c, troops: up(c.troops, lordsMen, 1), land: up(c.land, 5, 1), honor: up(c.honor, 4, 3), swordsmanship: up(c.swordsmanship, 10, 6), generalship: up(c.generalship, 2, 1) };
+}
+/** What a lord's kinsman is thought to bring, as for a samurai's. */
+export const lordsValues = ([swordsmanship, generalship, honor, land]: ProvinceValues): ProvinceValues => {
+  const c = promoted({ swordsmanship, generalship, honor, land, troops: 1 });
+  return [c.swordsmanship, c.generalship, c.honor, c.land];
+};
+
 /** RP computes in sixteen bits, and its rivals decide by what is left. */
 const word = (v: number) => v << 16 >> 16;
 /** How far he is behind everyone ahead of him (133F:09CA), more as the reign goes on. Never above 0. */

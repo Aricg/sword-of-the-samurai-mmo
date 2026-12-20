@@ -128,11 +128,11 @@ test("the AI insults, answers and fights by the same rules, but never risks a la
   for (let seed = 0; seed < 40; seed++) {
     const world = createWorld("w", seed, "Kai"), copy = createWorld("w", seed, "Kai");
     claim(copy, "Aki", "house-1");
-    while (!world.over) {
+    while (world.round < 180) {
       resolve(world);
       for (const n of world.news) if (n.round === world.round - 1) duels += +(n.kind === "duelled"), refusals += +(n.kind === "refused");
     }
-    while (!copy.over) {
+    while (copy.round < 179) {
       const challenge = challengeOf(copy);
       if (challenge) {
         assert.equal(challenge.target, "house-1", "no insult but his own stops the world");

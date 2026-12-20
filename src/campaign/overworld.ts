@@ -50,11 +50,15 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   let frame = 0, next = 0, notice = "", labels = "", timer = 0;
   const signs = new Map<HTMLButtonElement, { x: number; y: number; w: number; h: number }>();
   /** A holding's gate on the map: some samurai live below their lord's castle. */
-  const gateOf = (household: string) => state.households.find(h => h.id === household)?.gate ?? household;
+  const gateOf = (household: string) => state.households.find(h => h.id === household)?.gate ?? state.lords.find(l => l.id === household)?.gate ?? household;
   const cellOf = (h: HouseholdView) => h.cell ?? seatOf(map, gateOf(h.host));
   const here = () => cellOf(mine!);
   const walking = () => active && state.own?.canWalk && !document.getElementById("campaign")!.hidden;
-  const gateName = (g: Gate) => state.lords.find(l => l.id === g.household)?.seat ?? state.households.find(h => h.id === g.household)!.name + " estate";
+  const castleAt = (g: Gate) => state.lords.find(l => l.gate === g.household);
+  const ownerOf = (g: Gate) => state.households.find(h => h.gate === g.household);
+  /** Once the samurai have left for the castles nobody lives at the old estates. */
+  const gateName = (g: Gate) => castleAt(g)?.seat ?? (ownerOf(g) ? ownerOf(g)!.name + " estate" : "Empty estate");
+  const homeName = (h: HouseholdView) => state.lords.find(l => l.id === h.id)?.seat ?? h.name + " estate";
   const describe = (c: number) => {
     const gate = gateAt(map, c);
     return gate ? gateName(gate) : terrain(map.tiles[c]);
@@ -66,30 +70,30 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     const passing = hover === undefined ? [] : state.households.filter(h => h !== mine && h.cell === hover);
     const names = (people: HouseholdView[]) => people.map(h => h.name + " " + h.character).join(" and ");
     const host = mine?.cell === undefined ? state.households.find(h => h.id === mine?.host) : undefined;
-    const place = host ? host.name + " estate" : gate ? (mine?.cell === undefined ? "" : "At the gate of ") + gateName(gate) : mine ? describe(here()) : state.province + " Province";
+    const place = host ? homeName(host) : gate ? (mine?.cell === undefined ? "" : "At the gate of ") + gateName(gate) : mine ? describe(here()) : state.province + " Province";
     el("location").textContent = (mine ? "You · " : "") + place +
       (company.length ? "   /   You meet " + names(company) : path.length ? "   →   " + describe(path.at(-1)!) :
         passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
     el("directions").textContent = !mine ? "Choose a household to take the road." : state.over ? "The reign has ended." :
       state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
-      notice || (path.length ? "Walking · Esc to stop" : gate && mine.cell !== undefined ? "Enter to visit · Arrows to walk on" :
+      notice || (path.length ? "Walking · Esc to stop" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
         company.length ? "Insult a rival or walk on." : "Arrows or WASD to walk · Click a gate or the ground");
   }
 
   // Keep the original stamps clear, including on maps with two estates only a few cells apart.
   function signposts() {
-    const key = JSON.stringify([state.own?.household, state.households.map(h => h.name), state.province, state.lord.id, map.gates.length]);
+    const key = JSON.stringify([state.own?.household, state.households.map(h => [h.name, h.gate]), state.lords.map(l => l.seat), state.province, state.lord.id, map.gates.length]);
     if (labels === key) return;
     labels = key;
     signs.clear();
     const used = map.gates.map(g => ({ x: g.x - 8, y: g.y - 7, w: 17, h: 24 }));
-    el("gates").replaceChildren(...map.gates.map(g => {
-      const button = document.createElement("button"), i = state.households.findIndex(h => h.id === g.household), lord = state.lords.find(l => l.id === g.household);
+    el("gates").replaceChildren(...map.gates.filter(g => castleAt(g) || ownerOf(g)).map(g => {
+      const button = document.createElement("button"), lord = castleAt(g), owner = state.households.find(h => h.id === lord?.id) ?? (lord ? undefined : ownerOf(g));
       button.type = "button";
       button.value = g.household;
-      button.textContent = lord ? lord.id === state.lord.id ? "Castle" : lord.seat.replace(/ Castle$/, "") + " C." : state.households[i].name;
+      button.textContent = lord ? lord.id === state.lord.id ? "Castle" : lord.seat.replace(/ Castle$/, "") + " C." : owner!.name;
       button.setAttribute("aria-label", "Walk to " + gateName(g));
-      button.style.setProperty("--sash", colours[i] ?? "#ffefba");
+      button.style.setProperty("--sash", owner ? colours[owner.look] : "#ffefba");
       const w = 11 + button.textContent.length*4.5, h = 10;
       const choices = [[g.x, g.y-14], [g.x+w/2+10,g.y], [g.x-w/2-10,g.y], [g.x,g.y+23]];
       const spots = choices.map(([cx, cy]) => ({ x: Math.max(1,Math.min(319-w,cx-w/2)), y: Math.max(1,Math.min(199-h,cy-h/2)), w, h }));
@@ -143,7 +147,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     }
     const obscured = new Set<HTMLButtonElement>();
     for (const h of [...state.households].sort((a, b) => +(a === mine) - +(b === mine))) {
-      const i = state.households.indexOf(h), f = figures.get(h.id);
+      const i = h.look, f = figures.get(h.id);
       if (!f) continue; // (a new map has just come, and the state that goes with it comes next)
       const t = f.time ? Math.min(1, Math.max(0,(now - f.since)/f.time)) : 1;
       const x = Math.round(f.from.x + (f.x-f.from.x)*t), y = Math.round(f.from.y + (f.y-f.from.y)*t);
@@ -293,9 +297,9 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       }
       if (nearby().some(h => !before.includes(h.id))) stop();
       portrait.hidden = !mine;
-      if (mine) portrait.getContext("2d")!.drawImage(art.portraits[s.households.indexOf(mine)], 0, 0);
+      if (mine) portrait.getContext("2d")!.drawImage(art.portraits[mine.look], 0, 0);
       el("company").replaceChildren(...nearby().map(h => {
-        const i = s.households.indexOf(h), row = document.createElement("div"), name = document.createElement("strong");
+        const i = h.look, row = document.createElement("div"), name = document.createElement("strong");
         row.style.setProperty("--sash", colours[i]);
         name.textContent = h.name + " " + h.character;
         row.append(art.portraits[i], name, document.createTextNode((h.player || "AI") + " · Rank " + h.rank));

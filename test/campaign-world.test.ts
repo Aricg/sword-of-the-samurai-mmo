@@ -95,16 +95,20 @@ test("the others' AI decides alike whether a household is a player's or not", ()
   assert.ok(rounds > 30, rounds + " rounds");
 });
 
-test("the lord's reign ends the campaign", () => {
+test("after the lord's reign the first of his samurai succeeds him, and his house serves from then on", () => {
   const world = createWorld("w", 5, "Mutsu");
   for (let i = 0; i < 180; i++) {
     assert.ok(!world.over, "round " + i);
     resolve(world);
     for (const h of houses) for (const v of Object.values(view(world, undefined, () => false, () => false, null).households)) assert.ok(v.rank >= 1 && v.rank <= 4 && head(world, h).troops >= 1);
   }
-  assert.deepEqual([world.over, reignOf(world), head(world, "lord").age], [true, 24, 760], "36 years");
-  assert.ok(world.news.some(n => n.kind === "died"));
-  assert.match(claim(world, "Aki", "house-1") as string, /over/);
+  // Nobody has a player, so that nobody rises with him.
+  const heir = world.characters[world.offices.lord.holder].household;
+  assert.deepEqual([world.over, world.tier, reignOf(world), world.characters["lord-1"].died, world.households.lord.character], [false, 1, 4, 180, "lord-2"]);
+  assert.deepEqual([head(world, heir).at, head(world, heir).troops, peers(world).length, peers(world).includes("lord"), peers(world).includes(heir)], ["castle", 122, 4, true, false]);
+  assert.ok(world.news.some(n => n.kind === "died") && world.news.some(n => n.kind === "inherited" && n.household === heir));
+  join1(world, "Aki", "lord");
+  for (let i = 0; i < 20; i++) resolve(world);
 });
 
 test("a player is shown his own affairs and only what is told of the others", () => {
@@ -138,7 +142,7 @@ test("the save: whole or not at all, and never over a file it cannot read", () =
   assert.equal(store.load()!.id, "one");
   store.save(world);
   assert.deepEqual(readdirSync(dir).sort(), ["one.json", "one.json.lock"]);
-  for (const bad of ["{\"version\":2,", "{\"version\":8}", "null"]) {
+  for (const bad of ["{\"version\":2,", "{\"version\":9}", "null"]) {
     writeFileSync(file, bad);
     assert.throws(() => store.load(), /left as it is/);
     assert.equal(readFileSync(file, "utf8"), bad);

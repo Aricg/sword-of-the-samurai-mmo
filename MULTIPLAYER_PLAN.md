@@ -4,7 +4,7 @@
 [what is done and what comes next](#continue-here-for-4a). Players and AI can now
 [walk the starting province](#walking-the-starting-province), visit estates
 and meet on the road. [Controls and play instructions](HANDOFF.md#campaign).
-Murders, raids and the fight for the lord's castle have been tested with scripts
+Players can [become lords](#5-full-campaign) too. Promotion, murders, raids and the fight for the lord's castle have been tested with scripts
 and in Chrome, but people have not played them yet. Do that first: the
 timers and the pace are guesses. Up to 16 players now fit
 in one province, and [their fights run at once](#run-independent-encounters-together). Step 5 of [3A](#continue-here) needs two computers.
@@ -40,7 +40,7 @@ as the adapters improve.
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, province map, road meetings, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
 | [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, rescue waits for families | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) **under way**: neighbouring lords ✅, fights at once ✅ | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
-| [5. Full campaign](#5-full-campaign) | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
+| [5. Full campaign](#5-full-campaign) **under way**: players become lords ✅ | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
 ### Keep standalone play available
 
@@ -268,9 +268,8 @@ on two computers.*
 ### What 3B built
 
 **State.** `./app.sh start --campaign NAME [--province X] [--seed N] [--lan]`
-runs a campaign at rank one, for one lord's reign
-(180 rounds, 36 years). It ends with the lord's death and
-the final ranks. [How it works](HANDOFF.md#campaign).
+runs a campaign. It began at rank one, for one lord's reign (180 rounds, 36 years), and now goes on
+until the players have been lords for as long. [How it works](HANDOFF.md#campaign).
 
 | File | What it has |
 | --- | --- |
@@ -289,7 +288,7 @@ the final ranks. [How it works](HANDOFF.md#campaign).
 - All four are rolled like RP's player, each with another family advantage,
   and all begin at 15. Nobody is rerolled to make a player start fourth.
 - Training has its effect without the practice fight.
-- The lord never dies early, and nobody succeeds him until milestone 5.
+- The lord never dies early.
 - The countdown (90 s) starts with the first decision of a round. An absent
   player is waited for 60 s. Both are guesses to be playtested.
 
@@ -440,8 +439,7 @@ Still to show: people playing it.*
   (`takesSide()`) is made up: debtors follow, the bold take a side by their
   honor, and of the rest only the most honorable defend the lord.
 - The usurper dies if he fails, as in RP, but his house goes on.
-- If he wins, the reign and the campaign end. RP makes him a daimyo at once, which
-  needs the ranks of milestone 5. Then the others should play on under him.
+- If he wins he is lord, and the others play on ([milestone 5](#5-full-campaign)). RP makes him a daimyo at once.
 - Both ways to help lend half a household's men. The castle's melee uses difficulty
   1 of 0–3, as the scripted encounter does.
 - As in RP, the AI never marches on the lord. Battles with no player in command
@@ -612,7 +610,7 @@ of step 5, applied from the fifth player on. Decisions and what is open:
 - The AI compares itself with its own lord's samurai only, in fours as in RP, so nothing has to be
   split into groups. It never rides out against other lords' men.
 - Insults and raids move the lord's favor only between men of the same lord.
-- If any lord loses his place, the campaign ends for all. Playing on needs the ranks of milestone 5.
+- If any player becomes lord, all the players rise (milestone 5).
 - A seventeenth player can only watch. More need the next province.
 
 The steps as planned:
@@ -666,8 +664,20 @@ A second claim on a reserved castle must wait for the first chain to settle.
 
 ## 5. Full campaign
 
-**Waiting for a decision:** [what happens when somebody becomes lord](PROMOTION_DECISIONS.md).
-Settle it before building promotion.
+**Done: from samurai to lord.** All players rise together ([the decision](PROMOTION_DECISIONS.md),
+[how it plays](HANDOFF.md#campaign)). `World.tier` is 2 from then on. Departures and what is open:
+
+- In RP only the player is promoted, to three newly rolled rivals. Here the rivals stay the same people, and an AI's
+  household is cut like a player's, so the lords start weaker than RP's.
+- RP makes a usurper daimyo at once. Here he is a lord like the others, with smaller cuts.
+- A dead lord's house is not lost: a kinsman serves from the estate that became free, and its player keeps it.
+- Samurai can take a castle from a player. He leads his army, directs his guards and fights the duel himself,
+  but he is safe while he is away. Let play show whether that is abused.
+- A fresh lord has few men, so his samurai can overthrow him more easily than one of RP's 122.
+- Lords and samurai cannot insult, raid or murder each other. RP lets a samurai murder his lord.
+- Nobody has an heir yet, and samurai who live through both reigns are 87, with little swordsmanship left.
+  Families come next, with rescue and kidnapping (4A).
+- The daimyo is only news. Provinces, and what is beyond the first of the lords, are step 3.
 
 1. Connect the 48 provinces and add more road encounters, service, intrigue, courtship, family, hostages and rescue.
    Track each action's availability, AI decision, costs and outcomes against

@@ -5,8 +5,8 @@ import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, t
 import { actions, advantages, warSteps, type Advantage, type Affair, type AffairView, type CampaignView, type Challenge, type Character, type News, type Order, type Skills, type Stand, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
 import { canStep, gateAt, near, seatOf, terrain, type Roads } from "../../src/campaign/travel.ts";
-import { assess, battleUnseen, bereft, challengerWins, commanded, daredUnseen, debtFor, decide, duelLesson, favored, flightCost, grow, helpHonor, honored, lends, msRandom, murderShame, perform, raided, refusalCost, refuses,
-  reignLength, rollCharacter, shamed, takesSide, taught, type Ties } from "./rules.ts";
+import { assess, battleUnseen, bereft, challengerWins, commanded, daredUnseen, debtFor, decide, duelLesson, favored, flightCost, fromBelow, grow, helpHonor, honored, lends, lordly, lordsMen, lordsValues, msRandom, murderShame, perform, promoted, raided, refusalCost, refuses,
+  reignLength, rollCharacter, score, shamed, takesSide, taught, type Ties } from "./rules.ts";
 
 /**
  * RP's player acts every other turn and each rival every sixth, all of them ageing a tenth of a year a turn. Here a round
@@ -14,7 +14,12 @@ import { assess, battleUnseen, bereft, challengerWins, commanded, daredUnseen, d
  */
 const turns = 2, reignStep = 15;
 const roundsInYear = 10 / turns;
-export const reignOf = (world: World) => Math.min(reignLength, Math.floor(world.round * turns / reignStep));
+const reignSince = (world: World, began = 0) => Math.min(reignLength, Math.floor((world.round - began) * turns / reignStep));
+/** How far the reign of a household's lord has come. Once there are lords among the players, it is the daimyo's, the same for all. */
+export const reignOf = (world: World, household?: string) =>
+  reignSince(world, (household === undefined ? castles(world)[0] : officeOf(world, lordOf(world, household))).began);
+/** RP counts the reign of a rival who succeeds his lord from its fourth step (24E2:0004). */
+const shortened = 4 * reignStep / turns;
 
 const families = ["Akechi", "Baba", "Chiba", "Doi", "Endo", "Fujita", "Goto", "Hatano", "Ishida", "Kuroda", "Maeda", "Niwa", "Okubo", "Sakai", "Uesugi", "Wada"];
 const given = ["Hideo", "Jiro", "Katsumi", "Masato", "Nobu", "Osamu", "Ryota", "Saburo", "Takeo", "Yasuke", "Kenji", "Isamu"];
@@ -22,8 +27,10 @@ const estates = ["North", "East", "South", "West"];
 /** For the neighbours' houses, which come later and must not change how a seed begins. */
 const moreFamilies = ["Asano", "Date", "Hosokawa", "Ikeda", "Kato", "Mori", "Otomo", "Shimazu", "Tachibana", "Yamana"];
 const moreGiven = ["Akira", "Daigo", "Goro", "Haruki", "Ichiro", "Kazuo", "Makoto", "Noboru", "Shiro", "Tadashi", "Tetsuo", "Yoshi"];
-/** One for each of a province's castles. */
-const mostLords = 4;
+/** One for each of a province's castles. Their offices have the names of the castles' gates. */
+const mostLords = 4, mostHouses = 16;
+const castleGates = ["lord", "lord-2", "lord-3", "lord-4"], castleSeats = ["castle", "castle-2", "castle-3", "castle-4"];
+const everything = { honor: lordly, troops: lordly, swordsmanship: lordly, generalship: lordly, land: lordly };
 
 function shuffled<T>(all: readonly T[], random: (n: number) => number): T[] {
   const rest = [...all];
@@ -34,26 +41,25 @@ function shuffled<T>(all: readonly T[], random: (n: number) => number): T[] {
 export function createWorld(id: string, seed: number, province: Province): World {
   const random = msRandom(stepSeed(seed, 0, 0));
   const houses = shuffled(families, random), names = shuffled(given, random), gifts = shuffled(advantages, random);
-  const world: World = { version: 7, id, seed, province, round: 0, over: false, clans: { clan: { name: houses[4] } },
+  const world: World = { version: 8, id, seed, province, round: 0, over: false, tier: 1, clans: { clan: { name: houses[4] } },
     households: { lord: { name: houses[4], character: "lord-1" } }, ties: [], orders: {}, affairs: [], challenges: 0, settled: [], players: {}, news: [],
     // (RP gives every lord 122 of everything)
-    characters: { "lord-1": { name: names[4], household: "lord", age: 400, honor: 122, troops: 122, swordsmanship: 122, generalship: 122,
-      land: 122, temperament: 0, at: "castle" } },
-    holdings: { castle: { name: province + " Castle", kind: "castle", province, household: "lord" } },
+    characters: { "lord-1": { name: names[4], household: "lord", age: 400, ...everything, temperament: 0, at: "castle" } },
+    holdings: { castle: { name: province + " Castle", kind: "castle", province, household: "lord", gate: "lord" } },
     offices: { lord: { title: "lord", clan: "clan", holder: "lord-1", seat: "castle" } } };
   settleVassals(world, "lord", houses, names, gifts);
   return world;
 }
-/** A lord's four samurai. */
+/** A lord's four samurai, `lord` being his office. */
 function settleVassals(world: World, lord: string, houses: string[], names: string[], gifts: Advantage[]) {
-  const first = peers(world).length, { province } = world;
+  const first = Object.keys(world.households).filter(h => h.startsWith("house-")).length, { province } = world;
   for (let i = 0; i < 4; i++) {
     const n = first + i + 1, household = "house-" + n, character = household + "-1", at = "estate-" + n;
     // (a stream of his own: one character's rolls never move another's)
     const c = favored(rollCharacter(born(world), msRandom(characterSeed(world.seed, character)), true), gifts[i]);
     world.households[household] = { name: houses[i], character, advantage: gifts[i] };
     world.characters[character] = { name: names[i], household, age: 150, ...c, at };
-    world.holdings[at] = { name: estates[i] + " Estate", kind: "estate", province, household, ...lord !== "lord" && { gate: lord } };
+    world.holdings[at] = { name: estates[i] + " Estate", kind: "estate", province, household, gate: lord === "lord" && world.tier === 1 ? household : lord };
     world.offices["samurai-" + n] = { title: "samurai", clan: "clan", holder: character, seat: at, under: lord };
   }
 }
@@ -62,34 +68,49 @@ function settleVassals(world: World, lord: string, houses: string[], names: stri
  * estates for them. They begin like the first four did, at 15, whenever they come.
  */
 function extend(world: World) {
-  const n = lords(world).length, id = "lord-" + (n + 1), character = id + "-1", at = "castle-" + (n + 1), random = msRandom(stepSeed(world.seed, 0, n));
+  // (once the players have castles, the next samurai serve a lord who has none)
+  const n = world.tier === 2 ? Object.keys(world.households).length : lords(world).length, id = "lord-" + (n + 1), character = id + "-1", at = "castle-" + (n + 1), random = msRandom(stepSeed(world.seed, 0, n));
   const free = (all: string[], taken: string[]) => shuffled(all.filter(name => !taken.includes(name)), random);
   const houses = free([...families, ...moreFamilies], Object.values(world.households).map(h => h.name));
   const names = free([...given, ...moreGiven], Object.values(world.characters).filter(c => c.died === undefined).map(c => c.name)), gifts = shuffled(advantages, random);
+  if (world.tier === 2) return settleVassals(world, unserved(world)!, houses, names, gifts);
   world.households[id] = { name: houses[4], character };
-  world.characters[character] = { name: names[4], household: id, age: 400, honor: 122, troops: 122, swordsmanship: 122, generalship: 122, land: 122, temperament: 0, at };
-  world.holdings[at] = { name: houses[4] + " Castle", kind: "castle", province: world.province, household: id };
-  world.offices[id] = { title: "lord", clan: "clan", holder: character, seat: at };
+  world.characters[character] = { name: names[4], household: id, age: 400, ...everything, temperament: 0, at };
+  world.holdings[at] = { name: houses[4] + " Castle", kind: "castle", province: world.province, household: id, gate: id };
+  world.offices[id] = { title: "lord", clan: "clan", holder: character, seat: at, began: castles(world)[0].began };
   settleVassals(world, id, houses, names, gifts);
 }
 /** The world as somebody who arrives now can choose from it: with the next lord's samurai, if all the others have players. */
 function openTo(world: World): World {
-  if (world.over || lords(world).length >= mostLords || peers(world).some(h => !world.households[h].player)) return world;
+  const full = world.tier === 2 ? peers(world).length >= mostHouses || !unserved(world) : lords(world).length >= mostLords;
+  if (world.over || full || peers(world).some(h => !world.households[h].player)) return world;
   const wider = structuredClone(world);
   extend(wider);
   return wider;
 }
 
-const lords = (world: World) => Object.values(world.offices).filter(o => o.title === "lord").map(o => world.characters[o.holder].household);
-const isLord = (household: string) => household === "lord" || household.startsWith("lord-");
+const castles = (world: World) => Object.values(world.offices).filter(o => o.title === "lord");
+const lords = (world: World) => castles(world).map(o => world.characters[o.holder].household);
+const isLord = (world: World, household: string) => officeOf(world, household)?.title === "lord";
+/** The office of a lord without samurai. */
+const unserved = (world: World) => castleGates.find(id => world.offices[id] && !Object.values(world.offices).some(o => o.under === id));
 const officeOf = (world: World, household: string) => Object.values(world.offices).find(o => o.holder === world.households[household].character)!;
-/** Whom he serves. (A lord's office has the name of his household.) */
-const lordOf = (world: World, household: string) => officeOf(world, household).under ?? household;
-/** All the samurai, or those who serve the same lord as one of them and compete with him, in an order that never changes. */
-export const peers = (world: World, as?: string) => {
-  const under = as && lordOf(world, as);
-  return Object.values(world.offices).filter(o => o.title === "samurai" && (!under || o.under === under)).map(o => world.characters[o.holder].household);
+/** Whom he serves, or himself if he is a lord. */
+const lordOf = (world: World, household: string) => {
+  const under = officeOf(world, household)?.under;
+  return under ? world.characters[world.offices[under].holder].household : household;
 };
+/**
+ * All who play: the samurai, and the lords once they have risen from among them. Or those who compete with one of them: the
+ * samurai of the same lord, or the other lords.
+ */
+export const peers = (world: World, as?: string) => {
+  const office = as ? officeOf(world, as) : undefined;
+  return Object.values(world.offices).filter(o => office ? o.title === office.title && o.under === office.under : o.title === "samurai" || world.tier === 2)
+    .map(o => world.characters[o.holder].household);
+};
+/** Whether one can do anything to the other: samurai to samurai, whoever they serve, and lord to lord. */
+const rivals = (world: World, a: string, b: string) => a !== b && peers(world).includes(b) && isLord(world, a) === isLord(world, b);
 const head = (world: World, household: string) => world.characters[world.households[household].character];
 export const householdOf = (world: World, player: string) => Object.keys(world.households).find(h => world.households[h].player === player);
 
@@ -135,14 +156,17 @@ export function release(world: World, player: string): string | void {
 
 type Told = News extends infer N ? N extends News ? Omit<N, "round" | "who"> : never : never;
 function tell(world: World, ...news: Told[]) {
-  world.news.push(...news.map(n => ({ round: world.round, who: head(world, n.household).name, ...n }) as News));
+  world.news.push(...news.map(n => {
+    const lord = officeOf(world, n.household) && lordOf(world, n.household);
+    return { round: world.round, who: head(world, n.household).name, ...lord && { lord: world.households[lord].name + " " + head(world, lord).name, castle: world.holdings[homeOf(world, lord)].name }, ...n } as News;
+  }));
   // (enough for a page that comes back after a while)
   world.news.splice(0, world.news.length - 30 * peers(world).length);
 }
 
 const person = (world: World, household: string) => ({ household, name: head(world, household).name });
 const homeOf = (world: World, household: string) => officeOf(world, household).seat;
-const gateTo = ({ gate, household }: World["holdings"][string]) => gate ?? household;
+const gateTo = ({ gate }: World["holdings"][string]) => gate;
 /** The gate on the map by which a household's home is entered. */
 export const gateOf = (world: World, household: string) => gateTo(world.holdings[homeOf(world, household)]);
 /** An affair under way by its number, or else the oldest of its sort. */
@@ -190,15 +214,16 @@ export function open(world: World, household: string, order: Order): boolean {
   const c = head(world, household), home = c.at === homeOf(world, household), lord = lordOf(world, household), castle = homeOf(world, lord);
   if (c.walk) {
     if (order.action === "home") return c.walk.gate === gateOf(world, household);
-    if (order.action === "visit") return order.target !== household && (order.target === lord || peers(world).includes(order.target)) && c.walk.gate === gateOf(world, order.target);
-    if (order.action !== "challenge" || order.target === household || !peers(world).includes(order.target)) return order.action === "rest";
+    if (order.action === "visit") return order.target !== household && (order.target === lord || rivals(world, household, order.target)) && c.walk.gate === gateOf(world, order.target);
+    if (order.action !== "challenge" || !rivals(world, household, order.target)) return order.action === "rest";
     const other = head(world, order.target).walk;
     return !!other && near(c.walk.cell, other.cell);
   }
-  if (order.action === "usurp") return c.at === castle;
-  if (order.action === "visit" && order.target === lord) return c.at !== castle;
+  // (a lord who is a player rides out like the others, and is safe while he does)
+  if (order.action === "usurp") return lord !== household && c.at === castle && head(world, lord).at === castle && !head(world, lord).walk;
+  if (order.action === "visit" && order.target === lord) return lord !== household && c.at !== castle;
   if ("target" in order) {
-    if (order.target === household || !peers(world).includes(order.target)) return false;
+    if (!rivals(world, household, order.target)) return false;
     const estate = homeOf(world, order.target), other = head(world, order.target), there = !other.walk && other.at === c.at;
     // (RP lets an estate be raided in its master's absence, for half the raider's honour. There is nothing to be had there yet.)
     return order.action === "visit" ? estate !== c.at : there && (order.action === "challenge" || estate === c.at);
@@ -277,6 +302,24 @@ function touches(world: World, household: string, order?: Order): string[] {
 
 const heads = (world: World, houses: string[]) => houses.map(h => head(world, h));
 const born = (world: World) => provinces[world.province as Province];
+const bornTo = (world: World, household: string) => isLord(world, household) ? lordsValues(born(world)) : born(world);
+/** Whether he counts in a lord's measure, five men for a samurai's one. RP's lords, whom nobody plays, do not. */
+const great = (world: World, household: string) => world.tier === 2 && isLord(world, household);
+/** The measure a war is fought in (RP's ranks): 2, the lords', if it is between them. */
+const scaleOf = (world: World, { kind, target }: War) => kind !== "usurpation" && great(world, target) ? 2 : 1;
+/** Him in that measure, and his men, and how many of his own are gone if so many of those are. */
+const measured = (world: World, household: string, scale: 1 | 2) => {
+  const c = head(world, household), big = great(world, household);
+  return big && scale === 1 ? fromBelow(c) : !big && scale === 2 ? promoted(c) : c;
+};
+const menIn = (world: World, household: string, men: number, scale: 1 | 2) => {
+  const big = great(world, household);
+  return big && scale === 1 ? Math.min(lordly, men * lordsMen) : !big && scale === 2 ? Math.ceil(men / lordsMen) : men;
+};
+const menLost = (world: World, household: string, men: number, scale: 1 | 2) => {
+  const big = great(world, household);
+  return big && scale === 1 ? Math.round(men / lordsMen) : !big && scale === 2 ? men * lordsMen : men;
+};
 function act(world: World, household: string, order?: Order, roads?: Roads) {
   const c = head(world, household), { player } = world.households[household];
   // (looked at again now that his turn has come: something before it may have changed what he can do)
@@ -318,7 +361,7 @@ function steward(world: World, household: string): Order {
   if (c.at !== homeOf(world, household)) {
     return !player && c.after && open(world, household, c.after) ? c.after : { action: "home" };
   }
-  const decision = decide(heads(world, houses), houses.indexOf(household), reignOf(world), tiesOf(world, houses), player ? undefined : born(world),
+  const decision = decide(heads(world, houses), houses.indexOf(household), reignOf(world, household), tiesOf(world, houses), player ? undefined : bornTo(world, household),
     world.households[household].plotted?.map(h => houses.indexOf(h)));
   if (!("target" in decision)) return decision;
   const target = houses[decision.target], order: Order = { action: decision.action, target };
@@ -344,7 +387,7 @@ function shift(world: World, what: "favor" | "debt", from: string, to: string, a
 }
 function insult(world: World, challenger: string, target: string) {
   // RP does this for its player only, whose place everyone has here. (Two lords favour nobody over each other's men.)
-  if (lordOf(world, challenger) === lordOf(world, target)) shift(world, "favor", challenger, target, 12);
+  if (peers(world, challenger).includes(target)) shift(world, "favor", challenger, target, 12);
   const action = ++world.challenges;
   world.affairs.push({ kind: "challenge", action, challenger, target, stage: "answer", attempts: 0 });
   if (!world.households[target].player) answer(world, undefined, action);
@@ -353,7 +396,7 @@ function insult(world: World, challenger: string, target: string) {
 export function answer(world: World, accept?: boolean, action?: number) {
   const challenge = challengeOf(world, action)!, { challenger, target } = challenge, houses = [...new Set([...peers(world, target), challenger])], { player } = world.households[target];
   if (accept === undefined) {
-    accept = !refuses(heads(world, houses), houses.indexOf(challenger), houses.indexOf(target), reignOf(world), born(world));
+    accept = !refuses(heads(world, houses), houses.indexOf(challenger), houses.indexOf(target), reignOf(world, target), bornTo(world, target));
     if (player) tell(world, { kind: "covered", household: target, insult: true, private: true });
   }
   if (!accept) {
@@ -427,7 +470,7 @@ export function callOff(world: World, action?: number) {
   const affair = affairOf(world, action)!;
   if (affair.kind !== "challenge") {
     const { kind, aggressor, leader, target } = affair;
-    tell(world, { kind: "dispersed", household: leader, ...!isLord(target) && { whom: person(world, target) }, ...kind === "murder" && { private: true } });
+    tell(world, { kind: "dispersed", household: leader, ...kind !== "usurpation" && { whom: person(world, target) }, ...kind === "murder" && { private: true } });
     head(world, aggressor).at = homeOf(world, aggressor);
     return close(world, affair);
   }
@@ -464,7 +507,7 @@ function succeed(world: World, household: string) {
   const old = head(world, household), { character, advantage } = world.households[household];
   const id = household + "-" + (Object.values(world.characters).filter(c => c.household === household).length + 1);
   const random = msRandom(characterSeed(world.seed, id)), at = homeOf(world, household);
-  const c = favored(rollCharacter(born(world), random, false), advantage!), taken = Object.values(world.characters).map(c => c.name);
+  const rolled = favored(rollCharacter(born(world), random, false), advantage!), c = great(world, household) ? promoted(rolled) : rolled, taken = Object.values(world.characters).map(c => c.name);
   const names = given.filter(n => !taken.includes(n)), free = names.length ? names : given.filter(n => n !== old.name);
   old.died = world.round;
   world.characters[id] = { name: free[random(free.length)], household, age: 150, ...c, at };
@@ -491,7 +534,7 @@ function march(world: World, household: string, target: string, kind: War["kind"
   if (kind === "usurpation") tell(world, { kind: "rose", household });
   if (kind === "raid") {
     // (as for an insult, RP does it for its player only)
-    if (lordOf(world, household) === lordOf(world, target)) shift(world, "favor", household, target, 30);
+    if (peers(world, household).includes(target)) shift(world, "favor", household, target, 30);
     tell(world, { kind: "raided", household, whom: person(world, target) });
   }
   muster(world, false, action);
@@ -501,9 +544,12 @@ function partisan(war: War, household: string) {
   const { aggressor, target, leader, stands } = war;
   return household === aggressor || household === target || household === leader || (stands[household] ?? "away") !== "away";
 }
-/** The AI's households stir for their own lord and his samurai only. A player may help another wherever he serves. */
-const concerns = (world: World, household: string, ...between: string[]) => between.some(h => lordOf(world, h) === lordOf(world, household) ||
-  (!!world.households[household].player && !!world.households[h].player));
+/**
+ * The AI's households stir for their rivals, and for their own lord, only. A player may help another wherever he serves, and any
+ * of his own samurai if he is a lord.
+ */
+const concerns = (world: World, household: string, ...between: string[]) => between.some(h => peers(world, household).includes(h) || h === lordOf(world, household) ||
+  (!!world.households[household].player && (!!world.households[h].player || lordOf(world, h) === household)));
 /**
  * Whether he could help one of them. Nobody can who had a fight of his own when it began. Of a murder only those know who are staying in the house, and against a player the night attack
  * (melee 0C) has one role for each side, which are taken.
@@ -534,7 +580,7 @@ export function muster(world: World, late = false, action?: number) {
     const side = stands[household] ??= takesSide(c, debt);
     if (side === "away" || war.kind === "murder") continue;
     lent[household] = lends(c);
-    tell(world, { kind: "sided", household, stand: side, men: lent[household], ...!isLord(target) && { whom: person(world, target) } });
+    tell(world, { kind: "sided", household, stand: side, men: lent[household], ...war.kind !== "usurpation" && { whom: person(world, target) } });
   }
   war.stage = war.kind === "murder" ? "melee" : "battle";
   // As with duels, nobody watches the AI's households fight among themselves.
@@ -559,35 +605,37 @@ function nextStep(world: World, war: War, ai: (player: string) => boolean): Enco
   const best = (skill: "generalship" | "swordsmanship") => (a: string, b: string) =>
     +human(b) - +human(a) || head(world, b)[skill] - head(world, a)[skill];
   const side = (stand: Stand) => peers(world).filter(h => stands[h] === stand);
-  const step = warSteps.indexOf(stage), seed = stepSeed(world.seed, action, step);
+  const scale = scaleOf(world, war), step = warSteps.indexOf(stage), seed = stepSeed(world.seed, action, step);
   let participants: Participant[], setup: EncounterRequest["setup"];
   if (stage === "battle") {
     const armies = ([["assault", aggressor], ["defense", target]] as const).map(([stand, master]) => {
       const helpers = side(stand).sort(best("generalship")), [first] = helpers;
       const commander = first && human(first) && !world.households[master].player ? first : master;
       // (the lord himself stays in his castle)
-      const others = [master, ...helpers].filter(h => h !== commander && !isLord(h));
+      const others = [master, ...helpers].filter(h => h !== commander && (kind !== "usurpation" || h !== target));
       return { commander, people: [taking(commander, stand, "commander"), ...others.map(h => taking(h, stand, "ally"))] };
     });
     war.commanders = [armies[0].commander, armies[1].commander];
     participants = armies.flatMap(a => a.people);
-    setup = { kind: "battle", attacker: "assault", castle: true, rank: 1,
-      commanders: Object.fromEntries(war.commanders.map(h => [world.households[h].character, { generalship: head(world, h).generalship }])),
-      forces: [{ owner: aggressor, side: "assault", troops: head(world, aggressor).troops }, { owner: target, side: "defense", troops: head(world, target).troops },
-        ...(["assault", "defense"] as const).flatMap(s => side(s).map(h => ({ owner: h, side: s, troops: lent[h] })))].filter(f => f.troops) };
+    setup = { kind: "battle", attacker: "assault", castle: true, rank: scale,
+      commanders: Object.fromEntries(war.commanders.map(h => [world.households[h].character, { generalship: measured(world, h, scale).generalship }])),
+      forces: [{ owner: aggressor, side: "assault", troops: menIn(world, aggressor, head(world, aggressor).troops, scale) }, { owner: target, side: "defense", troops: menIn(world, target, head(world, target).troops, scale) },
+        ...(["assault", "defense"] as const).flatMap(s => side(s).map(h => ({ owner: h, side: s, troops: menIn(world, h, lent[h], scale) })))].filter(f => f.troops) };
   } else if (stage === "melee" && kind === "murder" && world.households[target].player) {
     participants = [taking(leader, "assault", "intruder"), taking(target, "defense", "owner")];
     setup = { kind: "melee", mission: 0x0c, difficulty: 1 };
   } else if (stage === "melee") {
     const [ally] = side("assault").sort(best("swordsmanship")), defenders = side("defense").filter(human);
-    const [champion] = defenders.filter(h => war.inPerson?.includes(h)).sort(best("swordsmanship")), [director] = defenders.sort(best("generalship"));
+    // (a lord who is a player directs his guards himself, unless somebody stands in the way for him)
+    if (human(target)) defenders.unshift(target);
+    const [champion] = defenders.filter(h => war.inPerson?.includes(h)).sort(best("swordsmanship")), [director] = human(target) ? [target] : defenders.sort(best("generalship"));
     participants = [taking(leader, "assault", "intruder"), ...ally && (human(ally) || !director) ? [taking(ally, "assault", "intruder")]
       : champion ? [taking(champion, "defense", "defender")] : director ? [taking(director, "defense", "guards")] : []];
     setup = { kind: "melee", mission: kind === "murder" ? 1 : 5, difficulty: 1, lord: world.households[target].character };
   } else {
     participants = [taking(leader, "assault", "fighter"), taking(target, "defense", "fighter")];
     setup = { kind: "duel", background: 2, fighters: Object.fromEntries(participants.map(({ character }) => {
-      const { swordsmanship, temperament } = world.characters[character];
+      const { swordsmanship, temperament } = measured(world, world.characters[character].household, scale);
       return [character, { swordsmanship, temperament }];
     })) };
   }
@@ -598,7 +646,7 @@ function nextStep(world: World, war: War, ai: (player: string) => boolean): Enco
 
 function decideStep(world: World, war: War) {
   const request = nextStep(world, war, () => true), { setup, participants } = request, { kind, leader, target } = war, random = msRandom(request.seed);
-  const [first, second] = participants.filter(p => p.part !== "ally").map(p => world.characters[p.character]), fell: string[] = [];
+  const [first, second] = participants.filter(p => p.part !== "ally").map(p => measured(world, p.household, scaleOf(world, war))), fell: string[] = [];
   let won: boolean, forces: EncounterResult["forces"];
   if (setup.kind === "battle") {
     const men = (side: string) => setup.forces.reduce((sum, f) => sum + (f.side === side ? f.troops : 0), 0), troops = [men("assault"), men("defense")];
@@ -627,7 +675,7 @@ function decideStep(world: World, war: War) {
 
 /** `unseen`: decided by dice, which teach nobody anything where RP's do not. */
 function settleStep(world: World, war: War, result: Parameters<typeof settle>[1], unseen = false): boolean {
-  const { action, stands, stage, attempts, leader } = war;
+  const { action, stands, lent, stage, attempts, leader } = war;
   if (stage === "choose" || result.world !== world.id || result.action !== String(action) || result.encounter !== war.kind ||
       result.step !== warSteps.indexOf(stage) || result.attempt !== attempts - 1) return false;
   const people = result.participants, won = result.winner === "assault";
@@ -653,12 +701,13 @@ function settleStep(world: World, war: War, result: Parameters<typeof settle>[1]
     settleMurder(world, war, result, unseen);
     return true;
   }
-  if (war.kind === "usurpation") tell(world, { kind: "stormed", household: leader, stage, won, fell: fell.filter(h => !isLord(h)).map(h => person(world, h)) });
+  if (war.kind === "usurpation") tell(world, { kind: "stormed", household: leader, stage, won, fell: fell.filter(h => h !== war.target).map(h => person(world, h)) });
   if (stage === "battle") {
-    // (the lord's own losses change nothing, as in RP)
+    // (the losses of RP's lords change nothing, as there)
+    const scale = scaleOf(world, war);
     for (const household of peers(world)) {
       const lost = result.forces?.find(f => f.owner === household)?.lost ?? 0, led = war.commanders!.indexOf(household);
-      alter(world, household, c => bereft(led >= 0 ? commanded(c, result.winner === ["assault", "defense"][led]) : c, lost));
+      alter(world, household, c => bereft(led >= 0 ? commanded(c, result.winner === ["assault", "defense"][led]) : c, Math.min(menLost(world, household, lost, scale), led < 0 && household !== war.aggressor && household !== war.target ? lent[household] ?? 0 : Infinity)));
     }
     if (war.kind !== "usurpation") {
       endRaid(world, war, result);
@@ -668,7 +717,7 @@ function settleStep(world: World, war: War, result: Parameters<typeof settle>[1]
     else fail(world, war, false);
     return true;
   }
-  for (const household of fell) if (!isLord(household)) {
+  for (const household of fell) if (household !== war.target) {
     succeed(world, household);
     if (household !== leader) stands[household] = "away";
   }
@@ -760,38 +809,130 @@ function fail(world: World, war: War, dead: boolean) {
   }
   close(world, war);
 }
-/** The lord is dead. RP makes the usurper a daimyo at once. Here that is the end, for his neighbours too, until there are promotions (milestone 5). */
-function reignEnds(world: World, { stands, lent, target }: War, victor?: string) {
+/** The lord is dead, and so is whoever of his house defended him badly. Without a `victor` the first of his samurai succeeds him. */
+function reignEnds(world: World, war: War, victor?: string) {
+  const { stands, lent, target } = war;
   head(world, target).died = world.round;
   if (victor) {
     for (const household of peers(world)) if (household !== victor && stands[household] === "assault") shift(world, "debt", household, victor, debtFor(lent[household]));
-    world.victor = victor;
     tell(world, { kind: "usurped", household: victor });
   } else tell(world, { kind: "died", household: target });
-  world.over = true;
-  world.orders = {};
-  world.affairs = [];
-  delete world.resolving;
+  close(world, war);
+  const heir = victor ?? firstOf(world, target);
+  if (!victor) tell(world, { kind: "inherited", household: heir });
+  if (world.tier === 1 && world.households[heir].player) ascend(world, heir, target);
+  else replace(world, heir, target);
+}
+/** The first in rank of a lord's samurai. */
+function firstOf(world: World, lord: string) {
+  const his = peers(world).filter(h => h !== lord && lordOf(world, h) === lord);
+  return his[assess(heads(world, his), reignOf(world, lord), tiesOf(world, his)).findIndex(r => r.rank === 1)];
+}
+/** No lord favours one man over another whom he does not have. */
+function forget(world: World) {
+  for (const t of world.ties) if (t.favor && !(officeOf(world, t.from) && peers(world, t.from).includes(t.to))) t.favor = 0;
+}
+/** Whatever they had in mind, they begin anew from their homes. */
+function settleIn(world: World, household: string) {
+  const c = head(world, household);
+  c.at = homeOf(world, household);
+  delete c.walk;
+  delete c.after;
+  delete world.orders[household];
+  if (world.resolving) world.resolving.left = world.resolving.left.filter(h => h !== household);
+}
+/**
+ * One of a lord's samurai takes his place, and a kinsman of the lord gets the estate that is free now. (RP brings in a stranger.)
+ * While nobody plays the lords, he has what all of them have.
+ */
+function replace(world: World, riser: string, lord: string) {
+  const up = officeOf(world, riser), down = officeOf(world, lord), c = head(world, riser);
+  [up.holder, down.holder] = [down.holder, up.holder];
+  world.holdings[down.seat].household = riser;
+  world.holdings[up.seat].household = lord;
+  Object.assign(c, world.tier === 2 ? promoted(c, true) : everything);
+  if (world.tier === 1) down.began = world.round - shortened;
+  // (the lords of the beginning are known for nothing in particular)
+  world.households[lord].advantage ??= advantages[msRandom(characterSeed(world.seed, lord))(advantages.length)];
+  succeed(world, lord);
+  tell(world, { kind: "reduced", household: lord });
+  for (const h of [riser, lord]) settleIn(world, h);
+  forget(world);
+}
+/**
+ * A player has become lord, and all the players rise with him: the best four households get the province's castles, the players' before the
+ * AI's, and the others serve them. `lord`: whose castle the first one has. The old lords leave the province. Names, ages, debts
+ * and the order of their strength stay. The daimyo, whom the first of them will succeed, reigns from now on as long as a lord did.
+ */
+function ascend(world: World, first: string, lord: string) {
+  const { households, holdings } = world, samurai = peers(world), worth = (h: string) => score(head(world, h));
+  const order = [first, ...samurai.filter(h => h !== first).sort((a, b) => +!!households[b].player - +!!households[a].player || worth(b) - worth(a))];
+  const won = Object.keys(world.offices).find(id => world.offices[id] === officeOf(world, lord))!, ids = [won, ...castleGates.filter(id => id !== won)];
+  const seats = samurai.map(h => [h, homeOf(world, h)] as const), homes = Object.fromEntries(seats), { name } = holdings[world.offices[won].seat];
+  const offices: World["offices"] = {}, lands: World["holdings"] = {}, { province } = world;
+  order.forEach((household, i) => {
+    const holder = households[household].character;
+    if (i < mostLords) {
+      const seat = castleSeats[castleGates.indexOf(ids[i])];
+      offices[ids[i]] = { title: "lord", clan: "clan", holder, seat, began: world.round };
+      lands[seat] = { name: i ? households[household].name + " Castle" : name, kind: "castle", province, household, gate: ids[i] };
+      Object.assign(world.characters[holder], promoted(world.characters[holder], !i));
+    } else {
+      const under = ids[Math.floor(i / 4) - 1], seat = homes[household];
+      offices["samurai-" + household] = { title: "samurai", clan: "clan", holder, seat, under };
+      lands[seat] = { name: estates[i % 4] + " Estate", kind: "estate", province, household, gate: under };
+    }
+  });
+  Object.assign(world, { tier: 2, offices, holdings: lands, orders: {}, affairs: [] });
+  for (const household of order) settleIn(world, household);
+  if (world.resolving) world.resolving = { orders: {}, left: [] };
+  forget(world);
+  order.forEach((household, i) => tell(world, i < mostLords ? { kind: "ascended", household, seat: lands[homeOf(world, household)].name }
+    : { kind: "serves", household, whom: person(world, lordOf(world, household)) }));
 }
 
 /** The round is over. */
 function pass(world: World) {
-  const reign = reignOf(world);
+  const lasted = castles(world).map(o => reignSince(world, o.began)), playing = new Set(peers(world));
   delete world.resolving;
   for (let i = 0; i < turns; i++) for (const c of Object.values(world.characters)) {
     if (c.died !== undefined) continue;
     c.age++;
-    if (!isLord(c.household)) Object.assign(c, grow(c, c.age));
+    if (playing.has(c.household)) Object.assign(c, grow(c, c.age));
   }
   world.round++;
-  const now = reignOf(world);
-  if (now === reign) return;
-  if (now === reignLength - 6) for (const household of lords(world)) tell(world, { kind: "ill", household });
-  if (now === reignLength - 3) for (const household of lords(world)) tell(world, { kind: "worse", household });
-  // Who succeeds him is played from milestone 5 on. Until then his samurai's ranks are final.
-  if (now < reignLength) return;
-  for (const household of lords(world)) tell(world, { kind: "died", household });
-  world.over = true;
+  if (world.tier === 2) {
+    const now = reignOf(world), [household] = lords(world);
+    if (now === lasted[0]) return;
+    if (now === reignLength - 6) tell(world, { kind: "ill", household, daimyo: true });
+    if (now === reignLength - 3) tell(world, { kind: "worse", household, daimyo: true });
+    if (now < reignLength) return;
+    // Until there are provinces to rule (milestone 5) this is the end.
+    const all = lords(world), first = all[assess(heads(world, all), now, tiesOf(world, all)).findIndex(r => r.rank === 1)];
+    tell(world, { kind: "died", household, daimyo: true }, { kind: "daimyo", household: first });
+    world.victor = first;
+    world.over = true;
+    return;
+  }
+  const dying: string[] = [];
+  castles(world).forEach((office, i) => {
+    const now = reignSince(world, office.began), { household } = world.characters[office.holder];
+    if (now === lasted[i]) return;
+    if (now === reignLength - 6) tell(world, { kind: "ill", household });
+    if (now === reignLength - 3) tell(world, { kind: "worse", household });
+    if (now < reignLength) return;
+    tell(world, { kind: "died", household });
+    dying.push(household);
+  });
+  const heirs = dying.map(lord => ({ lord, heir: firstOf(world, lord) }));
+  // (if players succeed several lords at once, the best of them comes first)
+  const [best] = heirs.filter(({ heir }) => world.households[heir].player).sort((a, b) => score(head(world, b.heir)) - score(head(world, a.heir)));
+  for (const { lord, heir } of heirs) {
+    head(world, lord).died = world.round;
+    tell(world, { kind: "inherited", household: heir });
+    if (!best) replace(world, heir, lord);
+  }
+  if (best) ascend(world, best.heir, best.lord);
 }
 
 const skills = ["honor", "troops", "swordsmanship", "generalship", "land"] as const;
@@ -816,28 +957,34 @@ export function concerning(world: World, household?: string): Affair | undefined
     affairs.find(a => a.kind === "murder" && mayHelp(world, a, household))) || affairs[0];
 }
 
+/** Of sixteen: the samurai's houses are numbered, and those of the first lords, who may become samurai, count from the end. */
+const lookOf = (household: string) => {
+  const [kind, n = "1"] = household.split("-");
+  return kind === "lord" ? mostHouses - Number(n) : (Number(n) - 1) % mostHouses;
+};
 /** What this player may know, or somebody who has no household yet. */
 export function view(world: World, player: string | undefined, here: (player: string) => boolean, covered: (player: string) => boolean,
   remaining: number | null, queued: (action: number) => boolean = () => false, roads?: Roads): CampaignView {
   const own = player && householdOf(world, player);
   if (!own) world = openTo(world);
   const houses = peers(world), ranks: Record<string, number> = {};
-  for (const lord of lords(world)) {
-    const his = houses.filter(h => lordOf(world, h) === lord), first = world.victor ? his.indexOf(world.victor) : -1;
-    const standing = assess(heads(world, his), reignOf(world), tiesOf(world, his)).map(r => r.rank);
+  for (const his of [...lords(world).map(lord => houses.filter(h => h !== lord && lordOf(world, h) === lord)), houses.filter(h => great(world, h))]) {
+    if (!his.length) continue;
+    const first = world.victor ? his.indexOf(world.victor) : -1;
+    const standing = assess(heads(world, his), reignOf(world, his[0]), tiesOf(world, his)).map(r => r.rank);
     // (whoever took the lord's place is above all the others)
     his.forEach((h, i) => { ranks[h] = i === first ? 1 : standing[i] + +(first >= 0 && standing[i] < standing[first]); });
   }
-  const served = own ? lordOf(world, own) : "lord", realm = lords(world).map(id => ({ id, name: world.households[id].name + " " + head(world, id).name,
-    seat: world.holdings[homeOf(world, id)].name, men: head(world, id).troops }));
+  const served = own ? lordOf(world, own) : lords(world)[0], realm = lords(world).map(id => ({ id, name: world.households[id].name + " " + head(world, id).name,
+    seat: world.holdings[homeOf(world, id)].name, gate: gateOf(world, id), men: measured(world, id, 1).troops }));
   /** What goes on from day to day among another lord's samurai is no news here. */
-  const heard = (n: News) => !["acted", "visited", "returned", "ill", "worse"].includes(n.kind) || n.household === own ||
-    lordOf(world, n.household) === served || (n.kind === "visited" && n.to === own);
+  const heard = (n: News) => !["acted", "visited", "returned", "ill", "worse"].includes(n.kind) || n.household === own || ("daimyo" in n && n.daimyo) ||
+    (officeOf(world, n.household) && (lordOf(world, n.household) === served || (own && peers(world, own).includes(n.household)))) || (n.kind === "visited" && n.to === own);
   const c = own ? head(world, own) : undefined, affair = concerning(world, own || undefined);
   const challenge = affair?.kind === "challenge" ? affair : undefined, war = affair?.kind === "challenge" ? undefined : affair;
   const fighting = own && affair && fights(affair, own) && !queued(affair.action);
   /** Everything he can do, with what it would change. */
-  const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" }, { action: "usurp" }, { action: "visit", target: served },
+  const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" }, { action: "usurp" }, ...houses.includes(served) ? [] : [{ action: "visit" as const, target: served }],
     ...(["visit", "challenge", "raid", "assassinate"] as const).flatMap(action => houses.map(target => ({ action, target })))];
   const options = (own: string, c: Character) => orders.flatMap((order): NonNullable<CampaignView["own"]>["options"] => {
     if (!offered(world, own, order, roads)) return [];
@@ -857,14 +1004,14 @@ export function view(world: World, player: string | undefined, here: (player: st
       stands: a.stage === "choose" || !knows ? {} : a.stands, ...wait } };
   };
   return {
-    type: "state", world: world.id, province: world.province, round: world.round, over: world.over, remaining, planning: planning(world),
+    type: "state", world: world.id, province: world.province, round: world.round, over: world.over, tier: world.tier, names: Object.fromEntries(Object.entries(world.households).map(([id, h]) => [id, h.name])), remaining, planning: planning(world),
     ...affair && told(affair), elsewhere: world.affairs.filter(a => a !== affair).map(told),
     year: Math.floor(world.round / roundsInYear) + 1, turn: world.round % roundsInYear + 1, turns: roundsInYear,
     lord: realm.find(l => l.id === served)!, lords: realm,
     victor: world.victor,
     households: houses.map(id => {
       const h = world.households[id], his = head(world, id), p = h.player;
-      return { id, name: h.name, character: his.name, years: Math.floor(his.age / 10), estate: world.holdings[homeOf(world, id)].name, lord: lordOf(world, id), gate: gateOf(world, id),
+      return { id, name: h.name, character: his.name, years: Math.floor(his.age / 10), estate: world.holdings[homeOf(world, id)].name, lord: lordOf(world, id), gate: gateOf(world, id), ...isLord(world, id) && { castle: true as const }, look: lookOf(id),
         at: his.walk ? roads ? terrain(roads.tiles[his.walk.cell]) : "On the road" : world.holdings[his.at].name,
         host: his.walk ? "" : world.holdings[his.at].household, cell: his.walk?.cell, rank: ranks[id],
         player: p && world.players[p].name, here: !!p && here(p), covered: !!p && covered(p), decided: !!world.orders[id],

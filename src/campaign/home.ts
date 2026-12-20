@@ -156,11 +156,14 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       const share = (draft ?? estate.effort)[task], gain = estate.yields[task];
       if (input.valueAsNumber !== share) input.valueAsNumber = share;
       if (percent.value !== share + "%") percent.value = input.ariaValueText = share + "%";
+      // (the bar fills over a season at 100%; what it holds at the season's end is paid out in proportion)
       bar.max = clock.season * 100;
-      bar.value = estate.progress[task] + (estate.home && gain ? delta * estate.effort[task] : 0);
-      const seconds = running && estate.home && share ? Math.ceil((bar.max - bar.value) / share / speed / 1000) : 0;
-      const skill = { recruit: gain === 1 ? "troop" : "troops", kenjutsu: "swordsmanship", drill: "generalship" }[task];
-      const preview = gain ? "+" + gain + " " + skill + (seconds ? " in " + seconds + "s" : "") : "At limit";
+      const done = estate.progress[task] + (estate.home && gain ? delta * estate.effort[task] : 0);
+      bar.value = Math.min(bar.max, done);
+      const rest = estate.home && gain ? (clock.season - elapsed - delta) * share : 0;
+      const expected = gain ? Math.min(gain, Math.floor(gain * (done + rest) / bar.max + 1e-9)) : 0;
+      const skill = { recruit: expected === 1 ? "troop" : "troops", kenjutsu: "swordsmanship", drill: "generalship" }[task];
+      const preview = gain ? "+" + expected + " of " + gain + " " + skill + " this season" : "At limit";
       if (detail.textContent !== preview) detail.textContent = preview;
     }
   }

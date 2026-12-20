@@ -18,7 +18,7 @@ export const speeds = [0, 1, 2, 4] as const;
 export type Speed = typeof speeds[number];
 /** Simulated milliseconds. Wall time belongs to the live host only. */
 export type CampaignClock = { season: number; elapsed: number; speed: Speed };
-/** The three shares total 100. One job takes 100 × season milliseconds of effort. */
+/** The three shares total 100. A season of effort at 100% (100 × season milliseconds) earns a task's full gain; less earns that fraction of it. */
 export type Estate = { effort: Effort; progress: Effort };
 
 export function balanced(gains: Partial<Effort>): Effort {

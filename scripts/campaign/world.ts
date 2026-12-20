@@ -202,30 +202,56 @@ function prepareEstate(world: World, household: string) {
   if (pending && (isTask(pending) || pending === "rest")) delete world.orders[household];
   house.estate = { effort, progress: zeroProgress() };
 }
-/** Start or resume without counting time spent offline. */
+/** Start or resume without counting time spent offline. A different season length rescales what has been done of the current one. */
 export function startClock(world: World, season: number) {
   world.clock ??= { season, elapsed: 0, speed: 1 };
-  for (const [h, house] of Object.entries(world.households)) if (house.player) prepareEstate(world, h);
+  const scale = season / world.clock.season;
+  world.clock.season = season;
+  world.clock.elapsed *= scale;
+  for (const [h, house] of Object.entries(world.households)) {
+    if (!house.player) continue;
+    prepareEstate(world, h);
+    for (const task of tasks) house.estate!.progress[task] *= scale;
+  }
 }
 
-/** Only count work actually done at home. A job may finish between seasons or span many of them. */
+/** Only count work actually done at home, at the share of effort given to each task. */
 function* working(world: World) {
   for (const [household, { estate }] of Object.entries(world.households)) {
     if (!estate || !inHouse(world, household)) continue;
     const c = head(world, household);
     for (const task of tasks) {
       const share = estate.effort[task];
-      if (share && perform(c, task)) yield { household, c, task, share, progress: estate.progress };
+      if (share && perform(c, task)) yield { task, share, progress: estate.progress };
     }
   }
 }
-/** Simulated milliseconds to the next completion or season boundary. */
+/** Simulated milliseconds to the season boundary, where the work is paid out. */
 export function nextChange(world: World) {
   const { season, elapsed } = world.clock!;
-  let left = season - elapsed;
-  for (const { task, share, progress } of working(world))
-    left = Math.min(left, Math.ceil((season * 100 - progress[task]) / share));
-  return left;
+  return season - elapsed;
+}
+/**
+ * A whole season at 100% earns a task's full gain, at 50% half of it, and so on. What falls short of one more
+ * man or point is carried into the next season.
+ */
+export function earned(gain: number, progress: number, season: number) {
+  return Math.min(gain, Math.floor(gain * progress / (season * 100) + 1e-9));
+}
+function payOut(world: World, season: number) {
+  for (const [household, { estate }] of Object.entries(world.households)) {
+    if (!estate) continue;
+    const c = head(world, household);
+    for (const task of tasks) {
+      const after = perform(c, task);
+      if (!after) { estate.progress[task] = 0; continue; }
+      const skill = skillFor[task], gain = after[skill] - c[skill], amount = earned(gain, estate.progress[task], season);
+      if (!amount) continue;
+      estate.progress[task] = Math.max(0, estate.progress[task] - amount * season * 100 / gain);
+      work(world, household, task, amount);
+      if (!perform(c, task)) estate.progress[task] = 0;
+    }
+  }
 }
 /** Charge the old allocation and location before changing either. Never cross a season in one step. */
 export function elapse(world: World, milliseconds: number) {
@@ -234,13 +260,8 @@ export function elapse(world: World, milliseconds: number) {
   const delta = Math.min(milliseconds * clock.speed, clock.season - clock.elapsed);
   if (delta <= 0) return;
   clock.elapsed += delta;
-  for (const { household, c, task, share, progress } of working(world)) {
-    progress[task] += delta * share;
-    if (progress[task] < clock.season * 100) continue;
-    progress[task] -= clock.season * 100;
-    work(world, household, task);
-    if (!perform(c, task)) progress[task] = 0;
-  }
+  for (const { task, share, progress } of working(world)) progress[task] += delta * share;
+  if (clock.elapsed >= clock.season) payOut(world, clock.season);
 }
 const gateTo = ({ gate }: World["holdings"][string]) => gate;
 /** The gate on the map by which a household's home is entered. */
@@ -530,8 +551,11 @@ function act(world: World, household: string, order?: Order, roads?: Roads) {
   if (order.action === "retire") return succeed(world, household, true);
   work(world, household, order.action);
 }
-function work(world: World, household: string, action: typeof actions[number]) {
-  const c = head(world, household), after = perform(c, action)!, amount = action === "recruit" ? after.troops - c.troops : undefined;
+/** `share`: how much of a task's gain the estate earned, when it was not all of it. */
+function work(world: World, household: string, action: typeof actions[number], share?: number) {
+  const c = head(world, household), full = perform(c, action)!;
+  const after = share !== undefined && isTask(action) ? { ...c, [skillFor[action]]: c[skillFor[action]] + share } : full;
+  const amount = action === "recruit" ? after.troops - c.troops : undefined;
   Object.assign(c, after);
   // RP announces a rival's recruits, gifts and rents to the player, and never his training.
   tell(world, { kind: "acted", household, action, amount, private: ["kenjutsu", "drill", "rest"].includes(action) });

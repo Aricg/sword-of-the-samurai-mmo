@@ -24,7 +24,7 @@ export type Times = {
   /** How many fights are held at once. The others wait for one to end. */
   fights?: number };
 
-const usual: Times = { turn: 12_000, answer: 90_000, grace: 60_000 };
+const usual: Times = { turn: 48_000, answer: 90_000, grace: 60_000 };
 /** Each duel or melee has a thread of its own. */
 const atOnce = Math.max(2, Math.min(8, availableParallelism() - 2));
 /** How long until something that failed is tried again, and how often a fight that breaks down is begun. */

@@ -37,7 +37,7 @@ On macOS, `./app.sh start --duel` opens both seats in Chrome. Substitute `--mele
 
 ### Real-time campaign
 
-You can play alone against AI households or share the province with other players. Each season lasts 12 seconds at 1×. Any player with a house can pause or set the shared speed to 1×, 2× or 4×. The calendar pauses during fights and their decisions, and when the last player leaves. Answer deadlines still use real seconds.
+You can play alone against AI households or share the province with other players. Each season lasts 48 seconds at 1×. Estate effort sliders set how much of each task's full gain arrives at the end of a season: 100% earns all of it, 50% half, and leftover fractions carry over. Any player with a house can pause or set the shared speed to 1×, 2× or 4×. The calendar pauses during fights and their decisions, and when the last player leaves. Answer deadlines still use real seconds.
 
 In **Orders**, divide 100% of your effort between recruiting, practicing kenjutsu and drilling. Full effort completes a task in one season. Half effort takes two. Each task repeats until it reaches its limit. **Balance** divides effort evenly among tasks that can still improve.
 

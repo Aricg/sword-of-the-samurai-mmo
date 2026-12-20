@@ -221,19 +221,24 @@ test("only time inside the estate counts, including partial seasons and a restar
   const room = start(), a = enter(room);
   const key = a.claim("Aki", "house-1");
   for (const gate of gates.slice(1)) enter(room).claim(gate.household, gate.household);
-  const before = a.now.own!.skills;
+  const before = a.now.own!.skills, men = a.now.own!.estate!.yields.recruit!;
   a.send({ type: "effort", effort: { recruit: 50, drill: 50, kenjutsu: 0 } });
   t.mock.timers.tick(400);
   a.send({ type: "walk", round: 0, from: 100, to: 101 });
   const partial = { recruit: 20_000, drill: 20_000, kenjutsu: 0 };
   assert.deepEqual(a.now.own!.estate!.progress, partial);
   t.mock.timers.tick(600);
+  // A fifth of a season's work pays a fifth of its men, and four fifths of a point of generalship, which waits.
+  const recruited = Math.floor(men / 5), paid = { ...before, troops: before.troops + recruited };
+  const carried = { ...partial, recruit: 20_000 - recruited * 100_000 / men };
+  assert.ok(recruited > 0);
+  assert.deepEqual([a.now.round, a.now.own!.skills], [1, paid]);
   a.decide({ action: "visit", target: "house-2" });
   assert.deepEqual([a.now.own!.estate!.home, a.now.households[0].host], [false, "house-2"]);
   t.mock.timers.tick(1000);
   a.decide("give");
   assert.match(a.last("refused")!.message, /cannot/);
-  assert.deepEqual([a.now.round, a.now.own!.skills, a.now.own!.estate!.progress], [2, before, partial]);
+  assert.deepEqual([a.now.round, a.now.own!.skills, a.now.own!.estate!.progress], [2, paid, carried]);
   room.close();
   t.mock.timers.tick(5000);
   const again = start(), back = enter(again);
@@ -246,15 +251,12 @@ test("only time inside the estate counts, including partial seasons and a restar
   assert.ok(back.now.own!.estate!.home);
   t.mock.timers.tick(200);
   back.send({ type: "effort", effort: { recruit: 0, drill: 100, kenjutsu: 0 } });
-  assert.deepEqual(back.now.own!.estate!.progress, { recruit: 30_000, drill: 30_000, kenjutsu: 0 });
+  assert.equal(back.now.own!.estate!.progress.drill, 30_000);
   t.mock.timers.tick(400);
+  // 0.3 + 0.4 of a season: 2.8 points, of which 2 are paid and the rest carried.
   assert.equal(back.now.round, 3);
-  t.mock.timers.tick(299);
-  assert.deepEqual(back.now.own!.skills, before);
-  t.mock.timers.tick(1);
-  assert.deepEqual(back.now.own!.skills, { ...before, generalship: before.generalship + 4 });
-  assert.equal(back.now.own!.estate!.progress.recruit, 30_000);
-  assert.equal(back.now.remaining, 700, "the job finished between seasons");
+  assert.equal(back.now.own!.skills.generalship, before.generalship + 2);
+  assert.equal(back.now.own!.estate!.progress.drill, 20_000);
 });
 
 test("land and taxes take effect once and never replace the standing allocation", t => {

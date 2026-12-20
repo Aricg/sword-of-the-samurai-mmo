@@ -4,6 +4,13 @@ import { colors, opposite, decodeReply, socketPath, type SkirmishInput, type Ski
 
 const el = (id: string) => document.getElementById(id)!;
 
+/** The battlefield rows a host sends (scripts/battle-engine.ts's battleIcons), with the original layout. */
+export function iconSheet(data: ArrayBuffer) {
+  const sheet = new ImageData(320, 200);
+  sheet.data.set(new Uint8ClampedArray(data), 37 * 320 * 4);
+  return sheet;
+}
+
 export function joinSkirmish(view: BattleView, params: URLSearchParams, fail: (reason: string) => void, code?: string) {
   const opponent = el("open-opponent") as HTMLAnchorElement;
   let state: SkirmishState | undefined;
@@ -75,10 +82,7 @@ export function joinSkirmish(view: BattleView, params: URLSearchParams, fail: (r
       seed: params.get("seed")?.match(/^\d{1,10}$/) ? Number(params.get("seed")) : undefined });
     socket.onmessage = ({ data }) => {
       if (data instanceof ArrayBuffer) {
-        // LAN clients receive the battlefield rows, with the original layout.
-        const sheet = new ImageData(320, 200);
-        sheet.data.set(new Uint8ClampedArray(data), 37 * 320 * 4);
-        view.loadIcons(sheet);
+        view.loadIcons(iconSheet(data));
         return;
       }
       const reply = decodeReply(data, state);

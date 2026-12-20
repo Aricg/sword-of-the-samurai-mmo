@@ -32,21 +32,25 @@ export type SkirmishReply = SkirmishState | { type: "error"; message: string };
 
 // JSON preserves the command data, but not Map or typed arrays. Send terrain
 // once per round/connection and only occupied cells from the visibility grid.
-export function encodeState(state: SkirmishState, includeTerrain: boolean) {
-  const { terrain, visible, figures, orders, ...rest } = state.frame;
+export function encodeFrame(frame: BattleFrame, includeTerrain: boolean) {
+  const { terrain, visible, figures, orders, ...rest } = frame;
   const cells: number[] = [];
   for (let i = 0; i < visible.length; ++i) if (visible[i]) cells.push(i, visible[i]);
-  return JSON.stringify({ ...state, frame: { ...rest, terrain: includeTerrain ? [...terrain] : undefined,
-    cells, figures: [...figures], orders: [...orders] } });
+  return { ...rest, terrain: includeTerrain ? [...terrain] : undefined, cells, figures: [...figures], orders: [...orders] };
 }
-
-export function decodeReply(text: string, previous?: SkirmishState): SkirmishReply {
-  const data = JSON.parse(text);
-  if (data.type === "error") return data;
-  const { terrain, cells, figures, orders, ...rest } = data.frame;
-  const map = terrain ? Int8Array.from(terrain) : previous?.frame.terrain;
+export type EncodedFrame = ReturnType<typeof encodeFrame>;
+export function decodeFrame({ terrain, cells, figures, orders, ...rest }: EncodedFrame, previous?: BattleFrame["terrain"]): BattleFrame {
+  const map = terrain ? Int8Array.from(terrain) : previous;
   if (!map) throw new Error("Missing battlefield");
   const visible = new Uint8Array(map.length);
   for (let i = 0; i < cells.length; i += 2) visible[cells[i]] = cells[i + 1];
-  return { ...data, frame: { ...rest, terrain: map, visible, figures: Int16Array.from(figures), orders: new Map(orders) } };
+  return { ...rest, terrain: map, visible, figures: Int16Array.from(figures), orders: new Map(orders) };
+}
+
+export function encodeState(state: SkirmishState, includeTerrain: boolean) {
+  return JSON.stringify({ ...state, frame: encodeFrame(state.frame, includeTerrain) });
+}
+export function decodeReply(text: string, previous?: SkirmishState): SkirmishReply {
+  const data = JSON.parse(text);
+  return data.type === "error" ? data : { ...data, frame: decodeFrame(data.frame, previous?.frame.terrain) };
 }

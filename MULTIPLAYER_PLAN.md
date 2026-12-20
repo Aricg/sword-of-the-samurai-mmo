@@ -1,8 +1,9 @@
 # Multiplayer plan for OpenSamurai Browser
 
-**Start here:** [what to do next in 3A](#continue-here). Last finished work:
-an AI samurai for melees, and a real castle that asks for its duel. Next is
-step 4, a room for real clients.
+**Start here:** [what remains of 3A](#continue-here), then
+[3B](#3b-campaign-foundation). Last finished work: a room that plays campaign
+requests with real clients. Next is the campaign foundation: one world on the
+host, which asks that room for its fights.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
 number of rival careers**. Each player runs a household, makes private
@@ -109,15 +110,19 @@ can exercise all three without a campaign UI or a running RP session.
 
 ### Continue here
 
-**State.** Duels, melees and battles all run from a campaign
-request, in tests only: no room or UI plays one yet.
-[Campaign encounters](HANDOFF.md#campaign-encounters) explains how each works.
+**State.** Duels, melees and battles run from a campaign request, with real
+clients, human or AI on either side. Try one with
+`./app.sh start --encounter castle`. [Campaign encounters](HANDOFF.md#campaign-encounters)
+explains how each works and lists the others.
 
 | File | What it has |
 | --- | --- |
 | [src/campaign/encounter.ts](src/campaign/encounter.ts) | Request, result, step seeds and `EncounterLedger`. Names characters, never seats or colors |
 | [scripts/campaign/encounter.ts](scripts/campaign/encounter.ts) | `plan()` seats the characters and refuses unsupported requests, `start()` runs one, the `…Result()` functions translate its ending |
 | [scripts/campaign/battle.ts](scripts/campaign/battle.ts) | The battle itself, on the host's thread. Duels and melees use [the worker](scripts/fight-worker.mjs) |
+| [scripts/campaign/room.ts](scripts/campaign/room.ts) | The room. `play(request)` returns the result: this is what a campaign calls |
+| [scripts/campaign/scenarios.ts](scripts/campaign/scenarios.ts) | Scripted hosts, until there is a campaign |
+| [src/campaign/client.ts](src/campaign/client.ts), [protocol.ts](src/campaign/protocol.ts) | The page and its messages |
 | `test/encounter*.test.ts` | Scripted requests. Helpers: `encounter-run.ts`, `melee-run.ts`, `battle-run.ts` |
 
 Suggested order:
@@ -135,19 +140,24 @@ Suggested order:
    guards (not yet tried with a person directing them).
    [How it works](HANDOFF.md#the-ais-samurai). AI-only melees ended in all
    ten places.
-4. **Build a room that plays a request with real clients**, beside the rooms
-   in [play-server.ts](scripts/play-server.ts). Keep the standalone rooms
-   unchanged. It needs:
-   - a seat for each human in the request, inputs checked by the ledger,
-     and no rematch, seed or option choices from clients
-   - melee screens cut per player with [MeleeScreens](scripts/melee-screens.ts):
-     `start()` passes on the worker's full map and hidden actors
-   - the enemy's generalship and army size removed from a battle frame's
-     `setup`, which still includes both
-   - a way for the guards' director to take another guard: the worker accepts
-     `cycle`, but `EncounterInput` and `Running` have no such control
-   - client colors chosen apart from roles (`plan()` never sets the melee's
-     `blue`), and the swapped-color acceptance test
+4. ✅ **A room that plays a request with real clients**, at `/encounter/1`
+   beside the standalone rooms. Clients are sent only what they may see and
+   send only controls. Colors are chosen apart from roles, and swapping them
+   changes nothing in a melee. In a battle red is the army at the bottom, so
+   there the color chooses the end of the field.
+5. **Play it between two computers**, all six scenarios. Only local tabs and
+   two LAN profiles on one Mac have been tried, and no linked scenario has
+   been played through to its duel by people.
+
+**For 3B.**
+
+- A seat is claimed by player name (`?encounter=aki`) and the join code. Anyone
+  with the code can take an absent player's seat. The private reconnect
+  credential belongs in `join()` in `room.ts`.
+- A lost player pauses the fight until he is back. Nobody takes over for him
+  after a grace period yet. An ally who only lends troops is not waited for.
+- `EncounterLedger` is in memory: a restarted host forgets what was settled.
+- A room plays one encounter at a time.
 
 **Also open.**
 
@@ -166,10 +176,10 @@ Suggested order:
 - Two enemies in a melee who fell each other at once now draw, as in a duel.
   The standalone rooms still name a winner.
 
-**Last checks.** After steps 2 and 3: the native build, `tsc`, every unit test
-file (run separately, not as one `npm test`), `vite build` and the fight smoke
-test passed. The battle and skirmish smoke tests and the solo smoke test were
-not run. Nothing has been played between two computers.
+**Last checks.** After step 4: `tsc`, every unit test file, `vite build`, the
+encounter smoke test (local and on a LAN server) and the fight and skirmish
+smoke tests (local). Native code did not change. The solo battle and solo smoke
+tests were not run. Nothing has been played between two computers.
 
 ### Separate the mission from who plays it
 
@@ -190,17 +200,16 @@ with adapters that accept the following data from the host.
   may direct guards without putting their own character in combat. Allow
   several participants on a side, even when the current engine can provide
   only one controller for it.
-- [ ] Keep native slots, Red (`B`), Blue (`A`) and socket identities separate
+- [x] Keep native slots, Red (`B`), Blue (`A`) and socket identities separate
   from character IDs. Map them at the adapter boundary. A castle owner can
   be role 1 during an intrusion and role 0 in a night attack at home.
   Preserve identity across slot changes, controller changes and linked fights.
-  *Done for all three adapters. Client colors remain.*
-- [ ] Have the host choose the setup, assign roles and derive each step's seed
+  *A battle's color still decides its end of the field.*
+- [x] Have the host choose the setup, assign roles and derive each step's seed
   from the campaign seed, action sequence and step. Validate encounter,
   attempt, role, sequence, phase and controls. Send each player only their
   view. Clients never submit results or choose encounter seeds. Campaign
   fights offer neither rematches nor the solo “Continue as if you won” aid.
-  *Step seeds and input checks exist. No room uses them yet: step 4 above.*
 
 ### Translate results before changing a career
 
@@ -245,8 +254,8 @@ finishes, a dead guard whose controller survives, asymmetric armies and a
 wounded intruder entering a duel in either seat. Swap colors while holding
 roles and inputs fixed and verify the same characters receive the same
 results. Reject duplicate results and stale input from a previous step.
-Start with serial encounters. *Still to show: swapped colors and real
-clients.*
+Start with serial encounters. *Shown in tests. Still to show: people playing
+on two computers.*
 
 ## 3B. Campaign foundation
 

@@ -27,6 +27,8 @@ export class BattleView {
   current?: Battle;
   // Set from the console or a test driver before a battle starts: openSamurai.battle.scenario = { ... }
   scenario?: Scenario;
+  /** What there is to do once a battle of two commanders is over. */
+  finishedHelp = "Both players can choose Rematch for a new field.";
   private tuning = tuningPanel(el("tuning"));
   private canvas = el("orders") as HTMLCanvasElement;
   private ctx = this.canvas.getContext("2d")!;
@@ -260,8 +262,9 @@ export class BattleView {
       const men = b.troops.filter(u => u.side === side).reduce((n, u) => n + u.men, 0);
       label(side === "B" ? "red-men" : "blue-men", men);
     }
-    label("red-gen", s.generalship);
-    label("blue-gen", s.enemyGeneralship);
+    // (a campaign tells a commander only his own)
+    label("red-gen", s.generalship || "?");
+    label("blue-gen", s.enemyGeneralship || "?");
     const formation = red ? s.formation : s.enemyFormation;
     label("enemy-formation", "Enemy formation · " + formations[red ? s.enemyFormation : s.formation] +
       ((red ? s.enemyMirror : s.mirror) ? " ↔" : ""));
@@ -305,7 +308,7 @@ export class BattleView {
     label("red-strength", strength ? strength.B.toFixed(2) : red ? "You" : "Enemy");
     label("blue-strength", strength ? strength.A.toFixed(2) : red ? "Enemy" : "You");
     label("layers", ["Influence", "Front only", "Terrain"][this.layer] + "  V");
-    label("help", b.finished ? "Both players can choose Rematch for a new field." :
+    label("help", b.finished ? this.finishedHelp :
       b.live ? "Drag to select · Shift adds. Right-click to move or attack. Press − to strafe to the pointer. 1-9 pick a unit, 0 the nearest. Double-click a group. Esc clears. " +
         (b.multiplayer ? "Space pauses both players. You can give orders while paused." : "R retreats.")
       : "↑ ↓ cycle · ← → mirror. " + (b.multiplayer ? "Press Enter when ready. Both players must be ready." : "Enter starts. Point at a rank to inspect it."));

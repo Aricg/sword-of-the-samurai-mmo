@@ -58,16 +58,28 @@ Known limits: the blood trail follows slots, so it may jump when a survivor take
 
 ### Campaign encounters
 
-The host side of the campaign's fights (milestone 3A). There is no UI or room for them yet.
+The campaign's fights (milestone 3A): a host asks for each one and gets every character's result. There is no campaign yet, so the host plays a script. Run `./app.sh start --encounter NAME`, with `--lan` for the network, or `npm run dev -- --encounter NAME` and open `?encounter=aki` and `?encounter=bun`. Stop a running server first, because the encounter is chosen when it starts. Once everybody has left, it starts over.
+
+| Name | What happens |
+| --- | --- |
+| `challenge` | Aki and Bun duel |
+| `guards` | Aki enters a castle, Bun directs its guards |
+| `rivals` | Aki enters Bun's castle |
+| `battle` | Aki's army marches on Bun's |
+| `castle` | Both enter a castle, and one of them fights its lord with the wounds he has |
+| `usurpation` | A battle with Aki in command of Bun's men too, then `castle` |
+
+- `scripts/campaign/room.ts` is the room, at `/encounter/1`. `play(request)` resolves with the result once the fight is over. It seats each human of the request by player name, waits until they are ready, checks every control with the ledger and pauses when one is lost. If the fight breaks down, `play` rejects and the host can ask for the same step as the next attempt. There is no rematch, and clients are never told the seed or the skills.
+- `src/campaign/client.ts` is the page for all three kinds of fight. It stays open from step to step. Whoever has no part in a step is told only its outcome. It shares the keys and help with the standalone fights through `src/fight/pad.ts`.
+- `test/encounter-room.test.ts` checks the room with fake connections. `test/encounter-smoke.ts [--lan AKI_URL]` checks the page in Chrome. `--lan` needs a server started with a duel or melee.
 
 - `src/campaign/encounter.ts` has the request (participants by household and character, side, part, controller, seed), the result (each character's fate and wounds, apart from the mission's outcome) and `EncounterLedger`, which lets one step run at a time and refuses stale controls and duplicate results.
 - `scripts/campaign/encounter.ts`: `plan()` seats the characters in the native roles and refuses what the programs cannot play, `start()` runs the request in `fight-worker.mjs`, and `duelResult()` and `meleeResult()` translate the ending. The shared block's `won` and `fell` never decide a character's fate. Both are set when role 1 falls to an unharmed role 0.
 - `native/duel_versus.c` has the original opponent's decisions for either seat (`/AI0=skill,bias,seed`, `/AI1=`). Each AI has its own random stream, seeded by character, and `/TURNED` mirrors the coin toss for simultaneous blows, so that swapping seats changes nothing for the characters. It has not been compared step by step with the solo duel.
-- Battles: `scripts/campaign/battle.ts` deploys and steps the native battle (`encounter_start` in `native/fieldwork.c`). It shares `scripts/battle-engine.ts` with the skirmish room and needs no game files. The attacker has native seat 0 (red, at the bottom) whatever the order of the request, and `swap` puts him on top. Each side has one commander, human or AI, and any number of allies who lend troops. Commanders choose among their role's three formations, ready up, give orders and can withdraw over their own edge. `start()` shows each human commander his own view only.
+- Battles: `scripts/campaign/battle.ts` deploys and steps the native battle (`encounter_start` in `native/fieldwork.c`). It shares `scripts/battle-engine.ts` with the skirmish room and needs no game files. The attacker has native seat 0 (red, at the bottom) whatever the order of the request, and `swap` puts him on top. Each side has one commander, human or AI, and any number of allies who lend troops. Commanders choose among their role's three formations, ready up, give orders and can withdraw over their own edge (R). `start()` shows each human commander his own view only, without the enemy's generalship or size, and an ally that of his commander.
 - Both generalships count as given and difficulty changes nothing (native types 4, 5, 8 and 9). Losses are shared between the households in proportion to their troops. Men who left the field are not lost. RP's own conversion (`23BB:00BA`) divides the losses by the army scale a second time instead of multiplying them back, so it is not used.
 - The native ranks stop after their opening routes, and most battles without a player never ended. An attacking AI now presses on after 64 steps without a loss (`attacks` in `src/battle/enemy.ts`, off in single player). A battle in which nobody falls for 1200 steps, over three minutes, ends undecided.
 - With two commanders both sides strike at once on meeting. The original gives red the first blow, which won red about 60% of even battles. This also applies to the LAN skirmishes.
-- Not yet: a room for requests. A frame's `setup` still has both generalships and sizes: hide the enemy's before a room sends it.
 - `test/encounter*.test.ts` run scripted requests.
 
 #### The AI's samurai

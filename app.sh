@@ -55,7 +55,7 @@ report() {
     if [[ -n "$port" ]]; then
       if $lan; then
         echo "OpenSamurai LAN is running (PID $pid)."
-        if [[ -r "$log" ]]; then grep -E '^(Red:|Blue:|Duel |Melee |Or open )' "$log" || true; fi
+        if [[ -r "$log" ]]; then grep -E '^(Red:|Blue:|Duel |Melee |Encounter |Or open )' "$log" || true; fi
       else
         echo "OpenSamurai is running at http://localhost:$port/ (PID $pid)."
       fi
@@ -66,8 +66,8 @@ report() {
 }
 
 usage() {
-  echo "Usage: ./app.sh {start [--skirmish|--duel|--melee] [--no-sound] [dev options]|stop|status}" >&2
-  echo "       ./app.sh {start|stop|status} --lan [--duel|--melee] [--no-open] [--game DIR] [--host IP] [--port N]" >&2
+  echo "Usage: ./app.sh {start [--skirmish|--duel|--melee] [--encounter NAME] [--no-sound] [dev options]|stop|status}" >&2
+  echo "       ./app.sh {start|stop|status} --lan [--duel|--melee|--encounter NAME] [--no-open] [--game DIR] [--host IP] [--port N]" >&2
   exit 2
 }
 
@@ -83,6 +83,7 @@ case "$action" in
       case "$1" in
         --no-sound) quiet=true; shift; continue ;;
         --skirmish|--duel|--melee) mode=${1#--}; shift; continue ;;
+        --encounter) mode=encounter ;;
         --no-open) open_game=false; if $lan; then shift; continue; fi ;;
         --no-game) game_query='' ;;
         --game)
@@ -90,7 +91,7 @@ case "$action" in
           [[ "${2:-}" != none ]] || game_query='' ;;
       esac
       dev_args+=("$1")
-      if [[ "$1" == --game || "$1" == --port || "$1" == --host ]] && (( $# > 1 )); then
+      if [[ "$1" == --game || "$1" == --encounter || "$1" == --port || "$1" == --host ]] && (( $# > 1 )); then
         dev_args+=("$2")
         shift
       fi
@@ -107,14 +108,24 @@ case "$action" in
         local prefix=''
         if [[ "$mode" == duel ]]; then prefix='Duel '; fi
         if [[ "$mode" == melee ]]; then prefix='Melee '; fi
-        first=$(sed -n "s/^${prefix}Red: *//p" "$log")
-        second=$(sed -n "s/^${prefix}Blue: *//p" "$log")
+        if [[ "$mode" == encounter ]]; then
+          first=$(sed -n 's/^Encounter aki: *//p' "$log")
+          second=$(sed -n 's/^Encounter bun: *//p' "$log")
+        else
+          first=$(sed -n "s/^${prefix}Red: *//p" "$log")
+          second=$(sed -n "s/^${prefix}Blue: *//p" "$log")
+        fi
         [[ -n "$first" && -n "$second" ]] || return 0
       else
         local port url
         port=$(server_port "${servers[0]}")
         [[ -n "$port" ]] || { echo "Try again once the server is listening." >&2; return 1; }
-        if [[ -n "$mode" ]]; then
+        if [[ "$mode" == encounter ]]; then
+          first="http://localhost:$port/?encounter=aki"
+          second="http://localhost:$port/?encounter=bun"
+          echo "Encounter, aki: $first"
+          echo "Encounter, bun: $second"
+        elif [[ -n "$mode" ]]; then
           first="http://localhost:$port/?$mode=red"
           second="http://localhost:$port/?$mode=blue"
           echo "Local $mode, Red:  $first"
@@ -135,6 +146,11 @@ case "$action" in
     }
 
     find_servers
+    if (( ${#servers[@]} )) && [[ "$mode" == encounter ]]; then
+      report
+      echo "The encounter is chosen when the server starts. Stop this one first." >&2
+      exit 1
+    fi
     if (( ${#servers[@]} )); then report_start; exit 0; fi
     # report_start opens the two Chrome windows for both new and reused servers.
     if ! $lan; then dev_args+=(--no-open); fi

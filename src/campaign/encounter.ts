@@ -107,9 +107,12 @@ export function validControl(input: unknown): input is BattleControl {
   return input.type === "command" ? "order" in input && validCommand(input.order)
     : ["next", "previous", "mirror", "ready", "withdraw"].includes(input.type as string);
 }
-/** Controls for one step: anything of another step, attempt or player, or out of order, is refused. */
+/**
+ * Controls for one step: anything of another step, attempt or player, or out of order, is refused. `guard`: the
+ * assignment they are meant for, from the guards' director, who can also `cycle` to another guard.
+ */
 export type EncounterInput = StepId & { seq: number; character: string } &
-  ({ held: number; tapped: number; guard?: number } | { battle: BattleControl });
+  ({ held: number; tapped: number; guard?: number } | { battle: BattleControl } | { act: "ready" | "pause" | "surrender" | "cycle" });
 
 /** The one step under way, and what has been settled: each result counts once. One encounter at a time. */
 export class EncounterLedger {
@@ -131,18 +134,22 @@ export class EncounterLedger {
     this.#last.set(key, { step: request.step, attempt: request.attempt, settled: false });
   }
   accepts(player: string, input: EncounterInput): boolean {
-    const bits = (n: number) => Number.isInteger(n) && n >= 0 && n < 64;
+    const count = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0, bits = (n: number) => count(n) && n < 64;
     if (!this.#open || !same(this.#open, input)) return false;
-    const battle = this.#open.setup.kind === "battle";
-    if (battle ? !("battle" in input) || !validControl(input.battle)
-        : !("held" in input) || !bits(input.held) || !bits(input.tapped)) return false;
     const who = this.#open.participants.find(p => p.character === input.character);
-    if (battle && who?.part !== "commander") return false;
-    if (who?.controller.by !== "human" || who.controller.player !== player) return false;
-    if (!Number.isSafeInteger(input.seq) || input.seq <= (this.#seqs.get(input.character) ?? 0)) return false;
+    if (who?.controller.by !== "human" || who.controller.player !== player || who.part === "ally") return false;
+    // (a battle's commander says when he is ready among his orders)
+    const battle = this.#open.setup.kind === "battle";
+    if ("act" in input) {
+      if (!(input.act === "cycle" ? who.part === "guards" : input.act === "ready" ? !battle : input.act === "pause" || input.act === "surrender")) return false;
+    } else if (battle ? !("battle" in input) || !validControl(input.battle)
+        : !("held" in input) || !bits(input.held) || !bits(input.tapped) || (input.guard !== undefined && !count(input.guard))) return false;
+    if (!Number.isSafeInteger(input.seq) || input.seq <= this.seq(input.character)) return false;
     this.#seqs.set(input.character, input.seq);
     return true;
   }
+  /** The last number accepted for him in this step: one who comes back counts on from there. */
+  seq(character: string) { return this.#seqs.get(character) ?? 0; }
   /** Whether this result is the step's own, for the first time. */
   settle(result: StepId): boolean {
     if (!this.#open || !same(this.#open, result)) return false;

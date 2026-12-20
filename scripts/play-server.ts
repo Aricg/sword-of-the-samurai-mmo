@@ -6,7 +6,11 @@ import { resolve } from "node:path";
 import type { HttpServer as Server } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
 import { socketPath } from "../src/battle/skirmish.ts";
+import { encounterPath } from "../src/campaign/protocol.ts";
 import { playPath } from "../src/fight/protocol.ts";
+import { battleIcons } from "./battle-engine.ts";
+import { encounterRoom } from "./campaign/room.ts";
+import { host, scenarios } from "./campaign/scenarios.ts";
 import { loadFights } from "./fight-engine.mjs";
 import { fightRoom } from "./fight-room.ts";
 import { skirmishRoom } from "./skirmish-server.ts";
@@ -20,17 +24,31 @@ export interface Room<Input extends { type: string }> {
 }
 export type LanOptions = { code: string; gameDir: string; host: string };
 
+/** The encounter the host chose (--encounter), or none. */
+export function chosenEncounter() {
+  const name = process.env.OPENSAMURAI_ENCOUNTER;
+  if (name && !Object.hasOwn(scenarios, name))
+    throw new Error("There is no encounter " + name + ". Choose " + Object.keys(scenarios).join(", ") + ".");
+  return name;
+}
+
+/** Returns the encounters' room, where a host can play its own. */
 export async function attachPlay(server: Server, lan?: LanOptions) {
+  const dir = lan?.gameDir ?? process.env.OPENSAMURAI_GAME ?? "OpenSamurai-data", encounter = chosenEncounter();
   const loadGame = () => {
-    const dir = lan?.gameDir ?? process.env.OPENSAMURAI_GAME ?? "OpenSamurai-data";
     if (dir === "none" || !existsSync(dir)) throw new Error("It has no game folder.");
     return loadFights(resolve(dir));
   };
   // The LAN host learns of a missing file when it starts; a dev server without the game's files still runs.
-  const game = lan && loadGame();
+  let game = lan && loadGame();
+  // (only a chosen encounter needs them: a server without the game's files still runs)
+  const icons = await battleIcons(dir).catch(why => { if (encounter) throw why; });
+  const encounters = encounterRoom(() => game ??= loadGame(), icons || undefined);
+  if (encounter) void host(encounters, encounter);
   const rooms: Record<string, Room<any>> = {
     [socketPath]: await skirmishRoom(lan),
     [playPath]: fightRoom(() => game ?? loadGame()),
+    [encounterPath]: encounters,
   };
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: true });
   server.on("upgrade", (req, socket, head) => {
@@ -89,4 +107,5 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
     for (const room of Object.values(rooms)) room.close();
     sockets.close();
   });
+  return encounters;
 }

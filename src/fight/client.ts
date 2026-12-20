@@ -2,28 +2,15 @@
 import "../battle/style.css";
 import type { Side } from "../battle/model.ts";
 import { colors, opposite } from "../battle/skirmish.ts";
-import { Control, modes, optionName, pixels, places, Play, playPath, screenBytes, sides, type FightInput, type FightMessage,
-  type FightState, type Mode } from "./protocol.ts";
+import { buttons, duelHelp, meleeHelp, painter } from "./pad.ts";
+import { modes, optionName, places, Play, playPath, sides, type FightInput, type FightMessage, type FightState, type Mode }
+  from "./protocol.ts";
 
 const el = (id: string) => document.getElementById(id)!;
-const keys: Record<string, number> = {
-  ArrowLeft: Control.Left, ArrowRight: Control.Right, ArrowUp: Control.Up, ArrowDown: Control.Down,
-  Space: Control.Sword, ShiftLeft: Control.Parry, ShiftRight: Control.Parry, Backspace: Control.Parry,
-};
-
-/** What the program wants of the samurai in a castle, by the place. */
-const goals: Record<number, string> = {
-  0: "Find the lord. ",
-  6: "Search every room and fell them all. ",
-  7: "Find the pirates’ leader. ",
-  8: "Find the hostage in the three-story tower, free them with Space and lead them out. ",
-};
 
 export function joinFight(mode: Mode, params: URLSearchParams, fail: (reason: string) => void, code?: string) {
   const canvas = el("screen") as HTMLCanvasElement;
-  const context = canvas.getContext("2d", { alpha: false })!;
-  const image = new ImageData(320, 200);
-  const colours = new Uint32Array(256), target = new Uint32Array(image.data.buffer);
+  const draw = painter(canvas);
   const opponent = el("fight-invite") as HTMLAnchorElement;
   let state: FightState | undefined;
   let socket: WebSocket;
@@ -37,56 +24,17 @@ export function joinFight(mode: Mode, params: URLSearchParams, fail: (reason: st
     if (state) transmit({ ...action, encounter: state.encounter, round: state.round, seq: ++seq } as FightMessage);
   };
 
-  // The buttons held, sent as they change (at most every 25 ms, with what was tapped in between) and again now
-  // and then while any is down.
-  const down = new Set<string>();
-  let tapped = 0, sent = 0, sentAt = 0, flush: ReturnType<typeof setTimeout> | undefined;
-  const held = () => [...down].reduce((bits, key) => bits | keys[key], 0);
-  const playing = () => state?.phase === "fight" && !state.paused && state.connected;
-  function sendControls() {
-    clearTimeout(flush);
-    flush = undefined;
-    if (!playing()) return;
-    sent = held();
-    sentAt = performance.now();
-    send({ type: "controls", held: sent, tapped, guard: state!.assignment });
-    tapped = 0;
-  }
-  function changed() {
-    flush ??= setTimeout(sendControls, Math.max(0, sentAt + 25 - performance.now()));
-  }
-  function release() {
-    if (!down.size) return;
-    down.clear();
-    tapped = 0;
-    changed();
-  }
-  setInterval(() => { if (down.size) sendControls(); }, 500);
-  addEventListener("blur", release);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) release(); });
-
   const enter = () => send({ type: state?.phase === "fight" ? "pause" : "ready" });
-  addEventListener("keydown", e => {
-    if (e.metaKey || e.altKey || e.ctrlKey || !state) return;
-    if (e.code in keys) {
-      e.preventDefault();
-      if (e.repeat || !playing()) return;
-      down.add(e.code);
-      tapped |= keys[e.code];
-      changed();
-    } else if (e.code === "Tab" && state.assignment !== undefined && playing()) {
-      e.preventDefault();
-      if (!e.repeat) send({ type: "cycle" });
-    } else if (e.code === "Enter" || e.code === "NumpadEnter") {
-      if (e.target instanceof HTMLAnchorElement) return;
-      e.preventDefault();
-      if (!e.repeat) enter();
-    }
-  });
-  addEventListener("keyup", e => {
-    // (a focused button would take the sword's key as a click)
-    if (e.code in keys && state) e.preventDefault();
-    if (down.delete(e.code)) changed();
+  const forget = buttons({
+    shown: () => !!state,
+    playing: () => state?.phase === "fight" && !state.paused && state.connected,
+    send: (held, tapped) => send({ type: "controls", held, tapped, guard: state!.assignment }),
+    enter,
+    cycle() {
+      if (state!.assignment === undefined) return false;
+      send({ type: "cycle" });
+      return true;
+    },
   });
   const button = (id: string, action: () => void) => {
     el(id).onclick = () => {
@@ -107,17 +55,6 @@ export function joinFight(mode: Mode, params: URLSearchParams, fail: (reason: st
   el("fight-options").replaceChildren(...options);
   button("fight-resign", () => { if (confirm(mode === "melee" && state?.options[0] === Play.Together ? "Give up this melee for both of you?" : "Resign this fight? Your opponent will win.")) send({ type: "resign" }); });
 
-  function draw(data: ArrayBuffer) {
-    if (data.byteLength !== screenBytes) return;
-    const bytes = new Uint8Array(data);
-    for (let i = 0; i < 256; i++) {
-      const [r, g, b] = [0, 1, 2].map(k => bytes[pixels + i * 3 + k] * 255 / 63);
-      colours[i] = 255 << 24 | b << 16 | g << 8 | r;
-    }
-    for (let i = 0; i < pixels; i++) target[i] = colours[bytes[i]];
-    context.putImageData(image, 0, 0);
-  }
-
   function show(data: FightState) {
     const { side, phase, connected, ready, otherReady, paused, result } = data;
     const color = colors[side], other = colors[opposite(side)];
@@ -135,10 +72,7 @@ export function joinFight(mode: Mode, params: URLSearchParams, fail: (reason: st
       el("fight").hidden = canvas.hidden = false;
     }
     if (state?.round !== data.round || state.phase !== phase || state.paused !== paused ||
-        state.assignment !== data.assignment) {
-      down.clear();
-      tapped = 0;
-    }
+        state.assignment !== data.assignment) forget();
     state = data;
     const names = (s: Side) => s === side ? "You" : colors[s];
     const melee = mode === "melee", [play, place] = data.options;
@@ -190,25 +124,8 @@ export function joinFight(mode: Mode, params: URLSearchParams, fail: (reason: st
     el("fight-ready").textContent = ready ? verb + " · Undo ↵" : verb + " ↵";
     el("fight-pause").textContent = (paused ? "Resume" : "Pause") + " ↵";
     (el("fight-pause") as HTMLButtonElement).disabled = !connected;
-    const toward = data.role ? "↓" : "↑", away = data.role ? "↑" : "↓";
-    el("fight-help").textContent = defender
-      ? "You direct the guard under the yellow mark, once one is alerted and on screen. Arrows move him, Space strikes or " +
-        "shoots the way he faces, Tab takes another. Near the samurai he always faces him. The other guards act on their own, " +
-        "and one who panics runs. Two wounds fell the samurai."
-      : melee
-        ? (allies ? "You fight side by side, and everyone is after you both. Mind your swords: they cut " + other + " too. " +
-            "If one of you falls, the other goes on. " + (ground === "open" || ground === "home" ? "Fell them all. " : "")
-          : play === Play.Guards ? ""
-          : ground === "open" ? "You start far apart, and each sees only his own part of the map. Bandits attack you both. Fell " + other + " to win. "
-          : who[data.role] === "owner" ? (ground === "castle" ? "You sit in your room until you move. " : "You wake at night, and somebody has come in. ") +
-            "Find the intruder and fell him before he fells you. "
-          : "Enter, find the owner and fell him. You see only where you have been. Going back out gives up. ") +
-          (ground === "castle" && play !== Play.Against ? goals[place] ?? "" : "") +
-          (ground === "open" ? "" : "Push twice against a door to open it. ") +
-          "Arrows move, Space strikes or shoots. The second wound fells you."
-        : `Arrows move. Space with ${toward} cuts: add ← or → for the side. Space with ← or → slashes. ` +
-          `Space with ${away}, then let go, swings over the shoulder: slow, but no guard stops it. ` +
-          `Shift guards the centre, with ← or → that side. Four wounds end the duel. Staying at your own edge (${away}) withdraws.`;
+    el("fight-help").textContent = melee ? meleeHelp({ place: places[place], directs: defender, ally: allies ? other : undefined,
+      enemy: play === Play.Against ? other : undefined, owner: who[data.role] === "owner" }) : duelHelp(data.role);
   }
 
   const choice = params.get(mode), url = new URL(playPath, location.href);
@@ -245,7 +162,7 @@ export function joinFight(mode: Mode, params: URLSearchParams, fail: (reason: st
         el("fight").hidden = true;
         return fail("Lost the server. Check the connection and retry.");
       }
-      down.clear();
+      forget();
       state = { ...state, connected: false };
       el("fight-status").textContent = "Reconnecting…";
       setTimeout(connect, 1000);

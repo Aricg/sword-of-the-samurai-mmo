@@ -1,6 +1,7 @@
 // The native battle of two commanders (native/fieldwork.c) in Node, a step at a time: scripts/skirmish-server.ts's
 // skirmishes and scripts/campaign/battle.ts's battles.
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
 import createOpenSamurai, { type OpenSamuraiModule } from "../src/generated/opensamurai.mjs";
 import type { Battle, Command, Side } from "../src/battle/model.ts";
 
@@ -32,4 +33,19 @@ export async function loadBattle(model: (side: Side) => Battle, onBattleIcons?: 
 export function give(b: Battle, { units, kind, point, target }: Command) {
   b.select(b.troops.filter(u => units.includes(u.index)));
   return b.command(kind, point, target ? b.get(target) : undefined);
+}
+
+/** Only the six sprite rows used by the battlefield renderer, for clients without the game's files. */
+export async function battleIcons(gameDir: string): Promise<Uint8Array> {
+  let icons: Uint8Array | undefined;
+  const engine = await loadBattle(() => { throw new Error("No battle."); },
+    rgba => { icons = new Uint8Array(rgba.slice(37 * 320 * 4, 133 * 320 * 4).buffer); });
+  const files = await readdir(gameDir);
+  for (const name of ["MGRAPHIC.EXE", "ICONS.PIC"]) {
+    const file = files.find(f => f.toUpperCase() === name);
+    if (!file) throw new Error("Missing " + name + " in " + gameDir);
+    engine.FS.writeFile("/" + name, await readFile(join(gameDir, file)));
+  }
+  if (!engine._skirmish_icons() || !icons) throw new Error("Could not load the battlefield graphics.");
+  return icons;
 }

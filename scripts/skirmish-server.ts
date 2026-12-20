@@ -1,11 +1,9 @@
 // One authoritative native battle per listening server. A socket owns one
 // commander. The clients supply intent, never simulation state or timing.
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import { WebSocket } from "ws";
 import { Battle, formations, type Side } from "../src/battle/model.ts";
 import { colors, opposite, encodeState, validCommand, type SkirmishInput, type SkirmishState } from "../src/battle/skirmish.ts";
-import { give, loadBattle, stepTime } from "./battle-engine.ts";
+import { battleIcons, give, loadBattle, stepTime } from "./battle-engine.ts";
 import type { LanOptions, Room } from "./play-server.ts";
 
 function army(side: Side) {
@@ -36,21 +34,9 @@ export async function skirmishRoom(lan?: LanOptions): Promise<Room<SkirmishInput
   let paused = false;
   let winner: SkirmishState["winner"];
   let timer: ReturnType<typeof setInterval> | undefined;
-  let graphics: Uint8Array | undefined;
 
-  const engine = await loadBattle(side => armies[side].model, rgba => {
-    // Only the six sprite rows used by the battlefield renderer.
-    graphics = new Uint8Array(rgba.slice(37 * 320 * 4, 133 * 320 * 4).buffer);
-  });
-  if (lan) {
-    const files = readdirSync(lan.gameDir);
-    for (const name of ["MGRAPHIC.EXE", "ICONS.PIC"]) {
-      const file = files.find(f => f.toUpperCase() === name);
-      if (!file) throw new Error("Missing " + name + " in " + lan.gameDir);
-      engine.FS.writeFile("/" + name, readFileSync(join(lan.gameDir, file)));
-    }
-    if (!engine._skirmish_icons() || !graphics) throw new Error("Could not load the battlefield graphics.");
-  }
+  const engine = await loadBattle(side => armies[side].model);
+  const graphics = lan && await battleIcons(lan.gameDir);
 
   function publish() {
     for (const [side, player] of players) {

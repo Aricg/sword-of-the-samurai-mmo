@@ -2,9 +2,11 @@
 import { Worker } from "node:worker_threads";
 import { characterSeed, duelSkill, type BattleControl, type BattleEnd, type DuelEnd, type EncounterRequest, type EncounterResult,
   type MeleeEnd, type Participant } from "../../src/campaign/encounter.ts";
-import { places, Play } from "../../src/fight/protocol.ts";
+import type { BattleFrame, Side } from "../../src/battle/model.ts";
+import { places, Play, type FightState } from "../../src/fight/protocol.ts";
 import { stepTime } from "../battle-engine.ts";
 import type { DuelSetup, FightGame, MeleeSetup } from "../fight-engine.mjs";
+import { MeleeScreens } from "../melee-screens.ts";
 import { openBattle, type BattleSetup, type CampaignBattle } from "./battle.ts";
 
 /** The characters in roles 0 and 1 of the native program (src/fight/protocol.ts's sides()), null for nobody. */
@@ -14,8 +16,22 @@ export type Plan = { seats: Seats } & ({ mode: "duel"; setup: DuelSetup } | { mo
 const check: (ok: unknown, why: string) => asserts ok = (ok, why) => { if (!ok) throw new Error(why); };
 const by = (p: Participant) => p.controller.by;
 
-/** The native fight for a request. `swap`: the fighters trade seats, where the programs tell them apart by nothing else. */
-export function plan(request: EncounterRequest, swap = false): Plan {
+/** Who is red (B) and who blue, by character. */
+export type Colors = Record<string, Side>;
+/**
+ * The native fight for a request. `swap`: the fighters trade seats, where the programs tell them apart by nothing else.
+ * Colours decide nothing in a duel or melee. In a battle red is the army at the bottom: they choose the attacker's seat
+ * instead of `swap`.
+ */
+export function plan(request: EncounterRequest, swap = false, colors?: Colors): Plan {
+  const { setup, participants } = request;
+  if (colors && setup.kind === "battle")
+    swap = participants.some(p => p.side === setup.attacker && p.part === "commander" && colors[p.character] === "A");
+  const planned = seat(request, swap);
+  if (planned.mode === "melee") planned.setup.blue = colors?.[planned.seats[0]] === "A";
+  return planned;
+}
+function seat(request: EncounterRequest, swap: boolean): Plan {
   const { participants, setup, seed } = request;
   check(new Set(participants.map(p => p.character)).size === participants.length, "A character can be in a fight only once.");
   if (setup.kind === "duel") {
@@ -156,6 +172,17 @@ export function battleResult(request: EncounterRequest, { seats }: Plan, end: Ba
   return result;
 }
 
+/** Whose wounds he may know while a step lasts: in a duel both, else his own side's, and the guards' director the samurai's. */
+export function visibleWounds(request: EncounterRequest, viewer: Participant | undefined, wounds: Record<string, number>): Record<string, number | null> {
+  return Object.fromEntries(request.participants.map(p => [p.character,
+    viewer && (request.setup.kind === "duel" || p.side === viewer.side || viewer.part === "guards") ? wounds[p.character] : null]));
+}
+
+/** What one human participant is shown: his own screen, what he knows of the fight, or his view of a battle. */
+export type FightStatus = Pick<FightState, "felled" | "guard" | "assignment" | "choices"> & { wounds: Record<string, number | null> };
+export type BattleShown = { live: boolean; ready: boolean; otherReady: boolean; frame: BattleFrame };
+export type Shown = { character: string } & ({ screen: Uint8Array } | { status: FightStatus } | BattleShown);
+
 export type Running = {
   plan: Plan;
   result: Promise<EncounterResult>;
@@ -163,21 +190,30 @@ export type Running = {
   command(character: string, control: BattleControl): void;
   /** Controls for a character who fights; `guard`: the assignment they are meant for, from the guards' director. */
   input(character: string, held: number, tapped: number, guard?: number): void;
+  /** The guards' director takes another one. */
+  cycle(character: string): void;
   surrender(character: string): void;
   pause(paused: boolean): void;
+  /** Ends it without a result. */
+  stop(): void;
 };
 
 const unfit = () => { throw new Error("These controls are for another kind of fight."); };
 
 /** In this thread, which has the time for it: a step takes a small part of its 160 ms. */
-function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle" }, show: (message: object) => void): Running {
+function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle" }, show: (message: Shown) => void): Running {
   let battle: CampaignBattle | undefined, timer: ReturnType<typeof setInterval> | undefined, paused = false, over = false;
   let finish: (result: EncounterResult) => void, fail: (why: Error) => void;
   const result = new Promise<EncounterResult>((resolve, reject) => { finish = resolve; fail = reject; });
-  // Each human commander is told only what he sees.
-  const tell = () => planned.seats.forEach((character, role) => {
-    if (!planned.setup.ai[role])
-      show({ character, live: battle!.live, ready: battle!.ready[role], otherReady: battle!.ready[1 - role], frame: battle!.models[role].snapshot() });
+  // Each human commander is told only what he sees, and neither the enemy's generalship nor the size of his army. An
+  // ally watches his commander's view.
+  const viewers = planned.seats.map(c => request.participants.filter(p => by(p) === "human" &&
+    (p.character === c || p.part === "ally" && p.side === sideOf(request, c))));
+  const tell = () => viewers.forEach((people, role) => {
+    const { live, ready, models } = battle!, frame = models[role].snapshot();
+    const setup = { ...frame.setup, ...role ? { playerSize: 0, generalship: 0 } : { enemySize: 0, enemyGeneralship: 0 } };
+    for (const { character } of people)
+      show({ character, live, ready: ready[role], otherReady: ready[1 - role], frame: { ...frame, setup } });
   });
   const stop = (surrendered?: string) => {
     over = true;
@@ -186,8 +222,8 @@ function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle"
   };
   const loaded = openBattle(planned.setup).then(b => {
     battle = b;
-    tell();
-    timer = setInterval(() => {
+    if (!over) tell();
+    if (!over) timer = setInterval(() => {
       if (paused || over) return;
       try {
         const done = b.step();
@@ -211,35 +247,61 @@ function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle"
     plan: planned,
     result,
     input: unfit,
+    cycle: unfit,
     command(character, control) {
       const at = role(character);
       act(() => {
         battle!.control(at, control);
-        if (!battle!.live) tell();
+        if (!battle!.live || paused) tell();
       });
     },
     surrender(character) { role(character); act(() => stop(character)); },
     pause(now) { paused = now; },
+    stop() {
+      over = true;
+      clearInterval(timer);
+    },
   };
 }
 
 /**
- * Runs a request, at the pace of play: a duel or melee in a worker, whose screens and status `show` gets (see
- * fight-worker.mjs), a battle here, `show` getting each human commander's view of it. A battle needs no game files.
+ * Runs a request, at the pace of play: a duel or melee in a worker, a battle here. `show` gets what each human
+ * participant may see, and nothing else of the fight. A battle needs no game files.
  */
-export function start(game: FightGame | undefined, request: EncounterRequest, { swap = false, show = (_message: object) => {} } = {}): Running {
-  const planned = plan(request, swap);
+export function start(game: FightGame | undefined, request: EncounterRequest,
+    { swap = false, colors, show = () => {} }: { swap?: boolean; colors?: Colors; show?: (message: Shown) => void } = {}): Running {
+  const planned = plan(request, swap, colors);
   if (planned.mode === "battle") return startBattle(request, planned, show);
   check(game, "A duel or melee needs the game's files.");
   const worker = new Worker(new URL("../fight-worker.mjs", import.meta.url),
     { execArgv: [], workerData: { mode: planned.mode, game, setup: planned.setup } });
-  let over = false, finish: (result: EncounterResult) => void, fail: (why: Error) => void, 
+  let over = false, finish: (result: EncounterResult) => void, fail: (why: Error) => void,
     wounds = planned.seats.map(c => +!!request.participants.find(p => p.character === c)?.wounded);
   const result = new Promise<EncounterResult>((resolve, reject) => { finish = resolve; fail = reject; });
+  const directs = planned.mode === "melee" && planned.setup.play === Play.Guards;
+  const viewers = planned.seats.map(c => request.participants.find(p => p.character === c && by(p) === "human"));
+  // (the wounds of whoever directs the guards are not those of his guard, which the program tells)
+  const own = (p: Participant) => directs && p.part === "guards" ? +!!p.wounded : wounds[planned.seats.indexOf(p.character)];
+  const drawing = new MeleeScreens();
+  let guard: number | undefined;
+  // The worker tells of hidden people and the whole map: only what is cut out for a viewer leaves here.
+  function tell({ screen, melee, status }: any) {
+    if (screen) {
+      if (!viewers.some(Boolean)) return;
+      const screens = melee ? drawing.compose(screen, melee, guard) : [screen, screen];
+      viewers.forEach((p, role) => { if (p) show({ character: p.character, screen: screens[role] }); });
+    } else if (status) {
+      const { felled, guard: directed, assignment, choices } = status;
+      wounds = status.wounds;
+      guard = directed?.slot;
+      const all = Object.fromEntries(request.participants.map(p => [p.character, own(p)]));
+      for (const p of viewers) if (p) show({ character: p.character, status: { wounds: visibleWounds(request, p, all), felled,
+        ...p.part === "guards" && { guard: directed, assignment, choices } } });
+    }
+  }
   worker.on("message", message => {
     if (over) return;
-    if (message.status) wounds = message.status.wounds;
-    if (!message.end) return show(message);
+    if (!message.end) return tell(message);
     over = true;
     finish(planned.mode === "duel" ? duelResult(request, planned, message.end) : meleeResult(request, planned, message.end));
   });
@@ -255,6 +317,11 @@ export function start(game: FightGame | undefined, request: EncounterRequest, { 
     result,
     command: unfit,
     input(character, held, tapped, guard = 0) { worker.postMessage({ role: role(character), held, tapped, guard }); },
+    cycle(character) { if (directs && role(character) === 1) worker.postMessage({ cycle: true }); },
+    stop() {
+      over = true;
+      void worker.terminate();
+    },
     pause(paused) { worker.postMessage({ paused }); },
     surrender(character) {
       const gone = role(character);
@@ -263,12 +330,8 @@ export function start(game: FightGame | undefined, request: EncounterRequest, { 
       void worker.terminate();
       const side = sideOf(request, character);
       const other = request.participants.find(p => p.side !== side);
-      const directs = planned.mode === "melee" && planned.setup.play === Play.Guards;
-      finish(record(request, other?.side ?? null, p => {
-        const at = planned.seats.indexOf(p.character);
-        const own = directs && at === 1 ? +!!p.wounded : wounds[at];
-        return { fate: at === gone ? "surrendered" : planned.mode === "melee" && own >= 2 ? "fell" : "survived", wounds: own };
-      }));
+      finish(record(request, other?.side ?? null, p => ({ wounds: own(p),
+        fate: p.character === planned.seats[gone] ? "surrendered" : planned.mode === "melee" && own(p) >= 2 ? "fell" : "survived" })));
     },
   };
 }

@@ -326,8 +326,16 @@
     <p id="campaign-unclaimed" role="alert"></p>
   </form>
   <section id="campaign-rivals" aria-labelledby="campaign-standing">
-    <h2 id="campaign-standing">The lord’s samurai</h2>
-    <ol id="campaign-households"></ol>
+    <div id="campaign-roster" role="tablist">
+      <button id="campaign-standing" role="tab" aria-controls="campaign-households" aria-selected="true">The lord’s samurai</button>
+      <button id="campaign-tab-admin" role="tab" aria-controls="campaign-admin" aria-selected="false" tabindex="-1">Admin</button>
+    </div>
+    <ol id="campaign-households" role="tabpanel" aria-labelledby="campaign-standing"></ol>
+    <div id="campaign-admin" role="tabpanel" aria-labelledby="campaign-tab-admin" hidden>
+      <p>Kick a player who has wandered off. The AI decides for the household from then on, and anyone can take it over.</p>
+      <ul id="campaign-kicks"></ul>
+      <p id="campaign-unkicked" role="alert"></p>
+    </div>
   </section>
   <section id="campaign-news" aria-labelledby="campaign-told">
     <h2 id="campaign-told">News</h2>

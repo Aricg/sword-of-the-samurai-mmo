@@ -45,9 +45,15 @@
 #campaign-insult[hidden], #campaign-bargain[hidden], #campaign-rising[hidden], #campaign-met[hidden] { display: none; }
 #campaign-insult button, #campaign-bargain button, #campaign-rising button, #campaign-met button { flex: 1 1 12em; display: grid; text-align: left; }
 #campaign-insult button small, #campaign-bargain button small, #campaign-rising button small, #campaign-met button small { text-align: left; }
-#campaign-tabs { display: flex; gap: 4px; margin-bottom: 10px; border-bottom: 1px solid #876432; }
-#campaign #campaign-tabs button { padding: 4px 12px; border-bottom: 0; color: #d7c6aa; }
-#campaign #campaign-tabs button[aria-selected=true] { background: #644128; color: #fff4cf; }
+#campaign-tabs, #campaign-roster { display: flex; gap: 4px; margin-bottom: 10px; border-bottom: 1px solid #876432; }
+#campaign :is(#campaign-tabs, #campaign-roster) button { padding: 4px 12px; border-bottom: 0; color: #d7c6aa; }
+#campaign :is(#campaign-tabs, #campaign-roster) button[aria-selected=true] { background: #644128; color: #fff4cf; }
+#campaign-admin > p:first-child { margin: 0 0 8px; color: #d7c6aa; font-size: .92em; }
+#campaign-kicks { margin: 0; padding: 0; list-style: none; }
+#campaign-kicks li { padding: 5px 0; display: flex; gap: 8px; align-items: center; }
+#campaign-kicks li + li { border-top: 1px solid #624623; }
+#campaign-kicks li > span { flex: 1; }
+#campaign-kicks small { color: #d7c6aa; }
 #campaign :is(#campaign-family, #campaign-hostages) h3 { font-size: 1em; margin: 10px 0 2px; color: #ffe56c; }
 #campaign :is(#campaign-family, #campaign-hostages) h3:first-child { margin-top: 0; }
 #campaign :is(#campaign-family, #campaign-hostages) ul { margin: 0; padding: 0; list-style: none; }

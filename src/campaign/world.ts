@@ -184,8 +184,8 @@ export type News = { round: number; household: string;
   | { kind: "wed"; dowry: number }
   | { kind: "jilted"; by: Person }
   | { kind: "born"; child: string; son: boolean; heir?: true }
-  /** Somebody took the household over, or gave it up. */
-  | { kind: "claimed" | "released"; player: string }
+  /** Somebody took the household over, gave it up, or was kicked from it by another. */
+  | { kind: "claimed" | "released" | "kicked"; player: string }
   /** The AI decided in his place, answered an insult for him, or kept him out of the others' war. */
   | { kind: "covered"; insult?: boolean; war?: boolean; bargain?: boolean }
   /** `daimyo`: not the lord himself, but the one above all of them. */
@@ -342,6 +342,8 @@ export type CampaignMessage =
   /** Whether he fights whom he met. `encounter`: whom another one met, who asks for his help. */
   | { type: "face"; round: number; fight: boolean; encounter?: number }
   | { type: "release" }
+  /** Hands another player's household to the AI, for one who left his window open. */
+  | { type: "kick"; household: string }
   | { type: "leave" };
 
 export type Skills = Pick<Character, "honor" | "troops" | "swordsmanship" | "generalship" | "land">;

@@ -138,7 +138,7 @@ export function claim(world: World, name: string, household: string): { player: 
   return { player, credential };
 }
 /** The household is the AI's again, and open to the next player. */
-export function release(world: World, player: string): string | void {
+export function release(world: World, player: string, kicked = false): string | void {
   const household = householdOf(world, player)!;
   for (const affair of world.affairs) {
     if (affair.kind === "encounter") { if (reserved(world, affair).includes(household)) return "Finish your fight first."; }
@@ -146,7 +146,7 @@ export function release(world: World, player: string): string | void {
     else if (affair.kind !== "challenge") { if (partisan(affair, household)) return "Wait until the fighting is over."; }
     else if (affair.stage === "duel" && involved(affair, household)) return "Finish your duel first.";
   }
-  tell(world, { kind: "released", household, player: world.players[player].name });
+  tell(world, { kind: kicked ? "kicked" : "released", household, player: world.players[player].name });
   delete world.households[household].player;
   delete world.households[household].estate;
   const c = head(world, household);

@@ -284,6 +284,34 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       setTimeout(() => { if (!signal.aborted && !state?.own?.fight && fighting()?.phase !== "over") comeBack(); }, 2000);
     }
   }
+  // The roster and the admin tab beside it.
+  const roster = [["standing", "households"], ["tab-admin", "admin"]] as const;
+  let rostered = 0, kicking = false;
+  function rosterTo(i: number, focus = false) {
+    rostered = i;
+    roster.forEach(([tab, panel], j) => {
+      const button = el(tab) as HTMLButtonElement;
+      el(panel).hidden = j !== i;
+      button.ariaSelected = String(j === i);
+      button.tabIndex = j === i ? 0 : -1;
+    });
+    if (focus) el(roster[i][0]).focus();
+  }
+  roster.forEach(([tab], i) => el(tab).onclick = () => rosterTo(i));
+  el("roster").onkeydown = e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation();
+    rosterTo((rostered + step + roster.length) % roster.length, true);
+  };
+  function kick(h: HouseholdView) {
+    if (!confirm("Kick " + h.player + " from the house of " + h.name + "? The AI decides for it from now on, and anyone can take it over.")) return;
+    el("unkicked").textContent = "";
+    kicking = true;
+    send({ type: "kick", household: h.id });
+  }
+
   el("release").onclick = () => {
     if (!confirm("Give up this household? The AI decides for it from now on, and anyone can take it over. You cannot undo this.")) return;
     send({ type: "release" });
@@ -323,6 +351,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     switch (n.kind) {
       case "claimed": return n.player + " now decides for the house of " + house(n.household).name + (lord.id === state!.lord.id || above ? "." : ", under Lord " + lord.name + ".");
       case "released": return n.player + " has given up the house of " + house(n.household).name + ".";
+      case "kicked": return n.player + " was kicked from the house of " + house(n.household).name + ". The AI decides for it now.";
       case "covered": return n.bargain ? "You gave no answer in time, and your steward sent your visitor away." : n.war ? "You did not choose a side in time, and your men stayed at home." : n.insult ? "You did not answer the insult in time. Your steward did." : "You did not decide in time. Your steward did.";
       case "ill": return (n.daimyo ? "The daimyo" : who) + " has fallen ill.";
       case "worse": return (n.daimyo ? "The daimyo" : who) + " is getting worse.";
@@ -681,6 +710,14 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       item.style.setProperty("--sash", field.colour(h.look));
       return item;
     })]));
+    const played = households.filter(h => h.player && h !== mine);
+    el("kicks").replaceChildren(...played.length ? played.map(h => {
+      const button = make("button", "Kick") as HTMLButtonElement;
+      button.disabled = !connected || !!state!.over;
+      button.onclick = () => kick(h);
+      return make("li", "", "", make("span", "", "", make("strong", h.player!), document.createTextNode(" · " + family(h) + " "),
+        make("small", h.here ? (h.decided ? "online, order set" : "online") : "offline")), button);
+    }) : [make("li", "No other players to kick.")]);
     el("messages").replaceChildren(...[...news].reverse().map(n => make("li", "", n.household === own?.household ? "own" : "",
       make("time", Math.floor(n.round / turns) + 1 + "." + (n.round % turns + 1) + " "), document.createTextNode(told(n)))));
   }
@@ -721,10 +758,12 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
           stored.forget(keyOf(state!.world, name));
           render();
         }
-        el(state?.own ? "refused" : "unclaimed").textContent = reply.message;
+        el(kicking ? "unkicked" : state?.own ? "refused" : "unclaimed").textContent = reply.message;
+        kicking = false;
         return;
       }
       attempts = 0;
+      kicking = false;
       if (connected && state?.own && !reply.own) {
         // He gave it up.
         stored.forget(keyOf(reply.world, name));

@@ -337,6 +337,20 @@ test("one page for each player, and a household given up", () => {
   other.claim("Aki", "house-1");
 });
 
+test("anyone can kick a player, whose household goes to the AI", () => {
+  const room = host("kick"), a = enter(room), b = enter(room), watcher = enter(room);
+  a.claim("Aki", "house-1");
+  b.claim("Bun", "house-2");
+  watcher.send({ type: "kick", household: "house-3" });
+  assert.match(watcher.last("refused")!.message, /Nobody plays/);
+  watcher.send({ type: "kick", household: "house-1" });
+  assert.equal(a.now.own, undefined, "his window watches now");
+  assert.equal(b.now.households.find(h => h.id === "house-1")!.player, undefined);
+  assert.ok(b.now.news.some(n => n.kind === "kicked" && n.player === "Aki"));
+  assert.ok(!validCampaignMessage({ type: "kick" }));
+  watcher.claim("Cho", "house-1");
+});
+
 test("a host that cannot save changes nothing", () => {
   let broken = false;
   const room = host("full", long, store => ({ ...store, save(world) {

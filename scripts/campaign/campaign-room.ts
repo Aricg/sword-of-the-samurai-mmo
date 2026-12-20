@@ -57,6 +57,7 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never) && (m.inPerson === undefined || typeof m.inPerson === "boolean");
     case "agree": return Number.isSafeInteger(m.bargain) && typeof m.accept === "boolean";
     case "face": return Number.isSafeInteger(m.round) && typeof m.fight === "boolean" && (m.encounter === undefined || Number.isSafeInteger(m.encounter));
+    case "kick": return text(m.household, 40);
     case "release": case "leave": return true;
     default: return false;
   }
@@ -396,6 +397,15 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       if (refused) return refused;
       delete seats.get(socket)!.player;
       away.delete(player);
+    } else if (message.type === "kick") {
+      // (anyone watching may: it is for friends who leave their window open)
+      const kicked = world.households[message.household]?.player;
+      if (!kicked) return "Nobody plays that household now.";
+      const name = world.players[kicked].name;
+      if (commit(w => release(w, kicked, true))) return name + " is in the middle of a fight or an answer. Kick them once it is settled.";
+      // (his window stays, as a spectator's)
+      for (const s of seats.values()) if (s.player === kicked) delete s.player;
+      away.delete(kicked);
     }
     advance();
   }

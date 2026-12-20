@@ -1,0 +1,24 @@
+# What people have to play
+
+These questions need a person, or a second computer. None of them blocks the [plan](MULTIPLAYER_PLAN.md): the mechanics are finished first.
+[HANDOFF.md](HANDOFF.md#campaign) says how everything plays. Take an item out once it is answered.
+
+## Two computers
+
+- A duel, a melee and an army skirmish over the LAN.
+- All six campaign encounter scenarios, one of them through to its duel. Only local tabs and two LAN profiles on one Mac have been tried.
+- The delay over a real network with several fights at once.
+
+## Does it feel right?
+
+- **Waiting.** The countdown of a round and for an answer (90 s) and the wait for an absent player (60 s) are guesses.
+- **Raids.** The AI starts about 14 in a campaign. Each asks every player for a side and can stop the round for 90 s.
+- **The castle.** Nobody knows whether an attack on the lord can be won. He has 122 men, and a young samurai about 30. Play it before
+  changing any number, and before an AI household may defend the lord in person.
+- **Passive armies.** A battle ends without a winner after 1200 steps (over three minutes) without a loss, so a defender can wait out a passive
+  attacker (`undecided` in `battle.ts`). Is that wanted?
+- **Newcomers** begin at 15 even late in a reign, when the older houses are ahead of them.
+- **Lords.** One who is a player is safe from his samurai while he is away: is that abused? A fresh lord has few men, so he is easier to
+  overthrow than one of RP's with 122.
+- **Families.** A campaign without players has about ten brides, six weddings and fourteen children.
+- **Threats.** An AI who wants a hostage asks for 12 to 20 land first. Is paying ever the better choice?

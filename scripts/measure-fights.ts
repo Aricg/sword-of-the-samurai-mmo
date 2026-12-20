@@ -35,11 +35,11 @@ async function measure(deed: "challenge" | "raid", pairs: number) {
   each(i => ({ action: "visit", target: houses[i + 1] }));
   each(i => ({ action: deed, target: houses[i + 1] }));
   for (let n = 0; n < 99 && world.affairs.length < pairs; n++) {
-    for (const a of world.affairs) if (a.kind !== "challenge") for (const h of unasked(world, a)) stand(world, h, "away", false, a.action);
+    for (const a of world.affairs) if (a.kind !== "challenge" && a.kind !== "bargain") for (const h of unasked(world, a)) stand(world, h, "away", false, a.action);
     resolve(world);
   }
   for (const a of [...world.affairs]) if (a.kind === "challenge" && a.stage === "answer") answer(world, true, a.action);
-  for (const a of world.affairs) if (a.kind !== "challenge") for (const h of unasked(world, a)) stand(world, h, "away", false, a.action);
+  for (const a of world.affairs) if (a.kind !== "challenge" && a.kind !== "bargain") for (const h of unasked(world, a)) stand(world, h, "away", false, a.action);
 
   const room = campaignRoom(openStore(join(dir, deed + pairs + ".json")), () => world, () => game, { turn: 1e6, answer: 1e6, grace: 1e6, fights: pairs });
   const pages = keys.map(credential => {

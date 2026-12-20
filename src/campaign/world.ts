@@ -16,9 +16,10 @@ export type Action = typeof actions[number];
  * home, an insult to a household's head, who is in the same place, that only a duel can answer, a raid on him at his own
  * estate or his murder in the night there, the kidnapping of one of his
  * family from it or the rescue of one's own, for which he need not be at home, or before the castle an attempt to take the lord's place by force, or to win the
- * hand of a bride he has announced. Whoever has a grown heir can leave the house to him.
+ * hand of a bride he has announced. Whoever has a grown heir can leave the house to him. A captor can take his hostage back to the family, at home, for land
+ * (`ransom`) or for the honour of it (`restore`).
  */
-export type Order = { action: Action | "home" | "usurp" | "court" | "retire" } | { action: "visit" | "challenge" | "raid" | "assassinate" | "kidnap" | "rescue"; target: string };
+export type Order = { action: Action | "home" | "usurp" | "court" | "retire" } | { action: "visit" | "challenge" | "raid" | "assassinate" | "kidnap" | "rescue" | Terms; target: string };
 export const sameOrder = (a?: Order | null, b?: Order | null) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** What a family is known for. */
 export const advantages = ["swordsmanship", "generalship", "honor", "land"] as const;
@@ -77,6 +78,9 @@ export type Tie = {
   from: string; to: string; debt: number; favor: number };
 /** What somebody breaks into a house for, if not for its master's life. */
 export type Abduction = "kidnap" | "rescue";
+/** What a captor gives a hostage back for: land or honour. */
+export const terms = ["ransom", "restore"] as const;
+export type Terms = typeof terms[number];
 /** One of a family, as he is told of. */
 export type Kin = Pick<Relative, "name" | "kind" | "heir">;
 /** Somebody as he was called at the time. */
@@ -93,7 +97,7 @@ export type News = { round: number; household: string;
   | { kind: "visited"; to: string }
   | { kind: "returned" }
   /** Whom he meant to insult, raid or murder was not there, or nobody whom he could take or bring home. */
-  | { kind: "missed"; whom: Person; raid?: boolean; murder?: boolean; night?: Abduction }
+  | { kind: "missed"; whom: Person; raid?: boolean; murder?: boolean; night?: Abduction; terms?: Terms }
   /** He ignored an insult. */
   | { kind: "refused"; whom: Person }
   | { kind: "duelled"; whom: Person; won: boolean | null; fates: [own: Fate, other: Fate] }
@@ -118,9 +122,13 @@ export type News = { round: number; household: string;
   | { kind: "crept"; whom: Person; victim?: boolean; night?: Abduction }
   /** Somebody of his family was taken from his house, or is at home again from that of `from`. `whose`: told to the other one, who has or had the hostage. */
   | { kind: "kidnapped"; relative: Kin; by: Person; whose?: Person }
-  | { kind: "freed"; relative: Kin; from: Person; how: "rescued" | "won" | "sent"; whose?: Person }
+  | { kind: "freed"; relative: Kin; from: Person; how: "rescued" | "won" | "sent" | Terms; whose?: Person }
   /** He was caught in the house of `whom` by night, and bought his freedom with land. Or (`victim`) `whom` was caught in his. */
   | { kind: "ransomed"; whom: Person; land: number; night: Abduction; victim?: true }
+  /** He gave `whom` land, so that nobody of his family would be carried off. Or (`victim`) `whom` gave it to him. */
+  | { kind: "bribed"; whom: Person; land: number; victim?: true }
+  /** He would not have his relative back from `whom` on these terms. Or (`captor`) `whom` would not from him. */
+  | { kind: "declined"; whom: Person; relative: Kin; terms: Terms; captor?: true }
   /** Whoever held them had them killed because he attacked him. */
   | { kind: "avenged"; relatives: Kin[]; by: Person }
   /** He paid for it with his life. */
@@ -143,7 +151,7 @@ export type News = { round: number; household: string;
   /** Somebody took the household over, or gave it up. */
   | { kind: "claimed" | "released"; player: string }
   /** The AI decided in his place, answered an insult for him, or kept him out of the others' war. */
-  | { kind: "covered"; insult?: boolean; war?: boolean }
+  | { kind: "covered"; insult?: boolean; war?: boolean; bargain?: boolean }
   /** `daimyo`: not the lord himself, but the one above all of them. */
   | { kind: "ill" | "worse" | "died"; daimyo?: boolean }
   /** He succeeded a lord who left nobody better. */
@@ -206,8 +214,21 @@ export type War = {
   commanders?: [string, string];
   /** The households with a player in the attempt under way. */
   cast: string[] };
+/**
+ * Somebody wants an answer from a player, in private: an AI who will carry off one of his family if he gets no land (`threat`), or a
+ * captor who offers him a hostage back.
+ */
+export type Bargain = {
+  kind: "bargain";
+  /** Counted with the challenges. */
+  action: number;
+  aggressor: string; target: string;
+  what: "threat" | Terms;
+  /** What agreeing costs the target, if it is not honour. */
+  land: number;
+  stage: "answer" };
 /** What stops those who have a part in it, while the others go on with the round. */
-export type Affair = Challenge | War;
+export type Affair = Challenge | War | Bargain;
 /** A fight that has had its consequences, which it has once only. `step`: of a war, else 0. */
 export type Settled = { action: number; step: number; round: number; attempt: number; winner: string | null;
   people: { character: string; fate: Fate; wounds: number }[] };
@@ -254,6 +275,8 @@ export type CampaignMessage =
   | { type: "answer"; challenge: number; accept: boolean }
   /** Whom he helps in a war between others. `inPerson`: he defends the lord with his own sword. */
   | { type: "stand"; war: number; stand: Stand; inPerson?: boolean }
+  /** Whether he agrees to a bargain. */
+  | { type: "agree"; bargain: number; accept: boolean }
   | { type: "release" }
   | { type: "leave" };
 
@@ -284,7 +307,9 @@ export type AffairView = {
   challenge?: Pick<Challenge, "action" | "challenger" | "target" | "stage"> & { queued?: true };
   /** `stands`: the other households', once all have chosen. Until then nobody is told whose choice is missing. */
   /** Without an `aggressor`: somebody is at his house by night, and this player does not know who. */
-  war?: Pick<War, "action" | "kind" | "target" | "stage"> & Partial<Pick<War, "aggressor" | "leader">> & { stands: Record<string, Stand>; queued?: true } };
+  war?: Pick<War, "action" | "kind" | "target" | "stage"> & Partial<Pick<War, "aggressor" | "leader">> & { stands: Record<string, Stand>; queued?: true };
+  /** Nobody else is told with whom he speaks, or what about. */
+  bargain?: Pick<Bargain, "action" | "target"> & Partial<Pick<Bargain, "aggressor" | "what">> };
 /** Its own challenge or war is the one he has a part in, or else the oldest. The others are `elsewhere`. */
 export type CampaignView = AffairView & { type: "state"; world: string; province: string;
   /** The player's own, or else the first. */
@@ -310,6 +335,8 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     options: { order: Order; change: Partial<Skills>; refusal?: number }[];
     /** He has been insulted, and this is what ignoring it does to him. */
     insulted?: { by: string; refusal: Partial<Skills> };
+    /** He has to agree to something or not, and this is what agreeing does to him. `relative`: who comes home then, or is taken first if he does not. */
+    bargain?: { by: string; what: Bargain["what"]; land: number; relative?: Kin; change: Partial<Skills> };
     /** He is asked whom he helps: the men it takes, what defending brings him, what a failed assault on the lord, a murder or being caught at a kidnapping costs, and what he is owed for his men. */
     asked?: { men: number; reward: number; shame: number; owed: number };
     /** He has a part in the fight under way: which one it is. */

@@ -1,9 +1,8 @@
 # Multiplayer plan for OpenSamurai Browser
 
 **Start here:** [what is open in 4A](#4a-campaign-warfare). [HANDOFF.md](HANDOFF.md#campaign) says how
-everything built so far plays and works. This file holds what is open: finished work leaves it.
-
-People have not played the campaign yet, only scripts. Do that first: the timers and the pace are guesses.
+everything built so far plays and works. This file holds what is open in the mechanics: finished work leaves it.
+Whatever needs people to play it is in [PLAYTESTS.md](PLAYTESTS.md). Don't read that to choose the next step, and put new questions of that sort there.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
 number of rival careers**. Each player runs a household, makes private
@@ -34,7 +33,7 @@ of more than four, are [phase two](#phase-two-not-now), which nobody should star
 | --- | --- | --- |
 | [1. Duel](#1-standalone-duel) ✅ playable | Two human fighters | Either can move, parry, wound, withdraw and win |
 | [2. Melee](#2-standalone-melee) ✅ playable | Two allies, two enemies or a samurai against directed guards | Each player controls their own role and the mission resolves |
-| [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
+| [3A. Encounter integration](#3a-encounter-integration) ✅ | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, province map, road meetings, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
 | [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, kidnapping and rescue ✅ | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
@@ -66,9 +65,8 @@ standalone modes available throughout campaign development.
 
 [Playable](HANDOFF.md#duels).
 
-- [ ] Test a tap shorter than one 100 ms step and held keys across a disconnect.
 - [ ] Compare the solo AI path with the reference in Kenjutsu Training and
-  Musashi vs Kojiro. Test play between two real computers.
+  Musashi vs Kojiro.
 
 ## 2. Standalone melee
 
@@ -77,18 +75,14 @@ standalone modes available throughout campaign development.
 - [ ] Check blocked movement, cooldowns, panic, guard replacement, reconnect,
   concealed actors and trails when slots change. Compare unclaimed guards
   with native AI using the [guard tests](test/melee-guards.test.ts) and
-  [melee notes](MELEE_AI_HANDOFF.md). Test play between two real computers.
+  [melee notes](MELEE_AI_HANDOFF.md).
 
 ## 3A. Encounter integration
 
 [Playable](HANDOFF.md#campaign-encounters).
 
-- [ ] Play all six scenarios between two computers, one of them through to its duel. Only local tabs and
-  two LAN profiles on one Mac have been tried.
 - [ ] Melees use a fixed swordsmanship of 64 for everyone (`melee_versus_setup`), and the AI's samurai has
   one strength. `MeleeStep` has no field for the characters' own.
-- [ ] Undecided by the user: a battle ends without a winner after 1200 steps (over three minutes) without a
-  loss, so a defender can wait out a passive attacker (`undecided` in `battle.ts`).
 - [ ] Compare `BATTLE.EXE`'s `486A/0446` and RP's `23BB:00BA` scaling before changing troop totals.
 
 ## 3B. Campaign foundation
@@ -100,26 +94,18 @@ standalone modes available throughout campaign development.
   and `rp_trace` in `OpenSamurai/source/rp.h`).
 - [ ] RP's AI also weighs bold deeds against the actions at home (`DS:0368`), and raised rents count
   towards unrest (`DS:061C`). Neither is ported, nor are action cooldowns.
-- [ ] The countdown of a round (90 s) and the wait for an absent player (60 s) are guesses. Let play show.
 
 ## 3C. First playable campaign
 
-[Playable](HANDOFF.md#campaign). People still have to play it.
+[Playable](HANDOFF.md#campaign).
 
 ## 4A. Campaign warfare
 
 [Usurpation, defending the lord in person, raids, murder, kidnapping and rescue](HANDOFF.md#campaign) are done. Open:
 
-- Whether an attack on the lord can be won is not known. He has 122 men, and a young
-  samurai about 30. Play it before changing any number.
-- The AI starts about 14 raids in a campaign. Each asks every player for a side and can stop
-  the round for 90 s. Let play show whether that is too often.
-- Not ported: RP's AI threatens first, before a murder or a kidnapping, and can be bought off with land (window 0x60). A visitor
-  can ask for a hostage for land or praise (`119E:0206`).
 - Raiding the estate of somebody who is away.
 - The castle has two roles, so an ally of the usurper goes before a defender, and a third player only watches.
   Nobody can help at a player's house by night for the same reason. Revisit it when the program can take a third samurai.
-- An AI household never defends the lord in person. Let people play it before giving it to the AI too.
 - A player whose part the AI took gets it back only in the next step, though melees and battles
   could give it back in the middle.
 
@@ -185,18 +171,14 @@ Repeat in reverse. Check that no previous assignment hides a legal choice.
 [Walking one province, up to 16 households in it, and fights at once](HANDOFF.md#campaign) are done. Open:
 
 - [ ] Travel between provinces and other road events.
-- [ ] Newcomers begin at 15 even late in a reign, when the older houses are ahead of them. Let play show whether that matters.
-- [ ] Measure melees at once and the delay over a real network ([figures so far](HANDOFF.md#campaign)).
+- [ ] Measure melees at once ([figures so far](HANDOFF.md#campaign)).
 
 ## 5. Full campaign
 
 [Promotion to lord](HANDOFF.md#campaign) ([the decision](PROMOTION_DECISIONS.md)), families and heirs are done. Open:
 
-- A lord who is a player is safe from his samurai while he is away. Let play show whether that is abused.
-- A fresh lord has few men, so his samurai can overthrow him more easily than one of RP's 122.
 - The daimyo is only news. Provinces, and what is beyond the first of the lords, are step 3.
 - Half of RP's brides are carried off and have to be rescued on the way (mission 0x19).
-- A campaign without players has about ten brides, six weddings and fourteen children. Let play show whether that is the right pace.
 
 ### The rest
 
@@ -231,7 +213,7 @@ Repeat in reverse. Check that no previous assignment hides a legal choice.
   `make -f native/Makefile test-field` green. Run the [solo](test/smoke.ts),
   [skirmish](test/skirmish-smoke.ts) and [duel and melee](test/fight-smoke.ts)
   smoke tests. Add a campaign driver for local tabs, preview and isolated LAN
-  profiles. Verify LAN play between two physical computers.
+  profiles.
 - [ ] Test stale input, private information, AI handoff, simultaneous fights
   and save recovery under load. Record measured host capacity and update
   [HANDOFF.md](HANDOFF.md) with each playable milestone.

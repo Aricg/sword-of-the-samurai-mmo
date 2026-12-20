@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import type { Relative } from "../src/campaign/world.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, ransom, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
+import { battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, praise, ransom, ransomFor, takesBack, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -284,6 +284,38 @@ test("a kidnapping or rescue among rivals ends as RP's dice have it", { skip }, 
     });
     assert.ok(won > cases.length / 5 && won < cases.length * 4 / 5, won + " of " + cases.length);
   }
+});
+
+test("what a kidnapper wants for leaving a family alone", { skip }, () => {
+  const cases = Array.from({ length: 300 }, (_, i) => ({ ...scattered([withFamily(), person(), person(), person()]), c: 1 + i % 3, seed: between(0, 32767) }))
+    // (RP takes half of the kidnapper's land, if he has too little, and not of the family's)
+    .filter(({ all, c }) => only(all[0]) && all[0].land > 20 && all[c].land > 20);
+  const answers = ask(cases.flatMap(({ all, c, ties, seed }) => [...roster(all, 3, ties), ...home(all), ...taken(ties), "w 0x380 1", `w 0x34fc ${seed} 0`, `c 0x177d1b68 ${c} 0`, ...[0, c].map(i => `r ${working + i * size + 0xe} 5`)]));
+  assert.ok(cases.length > 50);
+  cases.forEach(({ all, c, seed }, i) => {
+    const land = ransom(all[0], false, msRandom(seed)), [[, ...windows], payer, kidnapper] = answers.slice(3 * i);
+    assert.ok(windows.includes(0x60));
+    assert.deepEqual([payer, kidnapper], [numbers(paid(all[0], land)), numbers(enriched(all[c], land))]);
+  });
+});
+
+test("a captor brings a hostage home, and whether his family wants that", { skip }, () => {
+  const cases = Array.from({ length: 1200 }, (_, i) => ({ ...scattered([person(), withFamily(), withFamily(), withFamily()]), t: 1 + i % 3, seed: between(0, 32767), thanks: i % 2 }))
+    .filter(({ all, t }) => only(all[t], "0") && honest(all[t], all[0], "0"));
+  const answers = ask(cases.flatMap(({ all, t, ties, seed, thanks }) => [...roster(all, 3, ties), ...home(all), ...taken(ties), `w ${working + 0x28} ${t}`, "a 0x2b 3", `a 0x99 ${thanks}`, `w 0x34fc ${seed} 0`,
+    "c 0x119e0206", ...[0, t].map(i => `r ${working + i * size + 0xe} 5`)]));
+  let agreed = 0;
+  cases.forEach(({ all, t, ties, seed, thanks }, i) => {
+    const [[, ...windows], captor, family] = answers.slice(3 * i), agrees = takesBack(all[t], ties.hostages![0][t], msRandom(seed));
+    agreed += +agrees;
+    assert.equal(windows.at(-1), agrees ? thanks ? 0x10b : 0x10c : 0x73, JSON.stringify(all[t]));
+    if (!agrees) return;
+    const price = ransomFor(all[t]), home = moved(all[t], firstOfKin(all[t], "0")!);
+    // (nobody deserts there for the land the family pays)
+    assert.deepEqual([captor, family], thanks ? [numbers(shamed(all[0], -praise)), numbers(shamed(home, praise))]
+      : [numbers(enriched(all[0], price)), numbers({ ...home, land: Math.max(1, all[t].land - price) })]);
+  });
+  assert.ok(agreed > 20 && agreed < cases.length - 20, agreed + " of " + cases.length);
 });
 
 test("honour with a family, and what an heir has of his father", { skip }, () => {

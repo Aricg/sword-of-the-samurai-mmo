@@ -41,10 +41,10 @@
 #campaign-messages { height: 15em; overflow: auto; }
 #campaign-messages li.own { color: #ffe56c; }
 #campaign-messages time { color: #c5ad80; }
-#campaign-insult, #campaign-rising { border: 1px solid #f86851; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 8px; }
-#campaign-insult[hidden], #campaign-rising[hidden] { display: none; }
-#campaign-insult button, #campaign-rising button { flex: 1 1 12em; display: grid; text-align: left; }
-#campaign-insult button small, #campaign-rising button small { text-align: left; }
+#campaign-insult, #campaign-bargain, #campaign-rising { border: 1px solid #f86851; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 8px; }
+#campaign-insult[hidden], #campaign-bargain[hidden], #campaign-rising[hidden] { display: none; }
+#campaign-insult button, #campaign-bargain button, #campaign-rising button { flex: 1 1 12em; display: grid; text-align: left; }
+#campaign-insult button small, #campaign-bargain button small, #campaign-rising button small { text-align: left; }
 #campaign-tabs { display: flex; gap: 4px; margin-bottom: 10px; border-bottom: 1px solid #876432; }
 #campaign #campaign-tabs button { padding: 4px 12px; border-bottom: 0; color: #d7c6aa; }
 #campaign #campaign-tabs button[aria-selected=true] { background: #644128; color: #fff4cf; }

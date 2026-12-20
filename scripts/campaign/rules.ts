@@ -231,6 +231,11 @@ export const ransom = (c: Standing, rescue: boolean, random: (n: number) => numb
   const price = random(9) + (rescue ? 20 : 12);
   return c.land > price ? price : c.land >> 1;
 };
+/** What a family pays in land for a hostage whom his captor brings back, and the honour that goes from them to him if he asks for nothing (119E:0206). */
+export const ransomFor = (family: Standing) => Math.max(1, div(20 * family.land, 100));
+export const praise = 16;
+/** Whether the AI wants its own back, on either terms: the proud would rather not. */
+export const takesBack = (family: Standing, hostages: number, random: (n: number) => number) => random(100) < 2 * (2 * hostages - div(family.honor, 5) + 25);
 /** Whoever the land he gives away no longer feeds deserts. */
 export const paid = <T extends Standing>(c: T, price: number): T => {
   const land = clamp(c.land - price);

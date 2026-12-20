@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { plan } from "../scripts/campaign/encounter.ts";
 import { hostageWorth } from "../scripts/campaign/rules.ts";
-import { callOff, challengeOf, claim, createWorld, nextFight, open, order, resolve, settle, stand, unasked, view, warOf } from "../scripts/campaign/world.ts";
+import { agree, bargainOf, callOff, challengeOf, claim, createWorld, nextFight, open, order, resolve, settle, stand, unasked, view, warOf } from "../scripts/campaign/world.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
 import type { Order, Relative, World } from "../src/campaign/world.ts";
 import { ai, human, playMelee, someone } from "./encounter-run.ts";
@@ -166,6 +166,62 @@ test("hostages count for the ranks, and go home to whoever is no rival any more"
   }
   const riser = world.news.find(n => n.kind === "inherited")!.household;
   for (const h of Object.keys(world.households)) for (const r of head(world, h).family) if (r.held) assert.ok(h !== riser && r.held !== riser, "nobody keeps one from a lord, or for him");
+});
+
+test("an AI wants land before it comes for a player's family", () => {
+  const ready2 = () => {
+    const all = ready([t, c]);
+    head(all.world, a).after = { action: "kidnap", target: t };
+    for (const h of [t, c, d]) order(all.world, h, { action: "rest" });
+    resolve(all.world);
+    return all;
+  };
+  const { world, seen } = ready2(), bargain = bargainOf(world)!, { land } = bargain;
+  assert.deepEqual([bargain.aggressor, bargain.target, bargain.what, warOf(world)], [a, t, "threat", undefined]);
+  assert.ok(land >= 12 && land <= 20);
+  assert.deepEqual(seen(t).own!.bargain, { by: a, what: "threat", land, relative: { name: "Taro", kind: "son", heir: true }, change: { troops: -land, land: -land } });
+  assert.deepEqual([seen(c).bargain, seen(c).own!.bargain], [{ action: bargain.action, target: t }, undefined], "nobody else learns who it is");
+  const refused: World = structuredClone(world), late: World = structuredClone(world);
+
+  agree(world, true, bargain.action);
+  assert.deepEqual([head(world, t).land, head(world, a).land, head(world, a).at, held(world, t), world.households[a].schemed, told(world), told(world, t)], [60 - land, 60 + land, "estate-1", [], [t], [], ["bribed"]]);
+  resolve(world);
+  assert.deepEqual([world.round, world.affairs], [1, []]);
+
+  agree(refused, false);
+  assert.deepEqual([warOf(refused)!.kind, warOf(refused)!.stage, refused.households[a].schemed, head(refused, t).land], ["kidnap", "melee", [t], 60]);
+  plan(nextFight(refused, nobody));
+  agree(late);
+  assert.deepEqual([warOf(late)!.kind, told(late, t)], ["kidnap", ["covered"]], "a steward gives nothing away");
+});
+
+test("a captor gives a hostage back for land or honor, if the family wants that", () => {
+  const go2 = (players: string[], action: "ransom" | "restore") => {
+    const all = ready(players, { [t]: [{ ...heir, held: a }, wife] });
+    head(all.world, t).honor = 52 + 12;
+    const option = all.seen(a).own!.options.find(o => o.order.action === action)!;
+    for (const h of houses) order(all.world, h, h === a ? { action, target: t } : { action: "rest" });
+    resolve(all.world);
+    return { ...all, option };
+  };
+  const sold = go2([a, t], "ransom");
+  assert.deepEqual(sold.option.change, { land: 12 });
+  assert.deepEqual(sold.seen(t).own!.bargain, { by: a, what: "ransom", land: 12, relative: { name: "Taro", kind: "son", heir: true }, change: { honor: 8, troops: -12, land: -12 } });
+  const kept: World = structuredClone(sold.world);
+  agree(sold.world, true);
+  assert.deepEqual([held(sold.world, t), head(sold.world, t).honor, head(sold.world, t).land, head(sold.world, a).land, told(sold.world), told(sold.world, a)], [[], 72, 48, 72, [], ["freed"]]);
+  agree(kept, false);
+  assert.deepEqual([held(kept, t), head(kept, t).land, told(kept, a), told(kept, t), kept.affairs], [[["Taro", a]], 60, ["declined"], ["declined"], []]);
+
+  const given = go2([a, t], "restore");
+  agree(given.world, true);
+  assert.deepEqual([head(given.world, a).honor, head(given.world, t).honor, head(given.world, t).land], [76, 64 + 8 - 16, 60]);
+  // An AI decides at once. He has to be at home, and the hostage still there.
+  const ai = go2([a], "ransom").world;
+  assert.ok(["freed", "declined"].includes(told(ai, a)[0]) && !ai.affairs.length);
+  const away = ready([a], { [t]: [{ ...heir, held: a }] }).world;
+  head(away, t).at = "castle";
+  assert.ok(!open(away, a, { action: "ransom", target: t }));
 });
 
 test("the AI kidnaps once from each and fetches its own back, and never in a player's name", () => {

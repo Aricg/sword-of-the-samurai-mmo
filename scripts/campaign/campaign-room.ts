@@ -5,12 +5,12 @@ import { WebSocket } from "ws";
 import type { EncounterResult } from "../../src/campaign/encounter.ts";
 import type { EncounterMessage } from "../../src/campaign/protocol.ts";
 import { duration, near, route, seatOf, validCell, type ProvinceMap } from "../../src/campaign/travel.ts";
-import { actions, stands, type Affair, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
+import { actions, stands, terms, type Affair, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
 import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { affairOf, answer, awaited, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, gateOf, householdOf, muster, nextFight, offered, order, peers, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view, walk, warOf } from "./world.ts";
+import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, gateOf, householdOf, muster, nextFight, offered, order, peers, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view, walk, warOf } from "./world.ts";
 
 export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage> };
 export type Times = {
@@ -33,7 +33,7 @@ const text = (value: unknown, most: number) => typeof value === "string" && valu
 function validOrder(input: unknown): input is Order {
   if (!input || typeof input !== "object") return false;
   const { action, target } = input as Record<string, unknown>;
-  return ["visit", "challenge", "raid", "assassinate", "kidnap", "rescue"].includes(action as string) ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || action === "court" || action === "retire" || actions.includes(action as never));
+  return ["visit", "challenge", "raid", "assassinate", "kidnap", "rescue", ...terms].includes(action as string) ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || action === "court" || action === "retire" || actions.includes(action as never));
 }
 export function validCampaignMessage(input: unknown): input is CampaignMessage {
   if (!input || typeof input !== "object" || !("type" in input)) return false;
@@ -46,6 +46,7 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "walk": return Number.isSafeInteger(m.round) && validCell(m.from as number) && validCell(m.to as number);
     case "answer": return Number.isSafeInteger(m.challenge) && typeof m.accept === "boolean";
     case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never) && (m.inPerson === undefined || typeof m.inPerson === "boolean");
+    case "agree": return Number.isSafeInteger(m.bargain) && typeof m.accept === "boolean";
     case "release": case "leave": return true;
     default: return false;
   }
@@ -185,7 +186,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       }
       if (!asked.has(action)) asked.set(action, Date.now());
       const deadline = asked.get(action)! + times.answer, left = houses.flatMap(h => world!.households[h].player ?? []).filter(p => !covered(p));
-      if (!left.length || Date.now() >= deadline) return proceed(w => affair.kind === "challenge" ? answer(w, undefined, action) : muster(w, true, action));
+      if (!left.length || Date.now() >= deadline) return proceed(w => affair.kind === "challenge" ? answer(w, undefined, action) : affair.kind === "bargain" ? agree(w, undefined, action) : muster(w, true, action));
       next = Math.min(next, deadline, ...covers(left));
     }
     if (map && !world!.resolving) {
@@ -338,6 +339,9 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       const household = player && householdOf(world!, player), war = warOf(world!, message.war);
       if (!household || !war || !unasked(world!, war).includes(household)) return;
       commit(w => stand(w, household, message.stand, message.inPerson, message.war));
+    } else if (message.type === "agree") {
+      if (!player || bargainOf(world!, message.bargain)?.target !== householdOf(world!, player)) return;
+      commit(w => agree(w, message.accept, message.bargain));
     } else if (message.type === "release") {
       if (!player) return;
       const refused = commit(w => release(w, player));

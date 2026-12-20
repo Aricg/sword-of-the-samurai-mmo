@@ -334,3 +334,26 @@ test("a commander who goes away: the AI goes on in the middle of the battle", { 
   assert.deepEqual(one.now.people.filter(p => p.part === "commander").map(p => !!p.player), [true, false]);
   assert.ok(a.now.war!.stage === "battle" && a.now.own!.fight);
 });
+
+test("an ally gives up in the castle: a fallen usurper is dead and a wounded one stays wounded", () => {
+  const inside = (more: Record<string, Stand>) => {
+    const { world } = risen();
+    choose(world, { "house-2": "assault", "house-3": "away", "house-4": "away", ...more });
+    step(world, "assault");
+    return world;
+  };
+  const lost = inside({});
+  step(lost, null, { "house-1": ["fell", 2], "house-2": ["surrendered", 0] });
+  assert.deepEqual([warOf(lost), houses.map(h => lost.households[h].character)], [undefined, ["house-1-2", "house-2-1", "house-3-1", "house-4-1"]]);
+  assert.deepEqual([head(lost, "house-2").honor, news(lost, "executed").length], [28, 0], "ashamed once");
+
+  const hurt = inside({});
+  step(hurt, null, { "house-1": ["survived", 1], "house-2": ["surrendered", 1] });
+  const again = nextFight(hurt, nobody);
+  assert.deepEqual([again.participants.map(p => [p.household, p.wounded]), warOf(hurt)!.stage], [[["house-1", true]], "melee"]);
+
+  const led = inside({ "house-3": "assault" });
+  step(led, null, { "house-1": ["fell", 2], "house-2": ["surrendered", 0] });
+  assert.deepEqual([warOf(led)!.leader, parts(step(led, "assault"))], ["house-3", [["house-3", "assault", "intruder", "human"]]]);
+  assert.deepEqual([warOf(led)!.stage, led.households["house-1"].character], ["duel", "house-1-2"]);
+});

@@ -1,6 +1,6 @@
 # Multiplayer code review
 
-Reviewed the combined changes in `387032f..194e927` at `194e927`. The 45 commits include the five skirmish commits that introduced shared combat and networking before the written plan. The findings below describe that revision. No gameplay fixes are included.
+Reviewed the combined changes in `387032f..194e927` at `194e927`. The 45 commits include the five skirmish commits that introduced shared combat and networking before the written plan. The findings below describe that revision. All ten have been fixed since, in the commit that added this sentence.
 
 **Fix the lost answer deadline and the two combat outcomes first.** One can stall the entire campaign. The others can permanently change which character leads a household.
 

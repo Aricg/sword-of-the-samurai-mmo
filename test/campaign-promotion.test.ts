@@ -213,3 +213,26 @@ test("on the map the lords walk from castle to castle", { skip: !existsSync("Ope
   }
   assert.ok(offered(world, "house-1", visit, roads));
 });
+
+test("a samurai who leads an AI lord's men, or fights beside them, loses no more than he lent", () => {
+  for (const side of ["assault", "defense"] as const) for (const leads of [true, false]) {
+    const { world, ids } = campaign(5);
+    usurp(world, "house-5");
+    resolve(world);
+    const [a, b] = lords(world), samurai = peers(world).find(h => !lords(world).includes(h) && world.households[h].player)!, master = side === "assault" ? a : b;
+    for (const h of peers(world)) if (!world.households[h].player) Object.assign(head(world, h), { temperament: 0, honor: 50 });
+    Object.assign(head(world, a), { troops: 30 });
+    Object.assign(head(world, b), { troops: 20 });
+    Object.assign(head(world, samurai), { troops: 12 });
+    head(world, a).at = office(world, b).seat;
+    if (leads) assert.equal(release(world, ids[master]) ?? "", "");
+    round(world, { [a]: { action: "raid", target: b } });
+    for (const h of unasked(world)) stand(world, h, h === samurai ? side : "away");
+    const request = nextFight(world, nobody);
+    assert.ok(request.setup.kind === "battle");
+    assert.deepEqual([request.setup.forces.find(f => f.owner === samurai)!.troops, request.participants.find(p => p.household === samurai)!.part], [2, leads ? "commander" : "ally"]);
+    assert.ok(settle(world, { ...request, winner: null, forces: request.setup.forces.map(f => ({ ...f, lost: f.owner === samurai ? 2 : 0 })),
+      participants: request.participants.map(({ household, character }) => ({ household, character, fate: "survived" as const, wounds: 0 })) }));
+    assert.equal(head(world, samurai).troops, 6, side + ", " + leads);
+  }
+});

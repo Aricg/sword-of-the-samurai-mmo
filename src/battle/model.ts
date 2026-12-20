@@ -198,8 +198,9 @@ export class Battle {
     return { tick, live, setup, troops, orders, terrain, visible, figures };
   }
   receive(frame: BattleFrame) {
+    // (a new army. While both deploy, each change of the other's comes as a frame too: refreshField() drops whoever is gone)
+    if (this.live && !frame.live) this.selected.clear();
     Object.assign(this, frame);
-    if (!this.live) this.selected.clear();
     this.refreshField();
   }
   private refreshField() {

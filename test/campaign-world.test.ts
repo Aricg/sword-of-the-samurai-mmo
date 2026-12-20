@@ -1,6 +1,7 @@
 // The campaign's world without connections: how it begins, changes hands, passes its rounds and is saved.
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -158,4 +159,55 @@ test("the save: whole or not at all, and never over a file it cannot read", () =
   openStore(file).close();
   assert.deepEqual(readdirSync(dir), ["one.json"]);
   assert.throws(() => campaignFile("../one"), /name/);
+});
+
+test("a campaign's file has one host at a time, also in the same process", () => {
+  const dir = mkdtempSync(join(tmpdir(), "opensamurai-")), file = campaignFile("one", dir), lock = file + ".lock", first = openStore(file), world = createWorld("one", 2, "Ise");
+  assert.throws(() => openStore(file), /already running/);
+  first.save(world);
+  first.close();
+  const second = openStore(file);
+  // (closing again takes nothing from the next one)
+  first.close();
+  assert.throws(() => first.save({ ...world, round: 5 }), /closed/);
+  assert.throws(() => openStore(file), /already running/);
+  assert.deepEqual([second.load()!.round, readFileSync(lock, "utf8")], [0, String(process.pid)]);
+  second.close();
+  assert.deepEqual(readdirSync(dir), ["one.json"]);
+  // A dead host's lock, also if it had this process's number.
+  for (const stale of ["999999999", String(process.pid), ""]) {
+    writeFileSync(lock, stale);
+    const store = openStore(file);
+    assert.throws(() => openStore(file), /already running/);
+    store.close();
+  }
+  // Somebody else is just taking it over.
+  writeFileSync(lock, "999999999");
+  mkdirSync(lock + ".taking");
+  assert.throws(() => openStore(file), /just opening/);
+  assert.equal(readFileSync(lock, "utf8"), "999999999");
+});
+
+test("of several servers that find a dead host's lock at once, one gets the campaign", async () => {
+  const file = campaignFile("one", mkdtempSync(join(tmpdir(), "opensamurai-")));
+  writeFileSync(file + ".lock", "999999999");
+  const script = `import { openStore } from ${JSON.stringify(new URL("../scripts/campaign/save.ts", import.meta.url).href)};
+    process.stdout.write("ready ");
+    process.stdin.once("data", () => {
+      try { openStore(${JSON.stringify(file)}); process.stdout.write("won"); } catch { process.stdout.write("lost"); }
+      process.stdin.once("data", () => process.exit());
+    });`;
+  const hosts = Array.from({ length: 6 }, () => {
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { stdio: ["pipe", "pipe", "inherit"] });
+    let said = "";
+    child.stdout.on("data", text => { said += text; });
+    const until = async (what: RegExp) => { while (!what.test(said)) await new Promise(r => setTimeout(r, 5)); };
+    return { child, until, get said() { return said; } };
+  });
+  try {
+    await Promise.all(hosts.map(h => h.until(/ready/)));
+    for (const h of hosts) h.child.stdin.write("go");
+    await Promise.all(hosts.map(h => h.until(/won|lost/)));
+    assert.equal(hosts.filter(h => /won/.test(h.said)).length, 1);
+  } finally { for (const h of hosts) h.child.kill(); }
 });

@@ -84,6 +84,8 @@ try {
     await p.goto("about:blank");
     await p.goto(there.href);
   }
+  // (until he has his household back he is shown what any spectator is)
+  await aki.waitForFunction(id => (window.openSamurai as unknown as { campaign(): CampaignView | undefined } | undefined)?.campaign()?.own?.household === id, before!.household);
   await aki.locator("#campaign-status").getByText("Waiting for").waitFor();
   assert.deepEqual((await state(aki)).own, before);
   for (const p of [bun, chie, dai]) {

@@ -257,3 +257,18 @@ test("the program: the master of the house meets the kidnapper", { skip }, async
   const { result, planned } = await playMelee(people, inside(0x0d), { seed: 2, seconds: 200 });
   assert.deepEqual([planned.seats, result?.winner, result?.participants.map(p => p.fate)], [["bun", "aki"], "assault", ["survived", "fell"]]);
 });
+
+test("what a caught man pays has nothing to do with what others are up to", () => {
+  for (const kind of ["kidnap", "rescue"] as const) {
+    const paid = [false, true].map(busy => {
+      const { world } = ready(houses, kind === "kidnap" ? undefined : { [a]: [held1] });
+      head(world, c).at = head(world, d).at;
+      go(world, kind, h => busy && h === c ? { action: "challenge", target: d } : { action: "rest" });
+      const { action } = warOf(world)!, request = nextFight(world, nobody, action);
+      assert.equal(!!challengeOf(world), busy);
+      assert.ok(settle(world, ended(request, "defense", { [a]: "surrendered" })));
+      return [action, request.seed, head(world, a).land];
+    });
+    assert.deepEqual(paid[0], paid[1]);
+  }
+});

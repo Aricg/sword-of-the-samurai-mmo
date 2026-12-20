@@ -208,6 +208,9 @@ export type Running = {
 
 const unfit = () => { throw new Error("These controls are for another kind of fight."); };
 
+/** The wounds that kill. */
+export const fatal = { duel: 4, melee: 2 };
+
 /** How much faster a fight goes on without any people. */
 const hurried = 8;
 
@@ -354,7 +357,8 @@ export function start(game: FightGame | undefined, request: EncounterRequest,
     pause(paused) { worker.postMessage({ paused }); },
     surrender(character) {
       const gone = role(character);
-      if (over) return;
+      // (nobody gives up once a duel's last wound is dealt: the program shows the fall, and tells who lies there)
+      if (over || (planned.mode === "duel" && wounds.some(w => w >= fatal.duel))) return;
       over = true;
       void worker.terminate();
       const side = sideOf(request, character);

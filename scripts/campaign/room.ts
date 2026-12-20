@@ -7,7 +7,7 @@ import { EncounterLedger, type EncounterInput, type EncounterRequest, type Encou
 import type { BattleMessage, EncounterMessage, EncounterState } from "../../src/campaign/protocol.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
-import { plan, start, visibleWounds, type BattleShown, type Colors, type FightStatus, type Plan, type Running } from "./encounter.ts";
+import { fatal, plan, start, visibleWounds, type BattleShown, type Colors, type FightStatus, type Plan, type Running } from "./encounter.ts";
 
 type Player = { socket: WebSocket; ready: boolean; sending: boolean; shown?: Uint8Array;
   /** When he last held a key down, and whether he has this battle's terrain. */
@@ -65,7 +65,10 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
 
   const mine = (player: string) => step?.request.participants.find(p => playerOf(p) === player);
   /** He is dead, and only watches how it goes on. */
-  const fallen = (p: Participant) => step!.request.setup.kind === "melee" && step!.phase === "fight" && (step!.views.get(p.character)?.status?.wounds[p.character] ?? 0) >= 2;
+  const fallen = (p: Participant) => {
+    const { kind } = step!.request.setup;
+    return kind !== "battle" && step!.phase === "fight" && (step!.views.get(p.character)?.status?.wounds[p.character] ?? 0) >= fatal[kind];
+  };
   /** Somebody else's secret. */
   const barred = (player: string) => !!step?.request.secret && !mine(player) && !step.relieved.has(player);
   const complete = () => step!.request.participants.every(p => !needed(p) || fallen(p) || players.has(playerOf(p)!));

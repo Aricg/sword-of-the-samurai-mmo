@@ -193,3 +193,29 @@ test("the program: the night attack between the murderer and the master of the h
   const { result, planned } = await playMelee(people, inside(0x0c), { seed: 2, seconds: 200 });
   assert.deepEqual([planned.seats, result?.winner, result?.participants.map(p => p.fate)], [["bun", "aki"], "assault", ["survived", "fell"]]);
 });
+
+test("an ally who gives up after the murderer fell: the dead stay dead, and whoever is left goes on", () => {
+  const { world } = creeping("house-1", "house-2", ["house-1", "house-3", "house-4"], ["house-3", "house-4"]);
+  stand(world, "house-3", "assault");
+  const alone: World = structuredClone(world);
+  stand(alone, "house-4", "away");
+  const only = nextFight(alone, nobody);
+  assert.ok(settle(alone, ended(only, null, { "house-1": "fell", "house-3": "surrendered" }, false, { "house-1": 2 })));
+  assert.deepEqual([warOf(alone), successors(alone), told(alone)], [undefined, ["house-1"], ["foiled", "succeeded"]]);
+  assert.deepEqual([after(alone)[2], alone.characters["house-1-1"].died], [[28, 60], 1]);
+
+  const wounded: World = structuredClone(world);
+  stand(wounded, "house-4", "away");
+  assert.ok(settle(wounded, ended(nextFight(wounded, nobody), null, { "house-3": "surrendered" }, false, { "house-1": 1 })));
+  const again = nextFight(wounded, nobody);
+  assert.deepEqual([parts(again), again.participants[0].wounded, successors(wounded)], [[["house-1", "assault", "intruder", "human"]], true, []]);
+
+  stand(world, "house-4", "assault");
+  const first = nextFight(world, nobody), [, ally] = first.participants, other = ally.household === "house-3" ? "house-4" : "house-3";
+  assert.ok(settle(world, ended(first, null, { "house-1": "fell", [ally.household]: "surrendered" }, false, { "house-1": 2 })));
+  const rest = nextFight(world, nobody);
+  plan(rest);
+  assert.deepEqual([parts(rest), successors(world), rest.attempt > first.attempt + 1], [[[other, "assault", "intruder", "human"]], ["house-1"], true]);
+  assert.ok(settle(world, ended(rest, "assault")));
+  assert.deepEqual([successors(world), head(world, other).honor], [["house-1", "house-2"], 44]);
+});

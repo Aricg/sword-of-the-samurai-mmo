@@ -112,6 +112,18 @@ try {
   await blue.waitForFunction(() => window.openSamurai.battle.current!.setup.mirror === 1);
   assert.equal((await frame(blue)).setup.enemyMirror, 0);
   await red.click('[data-key="ArrowLeft"]');
+  // What he has selected stays so while the other one gets ready and thinks again.
+  await red.evaluate(() => {
+    const b = window.openSamurai.battle.current!;
+    b.select([b.troops.find(u => u.side === "B" && u.number === 1)!]);
+  });
+  const chosen = await selected(red);
+  assert.equal(chosen.length, 1);
+  for (const said of ["Blue is ready", "Blue is deploying"]) {
+    await blue.keyboard.press("Enter");
+    await red.getByText(said).waitFor();
+    assert.deepEqual(await selected(red), chosen);
+  }
   await red.click("#begin");
   await blue.getByText("Red is ready").waitFor();
   assert.equal((await frame(blue)).live, false);

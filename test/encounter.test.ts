@@ -172,3 +172,16 @@ test("one result and one stream of controls count for each step", () => {
   assert.ok(!ledger.accepts("p1", { ...input, seq: 9 }), "keys from the step before");
   assert.ok(ledger.accepts("p1", { ...input, step: 1 }));
 });
+
+test("nobody gives up a duel while somebody falls in it", { skip, timeout: 60000 }, async () => {
+  const asked = request([someone("aki", "a", human("p1")), someone("bun", "b", ai)], { ...setup, fighters: { aki: { swordsmanship: 64 }, bun: { swordsmanship: 120 } } });
+  for (const swap of [false, true]) for (const who of ["aki", "bun"]) {
+    let tried = 0;
+    const running = start(game!, asked, { swap, show(message) {
+      if ("status" in message && message.status.wounds.aki! >= 4 && !tried++) running.surrender(who);
+    } });
+    running.hurry();
+    const result = await running.result;
+    assert.deepEqual([tried > 0, result.winner, of(result, "aki").fate, of(result, "aki").wounds >= 4, of(result, "bun").fate], [true, "b", "fell", true, "survived"]);
+  }
+});

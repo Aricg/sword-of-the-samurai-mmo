@@ -77,8 +77,12 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
   };
   // The LAN host learns of a missing file when it starts; a dev server without the game's files still runs.
   let game = lan && loadGame();
-  // (only a chosen encounter needs them: a server without the game's files still runs)
-  const icons = await battleIcons(dir).catch(why => { if (encounter) throw why; });
+  // (only a chosen encounter or campaign needs them: a server without the game's files still runs. Without them a battle would go on unseen.)
+  const campaigns = !!process.env[campaignOptions.campaign];
+  const icons = await battleIcons(dir).catch(why => {
+    if (campaigns) throw new Error("A campaign needs the battlefield graphics, MGRAPHIC.EXE and ICONS.PIC. Choose the complete game folder with --game DIR (now " + dir + ").", { cause: why });
+    if (encounter) throw why;
+  });
   const encounters = encounterRoom(() => game ??= loadGame(), icons || undefined);
   if (encounter) void host(encounters, encounter);
   const campaign = await chosenCampaign(dir, () => game ??= loadGame(), icons || undefined);

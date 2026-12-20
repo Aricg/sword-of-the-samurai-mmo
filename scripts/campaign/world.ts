@@ -243,7 +243,7 @@ export function face(world: World, household: string, fight: boolean, here: (pla
   const c = head(world, household), foe = c.walk?.foe;
   if (!foe || !canWalk(world, household)) return false;
   delete c.walk!.foe;
-  if (!fight) return true;
+  if (!fight || travels(c, planning(world)).fights >= mostFights) return true;
   const asked = helperOf(world, household, foe, here), encounter: Encounter = { kind: "encounter", action: ++world.challenges, foe, people: [], stage: "choose", step: 0, attempts: 0, wounded: [], cast: [], gains: {} };
   world.affairs.push(encounter);
   enlist(world, encounter, household);
@@ -256,7 +256,8 @@ function enlist(world: World, encounter: Encounter, household: string) {
   encounter.people.push(household);
   encounter.gains[household] = foeHonor(c, encounter.foe);
   c.road = travels(c, planning(world));
-  c.road.fights++;
+  // (whoever he met on his own way does not wait for a fight he has no time left for)
+  if (++c.road.fights >= mostFights) delete c.walk?.foe;
 }
 const engage = (encounter: Encounter) => { encounter.stage = gangs[encounter.foe] === undefined ? "duel" : "melee"; };
 /** Whether the one who was asked helps. Whoever does not say it in time does not. */
@@ -264,7 +265,7 @@ export function help(world: World, accept: boolean, action: number) {
   const encounter = encounterOf(world, action)!, { asked } = encounter;
   if (!asked) return;
   delete encounter.asked;
-  if (accept) enlist(world, encounter, asked);
+  if (accept && travels(head(world, asked), planning(world)).fights < mostFights) enlist(world, encounter, asked);
   engage(encounter);
 }
 /** From the arrow he stands on to the one that points back, as in RP (2706:0338). `beyond`: the roads of the province it leads to. */
@@ -857,7 +858,8 @@ function nextStep(world: World, war: War, ai: (player: string) => boolean): Enco
   };
   const best = (skill: "generalship" | "swordsmanship") => (a: string, b: string) =>
     +human(b) - +human(a) || head(world, b)[skill] - head(world, a)[skill];
-  const side = (stand: Stand) => peers(world).filter(h => stands[h] === stand);
+  // (an ally who leads now, since the one before him fell, is not his own helper)
+  const side = (stand: Stand) => peers(world).filter(h => h !== leader && stands[h] === stand);
   const scale = scaleOf(world, war), step = warSteps.indexOf(stage), seed = stepSeed(world.seed, action, step);
   let participants: Participant[], setup: EncounterRequest["setup"];
   if (stage === "battle") {
@@ -936,7 +938,8 @@ function settleStep(world: World, war: War, result: Parameters<typeof settle>[1]
   const { action, stands, lent, stage, attempts, leader } = war;
   if (stage === "choose" || result.world !== world.id || result.action !== String(action) || result.encounter !== war.kind ||
       result.step !== warSteps.indexOf(stage) || result.attempt !== attempts - 1) return false;
-  const people = result.participants, won = result.winner === "assault";
+  let people = result.participants;
+  const won = result.winner === "assault";
   if (people.some(p => world.households[p.household]?.character !== p.character) || !people.some(p => p.household === leader)) return false;
   world.settled.push({ action, step: result.step, round: world.round, attempt: result.attempt, winner: result.winner,
     people: people.map(({ character, fate, wounds }) => ({ character, fate, wounds })) });
@@ -944,16 +947,30 @@ function settleStep(world: World, war: War, result: Parameters<typeof settle>[1]
   const lives = (household: string) => people.some(p => p.household === household && p.fate === "survived");
   const advance = (stage: typeof warSteps[number]) => Object.assign(war, { stage, attempts: 0, cast: [] });
 
-  // An ally who gives himself up is out of it, and the others try again without him. So is a defender who fights himself.
+  // An ally who gives himself up is out of it, and the others try again without him, as they are by now. So is a defender who fights
+  // himself. If nobody is left to try, it ends as if he had not been there.
   const gaveUp = stage === "melee" && people.find(p => p.household !== leader && p.fate === "surrendered" &&
     (stands[p.household] === "assault" || war.inPerson?.includes(p.household)));
   if (gaveUp) {
     stands[gaveUp.household] = "away";
     alter(world, gaveUp.household, c => shamed(c, flightCost));
-    war.cast = [];
-    // (this attempt is over, though its step is not)
-    war.attempts++;
-    return true;
+    people = people.filter(p => p !== gaveUp);
+    const next = dead ? peers(world).find(h => h !== leader && stands[h] === "assault") : leader;
+    if (next) {
+      if (dead) {
+        if (byNight(war.kind)) tell(world, { kind: "foiled", household: war.target, by: [person(world, leader)], ...abducts(war.kind) && { night: war.kind } });
+        else tell(world, { kind: "stormed", household: leader, stage, won: false, fell: [person(world, leader)] });
+        succeed(world, leader);
+        stands[leader] = "away";
+        war.leader = next;
+      }
+      war.wounded = people.filter(p => p.wounds > 0 && p.fate === "survived").map(p => p.household);
+      war.cast = [];
+      // (this attempt is over, though its step is not)
+      war.attempts++;
+      return true;
+    }
+    result = { ...result, participants: people };
   }
   if (byNight(war.kind)) {
     if (war.kind === "murder") settleMurder(world, war, result, unseen);
@@ -962,11 +979,12 @@ function settleStep(world: World, war: War, result: Parameters<typeof settle>[1]
   }
   if (war.kind === "usurpation") tell(world, { kind: "stormed", household: leader, stage, won, fell: fell.filter(h => h !== war.target).map(h => person(world, h)) });
   if (stage === "battle") {
-    // (the losses of RP's lords change nothing, as there)
+    // (the losses of RP's lords change nothing, as there. Nobody loses more than he lent, though his men were rounded up to a lord's measure,
+    // not even whoever leads the army for an AI)
     const scale = scaleOf(world, war);
     for (const household of peers(world)) {
       const lost = result.forces?.find(f => f.owner === household)?.lost ?? 0, led = war.commanders!.indexOf(household);
-      alter(world, household, c => bereft(led >= 0 ? commanded(c, result.winner === ["assault", "defense"][led]) : c, Math.min(menLost(world, household, lost, scale), led < 0 && household !== war.aggressor && household !== war.target ? lent[household] ?? 0 : Infinity)));
+      alter(world, household, c => bereft(led >= 0 ? commanded(c, result.winner === ["assault", "defense"][led]) : c, Math.min(menLost(world, household, lost, scale), household !== war.aggressor && household !== war.target ? lent[household] ?? 0 : Infinity)));
     }
     if (war.kind !== "usurpation") {
       endRaid(world, war, result);
@@ -1073,7 +1091,7 @@ function settleAbduction(world: World, war: War, kind: Abduction, result: Parame
   const met = !war.absent && !!fate(target), killed = met && fate(target) === "fell", left = gang.filter(h => !caught(h));
   const fallen = gang.filter(h => fate(h) === "fell"), names = fallen.map(h => person(world, h));
   if (fallen.length) tell(world, { kind: "foiled", household: target, by: names, night: kind });
-  for (const household of gang.filter(h => fate(h) === "surrendered")) ransomed(world, household, target, kind);
+  for (const household of gang.filter(h => fate(h) === "surrendered")) ransomed(world, household, target, kind, stepSeed(world.seed, war.action, result.step));
   for (const household of fallen) succeed(world, household);
   for (const household of gang.filter(caught)) stands[household] = "away";
   if (stage === "melee" && won && result.duel && left.length) {
@@ -1110,8 +1128,8 @@ function settleAbduction(world: World, war: War, kind: Abduction, result: Parame
   close(world, war);
 }
 /** He is caught in the house by night, and let go for some of his land. A kidnapper loses the family's debts too, and owes it for what he meant to do. */
-function ransomed(world: World, household: string, target: string, kind: Abduction) {
-  const random = msRandom(stepSeed(world.seed, world.challenges, world.round)), land = ransom(head(world, household), kind === "rescue", random);
+function ransomed(world: World, household: string, target: string, kind: Abduction, seed: number) {
+  const random = msRandom(characterSeed(seed, household)), land = ransom(head(world, household), kind === "rescue", random);
   for (const [h, whose] of [[household, target], [target, household]]) tell(world, { kind: "ransomed", household: h, whom: person(world, whose), land, night: kind, ...h === target && { victim: true }, private: true });
   alter(world, household, c => {
     const poorer = paid(c, land);

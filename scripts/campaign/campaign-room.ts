@@ -195,10 +195,11 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       next = Math.min(next, deadline, ...covers(left));
     }
     if (map && !world!.resolving) {
-      try { next = travellers(map); }
+      // (what the affairs wait for may come before anybody's next step)
+      try { next = Math.min(next, travellers(map)); }
       catch (why) {
         console.error("The journey could not be saved. Trying again.", why);
-        next = Date.now() + again;
+        next = Math.min(next, Date.now() + again);
       }
     }
     if (world!.resolving) {

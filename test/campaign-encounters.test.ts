@@ -11,7 +11,7 @@ import { gangs, strangerSkill } from "../scripts/campaign/rules.ts";
 import { openStore } from "../scripts/campaign/save.ts";
 import { awaited, callOff, canWalk, claim, createWorld, decideUnseen, encounterOf, face, help, nextFight, offered, order, peers, release, resolve, settle, unseen, view, walk } from "../scripts/campaign/world.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
-import type { Roads } from "../src/campaign/travel.ts";
+import type { ProvinceMap, Roads } from "../src/campaign/travel.ts";
 import { foes, type CampaignReply, type CampaignView, type Foe, type World } from "../src/campaign/world.ts";
 
 const a = "house-1", b = "house-2", nobody = () => false, everybody = () => true;
@@ -192,4 +192,65 @@ test("the season waits for a fight on the road, and then for its traveller", asy
     room.close();
   }
   assert.ok(validCampaignMessage({ type: "face", round: 0, fight: true, encounter: 1 }) && !validCampaignMessage({ type: "face", round: 0 }));
+});
+
+test("a helper who says nothing is waited for no longer than his time, on a map where nobody moves", async () => {
+  const { world } = meeting("thieves"), file = join(mkdtempSync(join(tmpdir(), "opensamurai-")), "idle.json");
+  const keys = [a, b].map(h => {
+    release(world, world.households[h].player!);
+    const c = claim(world, h, h);
+    assert.ok(typeof c !== "string");
+    return c.credential;
+  });
+  head(world, a).walk = { cell: 100, foe: "thieves" };
+  head(world, b).walk = { cell: 101 };
+  const map = { type: "province", tiles: Array<number>(400).fill(0x34), gates: peers(world).map((household, i) => ({ x: 0, y: 0, cell: 390 + i, household })), exits: [] } as unknown as ProvinceMap;
+  const room = campaignRoom(openStore(file), () => world, () => { throw new Error("no game"); }, { turn: 60_000, answer: 40, grace: 60_000 }, undefined, [map]);
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    const [aki] = keys.map(credential => {
+      const replies: CampaignReply[] = [], socket = { readyState: WebSocket.OPEN, send(data: string) { replies.push(JSON.parse(data)); }, close() {} };
+      const seat = room.join(socket as unknown as WebSocket, { type: "join" });
+      assert.ok(typeof seat !== "string");
+      seat.receive({ type: "return", credential });
+      return { seat, get now() { return replies.filter(r => r.type === "state").at(-1) as CampaignView; } };
+    });
+    aki.seat.receive({ type: "face", round: 0, fight: true });
+    assert.equal(aki.now.encounter?.stage, "choose");
+    await new Promise(r => setTimeout(r, 250));
+    // (he went in alone, and without a game here the fight was called off)
+    assert.deepEqual([aki.now.encounter, aki.now.own!.travelled], [undefined, { fights: 2 }]);
+  } finally {
+    console.error = errors;
+    room.close();
+  }
+});
+
+test("helping counts for the season's three fights, whichever he agrees to first", () => {
+  const ready = () => {
+    const { world, ids } = meeting("thieves");
+    Object.assign(head(world, b), { road: { round: 0, rolls: 0, fights: 2, walked: 0 } });
+    head(world, b).walk!.foe = "monk";
+    return { world, ids };
+  };
+  const helping = ready();
+  assert.ok(face(helping.world, a, true, everybody));
+  help(helping.world, true, 1);
+  settle(helping.world, ended(nextFight(helping.world, nobody, 1), won));
+  assert.deepEqual([head(helping.world, b).road!.fights, head(helping.world, b).walk!.foe, face(helping.world, b, true, everybody)], [3, undefined, false]);
+  assert.equal(view(helping.world, helping.ids[b], everybody, nobody, null).own!.met, undefined);
+
+  const own = ready().world;
+  assert.ok(face(own, b, true, everybody) && face(own, a, true, everybody));
+  assert.deepEqual([head(own, b).road!.fights, own.affairs.map(x => x.kind === "encounter" && x.asked)], [3, [undefined, undefined]], "nobody asks him any more");
+
+  // Saved before this was looked at: one he has no time for leaves him alone, and he cannot be made to help.
+  const old = ready().world;
+  assert.ok(face(old, a, true, everybody));
+  head(old, b).road!.fights = 3;
+  help(old, true, 1);
+  assert.deepEqual([encounterOf(old, 1)!.people, head(old, b).road!.fights], [[a], 3]);
+  assert.ok(face(old, b, true, everybody));
+  assert.deepEqual([old.affairs.length, head(old, b).walk!.foe], [1, undefined]);
 });

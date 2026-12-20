@@ -221,8 +221,6 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       for (const [button, box] of signs) {
         if (x+4 > box.x && x-4 < box.x+box.w && y+5 > box.y && y-5 < box.y+box.h) obscured.add(button);
       }
-      ctx.fillStyle = "#343324";
-      ctx.fillRect(x-4, y+5, 9, 1);
       ctx.drawImage(art.figures[i][4*f.direction + pose], x-9, y-7);
       if (h === mine) {
         // Point from the side so the marker never covers the gate.

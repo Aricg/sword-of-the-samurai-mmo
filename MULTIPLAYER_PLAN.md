@@ -2,7 +2,7 @@
 
 **Start here:** [4A](#4a-campaign-warfare), after reading
 [what is done and what comes next](#continue-here-for-4a). Last finished work:
-murder in a rival's house by night, known only to those who are there.
+a player can defend the lord's castle with his own sword.
 Murders, raids and the fight for the lord's castle have been tested with scripts
 and in Chrome, but people have not played them yet. Do that first: the
 timers and the pace are guesses. Step 5 of [3A](#continue-here) needs two computers.
@@ -36,7 +36,7 @@ as the adapters improve.
 | [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, travel, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
-| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅, raids ✅, assassination ✅, rescue waits for families | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
+| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, rescue waits for families | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
@@ -98,9 +98,9 @@ markers. Keep the full map and hidden actor list on the host.
   concealed actors and trails when slots change. Compare unclaimed guards
   with native AI using the [guard tests](test/melee-guards.test.ts) and
   [melee notes](MELEE_AI_HANDOFF.md). Test play between two real computers.
-- [ ] Support stairs and the lord encounter when enemy samurai share a castle.
-  Track these separately from the wound handoff in 3A. The existing
-  [opposing mode](native/melee_versus.c#L412) skips both transitions.
+- [x] Support stairs and the lord encounter when enemy samurai share a castle.
+  *Done for campaigns: the part `defender` (4A). The standalone opposing mode
+  still skips both.*
 
 ## 3A. Encounter integration
 
@@ -480,14 +480,26 @@ are compared with RP. Departures and findings:
   who can buy them off. Here they strike in the round after they arrive. The threat is open.
 - RP has its rivals overrate the player's swordsmanship by 32 when they plan a murder. Left out.
 
+**Done in 4A: defending the lord in person.** [How it plays](HANDOFF.md#campaign-encounters).
+The defender chooses it with his side (`War.inPerson`). Decisions and findings:
+
+- The program knows one floor at a time, so the defender never takes the stairs and is put ahead of
+  an intruder who does. He can therefore not chase him, and an intruder can break off a fight by climbing.
+- Only a player defends in person. An AI household that sides with the lord sends its men and no more,
+  although the AI can play the part (it does in the tests). In eight castles at difficulty 0, an AI
+  usurper met an AI defender and lost six times. Let people play it before giving it to the AI too.
+- The AI plays a defender who is not ready in time. If he leaves in the middle, the step begins again
+  with another player who defends the lord, or with the guards alone.
+- Against a murder a guest still can only direct the guards.
+
 **Next in 4A.**
 
 - Rescue and kidnapping (missions 2 to 4) need families, so they wait for milestone 5. What
   remains of 4A is below and in the open boxes of [its section](#4a-campaign-warfare).
 - Whether an attack on the lord can be won is not known. He has 122 men, and a young
   samurai about 30. Play it before changing any number.
-- The castle has two roles, so an ally of the usurper goes before a defender who
-  would direct the guards, and a third player only watches.
+- The castle has two roles, so an ally of the usurper goes before a defender,
+  who then only had the army, and a third player only watches.
 - One encounter at a time stops the round for everybody, though they can plan.
 - A melee or battle that lost a player starts again with the AI in his place.
   Handing a role over in the middle, as in duels, needs native work.
@@ -543,7 +555,8 @@ when the mission can support them.
   reach the lord alive. A fall or leaving without the required duel fails
   the attempt. Carry any wound into the correct duel seat. The campaign
   schedules the duel once, with the launcher's automatic handoff disabled.
-- [ ] Use native or player-directed guards to prove that path first. Also
+- [ ] (Done but for pursuit across floors: the defender falls back instead.)
+  Use native or player-directed guards to prove that path first. Also
   support allied infiltration and direct opposition by the owner. For direct
   opposition, restore the meeting that triggers the duel before the melee
   can resolve the lord's fate. Test stairs, pursuit and visibility across

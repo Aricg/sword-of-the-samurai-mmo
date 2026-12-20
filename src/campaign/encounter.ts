@@ -6,11 +6,12 @@ import type { MeleeOutcome } from "../fight/protocol.ts";
 
 export type Controller = { by: "human"; player: string } | { by: "ai" };
 /**
- * What he does in this step: fights in person (of two enemies in a castle or a home, as its intruder or its owner),
+ * What he does in this step: fights in person (of two enemies in a castle or a home, as its intruder or its owner,
+ * or as the defender of a castle's lord, whom the intruder still has to reach),
  * or directs the guards from away, his own character in no danger. In a battle he commands his side's army, or is an
  * ally whose men are under that command.
  */
-export type Part = "fighter" | "intruder" | "owner" | "guards" | "commander" | "ally";
+export type Part = "fighter" | "intruder" | "owner" | "defender" | "guards" | "commander" | "ally";
 export type Participant = {
   household: string;
   character: string;

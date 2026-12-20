@@ -11,6 +11,7 @@ extern bool melee_versus;         // this melee is the play server's: both playe
 extern bool melee_versus_native;  // PLAY_GUARDS, but every guard stays with the original AI (to compare)
 extern int melee_versus_play;     // two samurai side by side, two enemies, or a samurai against the guards
 extern bool melee_versus_alone;   // PLAY_AGAINST without guards or bandits
+extern bool melee_versus_defended;  // PLAY_AGAINST in a castle: the second samurai defends its lord, whom the first must still reach
 extern bool melee_versus_blue;    // the first samurai is the blue one
 extern int melee_versus_wounded;  // who starts with a wound: 1 role 0, 2 role 1 (a samurai)
 extern int melee_versus_ai;       // which samurai an AI plays: 1 role 0, 2 role 1 (native/melee_ai.c)

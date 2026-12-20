@@ -127,6 +127,8 @@ export type War = {
   attempts: number;
   /** The other households', once they have chosen. */
   stands: Record<string, Stand>;
+  /** Those of the lord's defenders who meet the usurper in the castle themselves, and do not direct its guards. */
+  inPerson?: string[];
   /** The men each of them lent. */
   lent: Record<string, number>;
   /** The households of the assault whose heads were wounded on the way. */
@@ -174,8 +176,8 @@ export type CampaignMessage =
   | { type: "order"; round: number; order: Order | null }
   /** Whether he demands a duel for the insult. */
   | { type: "answer"; challenge: number; accept: boolean }
-  /** Whom he helps in a war between others. */
-  | { type: "stand"; war: number; stand: Stand }
+  /** Whom he helps in a war between others. `inPerson`: he defends the lord with his own sword. */
+  | { type: "stand"; war: number; stand: Stand; inPerson?: boolean }
   | { type: "release" }
   | { type: "leave" };
 

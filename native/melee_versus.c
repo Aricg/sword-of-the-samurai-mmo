@@ -5,6 +5,9 @@
 //   the program gives that slot its turn, the two samurai's records change places and the program runs its own
 //   player's turn for him: his keys, bow and sword, doors, arrows and wounds are the original's. An enemy who is
 //   after him takes his turn with the same exchange, so the AI needs no second target.
+//   Against each other in a castle he is its owner, whom the first one is after. Or he defends its lord (/DEFENDED):
+//   then the mission stays the first one's own, with its stairs, its lord and the duel it asks for. The program knows
+//   one floor at a time, so the defender never takes the stairs, and falls back before an intruder who does.
 // - Against the guards, the second player directs one alerted guard at a time. Only that guard's decisions are
 //   replaced (where 1000:A8E2 would hunt, 1000:B11A, and whether to strike, 1000:A424).
 #include <emscripten.h>
@@ -20,7 +23,7 @@
 #include "shared.h"
 #include "vga.h"
 
-bool melee_versus, melee_versus_native, melee_versus_alone, melee_versus_blue, melee_versus_lord;
+bool melee_versus, melee_versus_native, melee_versus_alone, melee_versus_defended, melee_versus_blue, melee_versus_lord;
 int melee_versus_play = PLAY_TOGETHER, melee_versus_mission = 0x1A, melee_versus_level = 1;
 int melee_versus_wounded;
 int melee_versus_ai;
@@ -28,6 +31,7 @@ uint32_t melee_versus_ai_seed[2];
 
 enum { LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, STRIKE = 16, ROWS = 98, COLUMNS = 77, CELLS = 154 };
 enum { SECOND = 1 };  // the second samurai's slot
+enum { DOWN_WAY = 4 };  // the program's direction to the bottom of the map
 
 // The buttons down now, or tapped since the last time they were asked for: a role's directions or its strike.
 EM_JS(int, web_melee_controls, (int role, int strike), { return Module.onMeleeControls(role, !!strike); });
@@ -110,6 +114,8 @@ static uint8_t seen[2][3][CELLS];
 
 static bool allies(void) { return melee_versus_play == PLAY_TOGETHER; }
 static bool enemies(void) { return melee_versus_play == PLAY_AGAINST; }
+static bool defended(void) { return enemies() && melee_versus_defended && castle() && intrusion(); }
+static bool rivals(void) { return enemies() && !defended(); }  // they are after each other, and the mission is put aside
 static int role_at(int e) { return e ? 1 - (lead ^ exchanged) : lead ^ exchanged; }
 static int slot_of(int role) { return role_at(0) == role ? 0 : second ? SECOND : -1; }
 // Whose men the others are, of two enemies: the owner's. In the open they are nobody's.
@@ -210,14 +216,14 @@ static void put(int e, int tile)
   melee_call(0x87E8, e, 0, 0, 0);
   melee_call(0x8824, e, 0, 0, 0);
 }
-// The tiles that can be walked to from the program's samurai, nearest first.
-static int around(uint16_t *tiles)
+// The tiles that can be walked to from this one, nearest first.
+static int around(uint16_t *tiles, int from)
 {
   static const int8_t steps[4] = { 1, -1, -COLUMNS, COLUMNS };
   static uint8_t been[ROWS * COLUMNS];
   memset(been, 0, sizeof been);
   int n = 0;
-  tiles[n++] = word(0x894E);
+  tiles[n++] = (uint16_t)from;
   been[tiles[0]] = 1;
   for (int k = 0; k < n; k++)
     for (int s = 0; s < 4; s++)
@@ -238,19 +244,30 @@ static bool free_tile(int tile, int apart)
     if (e != SECOND && d[0xAE6B + e] && abs(d[0x7776 + e] - x) < apart && abs(d[0x79EE + e] - y) < apart) return false;
   return true;
 }
-static void put_beside(void)
+static void put_near(int tile)
 {
   static uint16_t tiles[ROWS * COLUMNS];
-  int n = around(tiles), k = 1;
+  int n = around(tiles, tile), k = 1;
   while (k < n - 1 && !free_tile(tiles[k], 5)) k++;
   put(SECOND, tiles[k]);
 }
+static void put_beside(void) { put_near(word(0x894E)); }
 static void put_far(void)
 {
   static uint16_t tiles[ROWS * COLUMNS];
-  int n = around(tiles), k = n - 1 - n / 4 * melee_call(0x170E, 100, 0, 0, 0) / 100;
+  int n = around(tiles, word(0x894E)), k = n - 1 - n / 4 * melee_call(0x170E, 100, 0, 0, 0) / 100;
   while (k > 1 && !free_tile(tiles[k], 8)) k--;
   put(SECOND, tiles[k]);
+}
+
+static int middle(int cell) { return (cell / 11 * 7 + 3) * COLUMNS + cell % 11 * 7 + 3; }
+// The defender stands where the intruder has to pass: by the lord, at the next stairs up, or if he comes down from
+// there at the way out (1000:3E92 and 3EC8 have the stairs' cells).
+static void put_in_way(void)
+{
+  const uint8_t *d = ds();
+  int floor = d[0x3558], up = word(0x3544 + 2 * floor), down = floor ? word(0x354A + 2 * floor) : d[0x9AF7];
+  put_near(floor == d[0x7364] ? word(0x9B72) : middle(up == d[0xAE64] ? down : up));
 }
 
 static void begin(void)
@@ -265,6 +282,7 @@ static void begin(void)
   second = true;
   if (allies()) put_beside();
   else if (!castle()) put_far();
+  else if (defended()) put_in_way();
   else if (intrusion())  // the lord in his room, as 1000:6DE8 and 7004 place him
   {
     put(SECOND, word(0x9B72));
@@ -274,7 +292,7 @@ static void begin(void)
   else  // the intruder at the door, or at the stairs, as 1000:3D90
   {
     int cell = d[0x3558] ? d[0x354A + 2 * d[0x3558]] : d[0x9AF7];
-    put(SECOND, (cell / 11 * 7 + 3) * COLUMNS + cell % 11 * 7 + 3);
+    put(SECOND, middle(cell));
   }
 }
 static void stand_up(void)
@@ -372,7 +390,7 @@ static void die(void)
 {
   uint8_t *d = ds();
   wounds[role_at(0)] = 2;
-  if (enemies())
+  if (enemies() && !(defended() && role_at(0) == 1))
   {
     if (loser < 0) loser = role_at(0), loserFell = true;
     call(0xAAAE, 0, 0);
@@ -401,7 +419,7 @@ static int samurai_fn(uint32_t addr)
     if (enemies() && castle() && intrusion()) d[0x48] = 1;
     break;
   case 0x10006DE8:  // ... on the floor of the door, so that both players share it
-    if (enemies())
+    if (rivals())
     {
       uint8_t mission = d[0x3450], floor = d[0x759D];
       d[0x3450] = 7;  // (not one with a place of its own for him)
@@ -423,6 +441,7 @@ static int samurai_fn(uint32_t addr)
       d[0x9E18] = melee_versus_wounded & 1;
       d[0x9E18 + SECOND] = melee_versus_wounded >> 1 & 1;
     }
+    else if (arrive && defended()) put_in_way();
     else if (arrive) put_beside();
     arrive = false;
     break;
@@ -434,20 +453,25 @@ static int samurai_fn(uint32_t addr)
     break;
   case 0x10003DAC:
   case 0x10003DE0:  // the stairs
-    if (enemies()) return skip();
+    if (rivals() || (defended() && exchanged)) return skip();
     break;
   case 0x10008040:  // the edge of the map: two enemies in the open fight it out
     if (enemies() && !castle() && !arg(0)) return skip();
     break;
-  case 0x10007004:
-  case 0x1000D858:  // the lord at home: shown, and met for a duel
-    if (enemies()) return skip();
+  case 0x10007004:  // the lord at home: shown
+    if (rivals()) return skip();
+    break;
+  case 0x1000D858:  // and met for a duel
+    if (rivals() || (defended() && exchanged)) return skip();
+    break;
+  case 0x10006006:  // a door, or the way out of the castle
+    if (defended() && exchanged && arg(0) / 11 == 13 && arg(1) == DOWN_WAY) return skip();
     break;
   case 0x10004712:
-    if (quiet || enemies()) return skip();
+    if (quiet || rivals()) return skip();
     break;
   case 0x1000A864:  // the end, of a player's doing: he left
-    if (enemies() && loser < 0 && turn >= 0) loser = turn;
+    if (rivals() && loser < 0 && turn >= 0) loser = turn;
     break;
   case 0x10002DC6:
     if (!arg(0)) see(arg(1));
@@ -531,6 +555,8 @@ static int samurai_fn(uint32_t addr)
     return skip();
   case 0x1000BA90:  // whom the player sees is alarmed, and whom he does not see forgets: but not if the other one does
   {
+    // (a defender who has not found the intruder does not set the guards on him)
+    if (defended() && exchanged && !d[0x9D90 + SECOND] && !(room(d[0xAE64]) && room(d[0xAE64]) == room(d[0xAE64 + SECOND]))) return skip();
     uint8_t present[7];
     memcpy(present, d + 0xAE6B, 7);
     d[0xAE6B + SECOND] = 0;
@@ -697,7 +723,7 @@ static int controls(int role, int strike)
   bool against = enemies(), hide = against && castle() && role != (intrusion() ? 1 : 0);
   bool mine = against && master() == role;  // the guards
   MeleeAiView v = { .role = role, .ticks = ticks, .seen = hide ? seen[role][d[0x3558] % 3] : NULL,
-                    .mission = !against, .intruder = hide };
+                    .mission = !against || (defended() && role == 0), .intruder = hide };
   uint8_t mission = d[0x3450];
   for (int e = 1; e < 7; e++)
   {

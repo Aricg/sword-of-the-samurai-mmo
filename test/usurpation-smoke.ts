@@ -5,11 +5,12 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
+// --person: he defends the lord himself.
 import type { CampaignView } from "../src/campaign/world.ts";
 
-const shots = "test/generated/shots";
+const shots = "test/generated/shots", person = process.argv.includes("--person"), name = person ? "person" : "usurp";
 mkdirSync(shots, { recursive: true });
-const server = spawn(process.execPath, ["--import", "tsx", "scripts/dev.ts", "--port", "5197", "--campaign", "smoke", "--seed", "7", "--no-open"],
+const server = spawn(process.execPath, ["--import", "tsx", "scripts/dev.ts", "--port", person ? "5196" : "5197", "--campaign", "smoke", "--seed", "7", "--no-open"],
   { env: { ...process.env, OPENSAMURAI_CAMPAIGNS: mkdtempSync(join(tmpdir(), "opensamurai-")), NO_COLOR: "1" }, stdio: ["ignore", "pipe", "inherit"] });
 const url = await new Promise<string>((resolve, reject) => {
   let said = "";
@@ -37,32 +38,48 @@ try {
   await choose(aki, "visit lord");
   await choose(bun, "rest");
   await aki.locator("#campaign-risk").getByText("To take his place").waitFor();
-  await aki.screenshot({ path: shots + "/usurp-castle.png" });
+  await aki.screenshot({ path: shots + "/" + name + "-castle.png" });
   await choose(aki, "usurp");
   await choose(bun, "rest");
   await bun.locator("#campaign-rising").waitFor();
   await aki.locator("#campaign-status").getByText("choosing their sides").waitFor();
-  await bun.screenshot({ path: shots + "/usurp-choose.png" });
-  await bun.click("#campaign-stand-defense");
+  await bun.screenshot({ path: shots + "/" + name + "-choose.png" });
+  await bun.click(person ? "#campaign-stand-person" : "#campaign-stand-defense");
   for (const p of [aki, bun]) await p.locator("#begin").waitFor();
-  await aki.screenshot({ path: shots + "/usurp-deploy.png" });
+  await aki.screenshot({ path: shots + "/" + name + "-deploy.png" });
   assert.ok(await aki.locator("#leave").isHidden(), "no way out of the campaign from its battle");
   for (const p of [aki, bun]) await p.click("#begin");
   await bun.locator("#battle-actions").waitFor();
   await aki.waitForTimeout(1500);
-  await aki.screenshot({ path: shots + "/usurp-battle.png" });
+  await aki.screenshot({ path: shots + "/" + name + "-battle.png" });
   await bun.keyboard.press("r");
   for (const p of [aki, bun]) await p.locator("#fight-ready").waitFor({ timeout: 60000 });
   assert.ok(!/house-/i.test(await aki.locator("#fight-status").innerText()), "people have names");
-  await aki.screenshot({ path: shots + "/usurp-melee-ready.png" });
+  await aki.screenshot({ path: shots + "/" + name + "-melee-ready.png" });
   for (const p of [aki, bun]) await p.click("#fight-ready");
   await aki.locator("#fight-phase").getByText("Melee", { exact: true }).waitFor();
   await aki.waitForTimeout(800);
-  await aki.screenshot({ path: shots + "/usurp-melee.png" });
-  await bun.screenshot({ path: shots + "/usurp-guards.png" });
+  await aki.screenshot({ path: shots + "/" + name + "-melee.png" });
+  await bun.screenshot({ path: shots + "/" + name + "-guards.png" });
+  if (person) {
+    await bun.locator("#fight-status").getByText("from the lord").waitFor();
+    await aki.locator("#fight-status").getByText("is in your way").waitFor();
+  }
   await bun.click("#fight-resign");
+  if (person) {
+    // Without him the usurper tries again.
+    await aki.locator("#fight-phase").getByText("Before the melee").waitFor();
+    assert.equal(await aki.locator("#fight-top").isHidden(), true);
+    await bun.locator("#campaign-status").getByText("in the castle, looking for the lord").waitFor();
+    assert.deepEqual(errors, []);
+    console.log("Defending the lord in person passed.");
+    process.exitCode = 0;
+    await browser.close();
+    server.kill();
+    process.exit(0);
+  }
   await aki.locator("#fight-phase").getByText("Before the duel").waitFor();
-  await aki.screenshot({ path: shots + "/usurp-duel-ready.png" });
+  await aki.screenshot({ path: shots + "/" + name + "-duel-ready.png" });
   // Whoever has no part in the duel is back at home, and can plan.
   await bun.locator("#campaign-status").getByText("fighting a duel with the lord").waitFor();
   await choose(bun, "give");
@@ -72,7 +89,7 @@ try {
   await aki.locator("#fight-phase").getByText("Defeat").waitFor();
   await aki.keyboard.press("Enter");
   await aki.locator("#campaign-messages").getByText("You paid for it with your life").waitFor();
-  await aki.screenshot({ path: shots + "/usurp-over.png" });
+  await aki.screenshot({ path: shots + "/" + name + "-over.png" });
   const { own, round, over, war } = await state(aki);
   assert.deepEqual([!!own, round, over, war], [true, 2, false, undefined]);
   assert.deepEqual(errors, []);

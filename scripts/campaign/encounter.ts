@@ -95,14 +95,16 @@ function seat(request: EncounterRequest, swap: boolean): Plan {
     return { mode: "melee", seats: [a.character, b.character], setup: { ...common, ai: ai(a, b), wounded: wounds(a, b), play: Play.Together } };
   }
   let seated = swap ? [samurai[1], samurai[0]] : samurai;
+  const defended = samurai.some(p => p.part === "defender");
+  check(!defended || (place.ground === "castle" && setup.lord && !setup.alone), "A defender needs a lord in his castle.");
   if (place.ground !== "open") {
     // Here the roles are the mission's: the intruder is role 0 in a castle, the owner at home.
-    const parts = place.ground === "castle" ? ["intruder", "owner"] : ["owner", "intruder"];
+    const parts = place.ground === "castle" ? ["intruder", defended ? "defender" : "owner"] : ["owner", "intruder"];
     seated = parts.map(part => samurai.find(p => p.part === part)!);
     check(seated.every(Boolean), "Two enemies here are its intruder and its owner.");
   }
   return { mode: "melee", seats: [seated[0].character, seated[1].character],
-    setup: { ...common, ai: ai(seated[0], seated[1]), wounded: wounds(seated[0], seated[1]), play: Play.Against, alone: !!setup.alone } };
+    setup: { ...common, ai: ai(seated[0], seated[1]), wounded: wounds(seated[0], seated[1]), play: Play.Against, alone: !!setup.alone, defended } };
 }
 
 function record(request: EncounterRequest, winner: string | null, of: (p: Participant) => Pick<EncounterResult["participants"][0], "fate" | "wounds">): EncounterResult {
@@ -123,25 +125,27 @@ export function duelResult(request: EncounterRequest, { seats }: Plan, end: Duel
 
 /** The shared block's `won` and `fell` speak of the program's own samurai only: they never decide a character's fate. */
 export function meleeResult(request: EncounterRequest, { seats, setup }: Plan & { mode: "melee" }, end: MeleeEnd): EncounterResult {
-  const against = setup.play === Play.Against, done = end.won || end.duel || end.cleared;
+  // (a lord's defender stands in the way of a mission, which is the intruder's as if he were alone)
+  const against = setup.play === Play.Against && !setup.defended, done = end.won || end.duel || end.cleared;
   const samurai = seats.filter((c, role) => c && !(setup.play === Play.Guards && role)) as string[];
   const fell = (c: string) => samurai.includes(c) && end.wounds[seats.indexOf(c)] >= 2;
   const standing = samurai.filter(c => !fell(c));
   // (two enemies can fell each other at once: a draw, as in a duel)
   const winner = against ? end.loser < 0 || !standing.length ? null : sideOf(request, seats[1 - end.loser])
-    : done && standing.length ? sideOf(request, seats[0])
-    : setup.play === Play.Guards ? sideOf(request, seats[1]) : null;
+    : done && (setup.defended ? !fell(seats[0]) : standing.length) ? sideOf(request, seats[0])
+    : setup.play === Play.Guards || setup.defended ? sideOf(request, seats[1]) : null;
   const result = record(request, winner, p => {
     const role = seats.indexOf(p.character);
     if (!samurai.includes(p.character)) return { fate: "survived", wounds: +!!p.wounded };
-    const left = against ? end.loser === role : !done;
+    const left = against ? end.loser === role : !done && !(setup.defended && role);
     return { fate: fell(p.character) ? "fell" : left ? "withdrew" : "survived", wounds: end.wounds[role] };
   });
   result.guards = { felled: end.kills, total: end.guards };
   // (the program sets it outside castles whatever happened, even with nobody left to escape)
   result.escaped = end.escaped && standing.length > 0;
-  if (end.duel && standing.length && !against)
-    result.duel = { challengers: standing, opponent: request.setup.kind === "melee" ? request.setup.lord : undefined };
+  const challengers = setup.defended ? standing.filter(c => c === seats[0]) : standing;
+  if (end.duel && challengers.length && !against)
+    result.duel = { challengers, opponent: request.setup.kind === "melee" ? request.setup.lord : undefined };
   return result;
 }
 

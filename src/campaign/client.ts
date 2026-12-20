@@ -29,12 +29,14 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     if (state?.character) transmit({ type: "input", ...state.id, seq: ++seq, character: state.character, ...action } as EncounterMessage);
   };
   const me = () => state?.people.find(p => p.character === state!.character);
+  /** He is dead, and only watches how it goes on. */
+  const fallen = () => state?.kind === "melee" && (me()?.wounds ?? 0) >= 2;
   const missing = () => state!.people.filter(p => !p.here && p.part !== "ally");
   const playing = () => connected && state?.phase === "fight" && !state.paused;
 
   const enter = () => {
     if (state?.phase === "gathering") send({ act: "ready" });
-    else if (state?.phase === "fight" && !missing().length) send({ act: "pause" });
+    else if (state?.phase === "fight" && !missing().length && !fallen()) send({ act: "pause" });
     else if (state?.phase === "over" || !state?.character) visit?.leave();
   };
   const forget = buttons({
@@ -193,7 +195,9 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       : kind === "duel" ? "Against " + list(enemies)
       : own.part === "guards" ? guard ? "You direct the marked guard" + (guard.wounds ? ", wounded" : "") +
           (state!.choices! > 1 ? ". Tab takes another" : "") : "Waiting until a guard in view is on the samurai’s track"
-      : own.wounds! >= 2 ? "You fell. " + list(allies) + " fights on"
+      : own.wounds! >= 2 ? "You fell. " + list(allies.length ? allies : enemies) + " fights on"
+      : own.part === "defender" ? "Keep " + list(enemies) + " from the lord"
+      : enemies.some(p => p.part === "defender") ? (felled ?? 0) + " felled. " + list(enemies) + " is in your way"
       : enemies.some(p => p.part !== "guards") ? "Find " + list(enemies) : (felled ?? 0) + " felled";
     for (const seat of [0, 1]) {
       const row = el("fight-" + (seat ? "top" : "bottom")), p = people.find(p => p.seat === seat), most = kind === "melee" ? 2 : 4;
@@ -213,7 +217,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       el("fight-code").textContent = code ? named(guest.player!) + " can join with code " + code : "";
     }
     el("fight-lobby").hidden = phase !== "gathering" || !own || kind === "battle";
-    el("fight-actions").hidden = phase !== "fight" || !own || kind === "battle";
+    el("fight-actions").hidden = phase !== "fight" || !own || kind === "battle" || fallen();
     el("fight-back-home").hidden = !visit || (!!own && phase !== "over");
     el("fight-leave").hidden = !!visit;
     el("fight-ready").textContent = own?.ready ? "Ready · Undo ↵" : "Ready ↵";
@@ -222,7 +226,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     el("fight-resign").textContent = "Surrender";
     const samurai = (some: Person[]) => some.filter(p => p.part !== "guards")[0];
     el("fight-help").textContent = !own ? state!.relieved ? "You were away or not ready in time." : "You have no part in this fight. Its outcome will be told here." : kind === "duel" ? duelHelp(own.seat!)
-      : !place ? "" : meleeHelp({ place, directs: own.part === "guards", owner: own.part === "owner",
+      : !place ? "" : meleeHelp({ place, directs: own.part === "guards", owner: own.part === "owner", defends: own.part === "defender", defended: enemies.some(p => p.part === "defender"),
         ally: allies.length ? list(allies) : undefined, enemy: samurai(enemies) && named(samurai(enemies).character) });
   }
 

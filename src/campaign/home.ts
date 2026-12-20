@@ -82,6 +82,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   el("accept").onclick = () => answer(true);
   el("refuse").onclick = () => answer(false);
 
+  el("stand-person").onclick = () => { if (state?.war) send({ type: "stand", war: state.war.action, stand: "defense", inPerson: true }); };
   for (const side of ["assault", "defense", "away"] as Stand[]) el("stand-" + side).onclick = () => {
     if (state?.war) send({ type: "stand", war: state.war.action, stand: side });
   };
@@ -262,7 +263,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         el("risen").textContent = victim ? by + " has come to murder " + victim : by + " marches on " + (raided ? family(raided) + "’s estate" : "Lord " + lord.name + "’s castle");
         label("away", murder ? "See nothing" : "Stay at home");
         label("assault", murder ? "Go in with him" : raided ? "Join the raid" : "Join the assault");
-        label("defense", murder ? "Rouse the guards" : "Defend " + (raided ? family(raided) : "the lord"));
+        label("defense", murder ? "Rouse the guards" : raided ? "Defend " + family(raided) : "Defend the lord with his guards");
+        el("stand-person").hidden = murder || !!raided;
         const small = (id: string, text: string) => { el("stand-" + id).querySelector("small")!.textContent = text; };
         if (victim) {
           el("sides").textContent = "You are staying in the same house, and nobody elsewhere will be told. Whoever is killed or caught in there is dead, and everyone learns why. " + by + " does not learn your choice before it is made.";
@@ -274,9 +276,11 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
           small("assault", lend(!raider.player));
           small("defense", lend(!raided.player) + "Honor +" + asked.reward);
         } else el("sides").textContent = "A battle, the way to the lord, then a duel with him. If " + by + " wins, this reign ends with that house first among you. " +
-          "Men who fall are lost whatever the outcome, and in the castle you can be killed. Nobody learns your choice before all have chosen.";
-        if (!raided && !murder) small("assault", "lend " + men + " and enter the castle. " + by + " will owe you for them. If it fails: Honor −" + asked.shame);
-        if (!raided && !murder) small("defense", "lend " + men + " and lead the lord’s army or his guards, if no other player does. If he lives: Honor +" + asked.reward);
+          "A player who defends the lord leads his army, and meets " + by + " in the castle if no ally goes in there too. " +
+          "Men who fall are lost whatever the outcome. Nobody learns your choice before all have chosen.";
+        if (!raided && !murder) small("assault", "lend " + men + " and enter the castle, in danger of your life. " + by + " will owe you for them. If it fails: Honor −" + asked.shame);
+        if (!raided && !murder) small("defense", "lend " + men + ". In the castle you direct the guards, in no danger yourself. If the lord lives: Honor +" + asked.reward);
+        if (!raided && !murder) small("person", "lend " + men + ". In the castle you stand in the way with your own sword, in danger of your life. If the lord lives: Honor +" + asked.reward);
         small("away", "it is not your fight");
         if (called) el("rising").scrollIntoView({ block: "nearest" });
       }

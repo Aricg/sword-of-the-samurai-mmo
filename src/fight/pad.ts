@@ -98,9 +98,12 @@ export function duelHelp(role: number) {
     `Space with ${away}, then let go, swings over the shoulder: slow, but no guard stops it. ` +
     `Shift guards the centre, with ← or → that side. Four wounds end the duel. Staying at your own edge (${away}) withdraws.`;
 }
-/** `other`: his ally, or the enemy samurai he is to find. Neither: he is alone against the guards. */
-export function meleeHelp({ place, directs, ally, enemy, owner }:
-    { place: (typeof grounds)[number]; directs?: boolean; ally?: string; enemy?: string; owner?: boolean }) {
+/**
+ * `ally`, or `enemy`, the samurai he is to find. Neither: he is alone against the guards. `defends`: the lord, whom the enemy
+ * is after. `defended`: he is after a lord whom the enemy defends.
+ */
+export function meleeHelp({ place, directs, ally, enemy, owner, defends, defended }:
+    { place: (typeof grounds)[number]; directs?: boolean; ally?: string; enemy?: string; owner?: boolean; defends?: boolean; defended?: boolean }) {
   const { ground, mission } = place;
   if (directs) return "You direct the guard under the yellow mark, once one is alerted and on screen. Arrows move him, Space strikes or " +
     "shoots the way he faces, Tab takes another. Near the samurai he always faces him. The other guards act on their own, " +
@@ -108,11 +111,14 @@ export function meleeHelp({ place, directs, ally, enemy, owner }:
   return (ally ? "You fight side by side, and everyone is after you both. Mind your swords: they cut " + ally + " too. " +
       "If one of you falls, the other goes on. " + (ground === "castle" ? "" : "Fell them all. ")
     : !enemy ? ""
+    : defends ? "Somebody is looking for your lord. Fell him before he reaches the lord’s room. The guards are on your side. You begin where " +
+      "he has to pass, and each time he takes the stairs you fall back before him. You cannot take them yourself. "
+    : defended ? "Reach the lord’s room, past his guards and a samurai who defends him. You see only where you have been. Going back out gives up. "
     : ground === "open" ? "You start far apart, and each sees only his own part of the map. Bandits attack you both. Fell " + enemy + " to win. "
     : owner ? (ground === "castle" ? "You sit in your room until you move. " : "You wake at night, and somebody has come in. ") +
       "Find the intruder and fell him before he fells you. "
     : "Enter, find the owner and fell him. You see only where you have been. Going back out gives up. ") +
-    (ground === "castle" && !enemy ? goals[mission] ?? "" : "") +
+    (ground === "castle" && (!enemy || defended) ? goals[mission] ?? "" : "") +
     (ground === "open" ? "" : "Push twice against a door to open it. ") +
     "Arrows move, Space strikes or shoots. The second wound fells you.";
 }

@@ -37,7 +37,7 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "claim": return text(m.name, 20) && /^[\p{L}\p{N}][\p{L}\p{N} '_-]*$/u.test(m.name as string) && text(m.household, 40);
     case "order": return Number.isSafeInteger(m.round) && (m.order === null || validOrder(m.order));
     case "answer": return Number.isSafeInteger(m.challenge) && typeof m.accept === "boolean";
-    case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never);
+    case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never) && (m.inPerson === undefined || typeof m.inPerson === "boolean");
     case "release": case "leave": return true;
     default: return false;
   }
@@ -206,7 +206,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     } else if (message.type === "stand") {
       const household = player && householdOf(world!, player);
       if (!household || world!.war?.action !== message.war || !unasked(world!).includes(household)) return;
-      commit(w => stand(w, household, message.stand));
+      commit(w => stand(w, household, message.stand, message.inPerson));
     } else if (message.type === "release") {
       if (!player) return;
       const refused = commit(w => release(w, player));

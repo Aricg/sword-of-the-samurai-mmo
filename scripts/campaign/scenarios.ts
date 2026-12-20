@@ -36,6 +36,8 @@ export const scenarios: Record<string, Scenario> = {
     participants: [someone("aki", "attack", "intruder"), someone("bun", "defense", "guards")] }),
   rivals: single("aki enters bun's castle", { objective: "fell the owner", setup: castle,
     participants: [someone("aki", "attack", "intruder"), someone("bun", "defense", "owner")] }),
+  defender: single("aki enters a castle, and bun defends its lord himself", { objective: "reach the lord", setup: castle,
+    participants: [someone("aki", "attack", "intruder"), someone("bun", "defense", "defender")] }),
   battle: single("aki's army marches on bun's", { objective: "take the field", setup: battle,
     participants: [someone("aki", "attack", "commander"), someone("bun", "defense", "commander")] }),
   castle: { about: "aki and bun enter a castle together, and one of them fights its lord", players: ["aki", "bun"], next: infiltrate },

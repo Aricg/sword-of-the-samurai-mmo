@@ -360,8 +360,10 @@ const mayHelp = (world: World, { kind, aggressor, target }: War, household: stri
 /** The players who have not said yet whom they help. */
 export const unasked = (world: World) => world.war?.stage !== "choose" ? []
   : peers(world).filter(h => mayHelp(world, world.war!, h) && world.households[h].player && !world.war!.stands[h]);
-export function stand(world: World, household: string, stand: Stand) {
-  world.war!.stands[household] = stand;
+export function stand(world: World, household: string, stand: Stand, inPerson = false) {
+  const war = world.war!;
+  war.stands[household] = stand;
+  if (inPerson && stand === "defense" && war.kind === "usurpation") war.inPerson = [...war.inPerson ?? [], household];
   muster(world);
 }
 /** Begins the fight once every player has chosen. `late`: whoever has not stays out of it. The AI chooses for its households. */
@@ -388,7 +390,7 @@ export function muster(world: World, late = false) {
 /**
  * The next step of the war, with everybody who can have a part in it. Each army is led by its master, or if that is the lord or
  * an AI's household, by a player who helps him. The castle's program has two roles only: the usurper's, and an
- * ally's beside him or that of the guards' director. A player always goes before an AI, and an ally before a defender, who
+ * ally's beside him or a defender's, who directs the guards or meets him with his own sword. A player always goes before an AI, and an ally before a defender, who
  * has had the army. The duel is the leader's and the lord's alone. A murder is the same without the army, in the house of
  * whoever is to die: an AI sleeps there among his guards, and a player wakes and meets the murderer himself.
  */
@@ -423,9 +425,10 @@ function nextStep(world: World, ai: (player: string) => boolean): EncounterReque
     participants = [taking(leader, "assault", "intruder"), taking(target, "defense", "owner")];
     setup = { kind: "melee", mission: 0x0c, difficulty: 1 };
   } else if (stage === "melee") {
-    const [ally] = side("assault").sort(best("swordsmanship")), [director] = side("defense").filter(human).sort(best("generalship"));
+    const [ally] = side("assault").sort(best("swordsmanship")), defenders = side("defense").filter(human);
+    const [champion] = defenders.filter(h => war.inPerson?.includes(h)).sort(best("swordsmanship")), [director] = defenders.sort(best("generalship"));
     participants = [taking(leader, "assault", "intruder"), ...ally && (human(ally) || !director) ? [taking(ally, "assault", "intruder")]
-      : director ? [taking(director, "defense", "guards")] : []];
+      : champion ? [taking(champion, "defense", "defender")] : director ? [taking(director, "defense", "guards")] : []];
     setup = { kind: "melee", mission: kind === "murder" ? 1 : 5, difficulty: 1, lord: world.households[target].character };
   } else {
     participants = [taking(leader, "assault", "fighter"), taking(target, "defense", "fighter")];
@@ -481,8 +484,9 @@ function settleStep(world: World, result: Parameters<typeof settle>[1], unseen =
   const lives = (household: string) => people.some(p => p.household === household && p.fate === "survived");
   const advance = (stage: typeof warSteps[number]) => Object.assign(war, { stage, attempts: 0, cast: [] });
 
-  // An ally who gives himself up is out of it, and the others try again without him.
-  const gaveUp = stage === "melee" && people.find(p => p.household !== leader && stands[p.household] === "assault" && p.fate === "surrendered");
+  // An ally who gives himself up is out of it, and the others try again without him. So is a defender who fights himself.
+  const gaveUp = stage === "melee" && people.find(p => p.household !== leader && p.fate === "surrendered" &&
+    (stands[p.household] === "assault" || war.inPerson?.includes(p.household)));
   if (gaveUp) {
     stands[gaveUp.household] = "away";
     alter(world, gaveUp.household, c => shamed(c, flightCost));

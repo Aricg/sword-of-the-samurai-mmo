@@ -67,7 +67,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
   let leaving: (() => void)[] = [];
 
   const mine = (player: string) => step?.request.participants.find(p => playerOf(p) === player);
-  /** He is dead, and only watches his ally. */
+  /** He is dead, and only watches how it goes on. */
   const fallen = (p: Participant) => step!.request.setup.kind === "melee" && step!.phase === "fight" && (step!.views.get(p.character)?.status?.wounds[p.character] ?? 0) >= 2;
   /** Somebody else's secret. */
   const barred = (player: string) => !!step?.request.secret && !mine(player) && !step.relieved.has(player);
@@ -102,7 +102,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
         people: participants.map(p => {
           const name = playerOf(p), seat = step!.plan.seats.indexOf(p.character);
           return { character: p.character, name: p.name, household: p.household, side: p.side, part: p.part, color: colors[p.character], player: name,
-            here: !name || players.has(name), ready: !name || !!players.get(name)?.ready, seat: seat < 0 ? undefined : seat,
+            here: !name || players.has(name) || fallen(p), ready: !name || !!players.get(name)?.ready, seat: seat < 0 ? undefined : seat,
             wounds: result ? result.participants.find(r => r.character === p.character)!.wounds : wounds[p.character] };
         }),
         seq: own ? ledger.seq(own.character) : 0, ...status, result: result ?? (last?.action === action ? last : undefined) };
@@ -181,6 +181,8 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
     // Late controls for an earlier step are expected around its end.
     if (!step || !ledger.accepts(name, input)) return;
     const { phase, running } = step, { character } = input;
+    // (the dead neither stop the fight nor give it up)
+    if (phase === "fight" && fallen(mine(name)!)) return;
     if ("act" in input) {
       if (input.act === "ready") {
         if (phase !== "gathering") return;

@@ -162,6 +162,41 @@ test("without allies a defender directs the castle's guards, and AI households t
     assert.ok(!validCampaignMessage(bad));
 });
 
+test("a defender can meet the usurper himself, at the risk of his life", () => {
+  const at = (people: string[] = [], allies: string[] = []) => {
+    const { world, ids } = risen();
+    for (const h of houses.slice(1)) stand(world, h, allies.includes(h) ? "assault" : "defense", people.includes(h));
+    step(world, "assault");
+    return { world, ids };
+  };
+  const cast = (world: World) => parts(nextFight(structuredClone(world), nobody)).slice(1).map(p => p[0] + " " + p[2]);
+  assert.deepEqual(cast(at().world), ["house-3 guards"]);  // (house-2 has lost the battle)
+  assert.deepEqual(cast(at(["house-3"]).world), ["house-3 defender"], "before one who directs the guards");
+  assert.deepEqual(cast(at(["house-3", "house-4"], ["house-2", "house-4"]).world), ["house-2 intruder"], "after an ally");
+  // Without his player the AI fights in nobody's name: another defender takes the place.
+  const { world, ids } = at(["house-3"]);
+  const late = nextFight(structuredClone(world), p => p === ids["house-3"]);
+  assert.deepEqual(parts(late)[1].slice(0, 3), ["house-4", "defense", "guards"]);
+
+  // He gives up: the same step again without him.
+  const other = at(["house-3"]).world;
+  step(other, "assault", { "house-3": ["surrendered", 0] });
+  assert.deepEqual([other.war!.stage, other.war!.attempts, other.war!.stands["house-3"], head(other, "house-3").honor, cast(other)], ["melee", 2, "away", 28, ["house-4 guards"]]);
+  // He falls, and the usurper goes on to the lord.
+  step(world, "assault", { "house-1": ["survived", 1], "house-3": ["fell", 2] });
+  assert.deepEqual([world.war!.stage, world.war!.leader, world.war!.wounded, world.households["house-3"].character, world.households["house-3"].player], ["duel", "house-1", ["house-1"], "house-3-2", ids["house-3"]]);
+  step(world, "defense", { "house-1": ["fell", 4] });
+  assert.deepEqual([head(world, "house-2").honor, world.war], [64, undefined]);
+  // He holds the castle, or both fall.
+  for (const fate of ["survived", "fell"] as Fate[]) {
+    const { world } = at(["house-3"]);
+    step(world, "defense", { "house-1": ["fell", 2], "house-3": [fate, 2] });
+    assert.deepEqual([world.war, world.households["house-1"].character, world.households["house-3"].character], [undefined, "house-1-2", fate === "fell" ? "house-3-2" : "house-3-1"]);
+    if (fate === "survived") assert.equal(head(world, "house-3").honor, 64);
+  }
+  assert.ok(validCampaignMessage({ type: "stand", war: 1, stand: "defense", inPerson: true }) && !validCampaignMessage({ type: "stand", war: 1, stand: "defense", inPerson: 1 }));
+});
+
 test("what no player has a hand in is decided at once, by dice", () => {
   const ends = { victor: 0, battle: 0, melee: 0, duel: 0 };
   for (let seed = 0; seed < 200; seed++) {

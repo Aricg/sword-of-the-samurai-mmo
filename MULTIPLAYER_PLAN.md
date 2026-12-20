@@ -2,7 +2,8 @@
 
 **Start here:** [4A](#4a-campaign-warfare), after reading
 [what is done and what comes next](#continue-here-for-4a). Last finished work:
-a player can defend the lord's castle with his own sword.
+the AI goes on in the middle of a melee or battle for a player who stays away,
+so no step has to begin again.
 Murders, raids and the fight for the lord's castle have been tested with scripts
 and in Chrome, but people have not played them yet. Do that first: the
 timers and the pace are guesses. Step 5 of [3A](#continue-here) needs two computers.
@@ -156,8 +157,8 @@ Suggested order:
 - In the scripted encounters a seat is claimed by player name (`?encounter=aki`)
   and the join code. A campaign passes `Company` to the room, which then knows
   its players by their credentials.
-- A lost player pauses the fight until he is back. In a campaign's duel the AI
-  takes over for him after a grace period. In melees and battles it cannot yet.
+- A lost player pauses the fight until he is back. In a campaign the AI
+  takes over for him after a grace period.
   An ally who only lends troops is not waited for.
 - `EncounterLedger` is in memory. The campaign keeps its own record of what was
   settled (`World.settled`).
@@ -250,7 +251,7 @@ Using those two flags alone could kill the winner's character.
 - [x] See a real mission 5 ask for its duel, and hand the wound on to it.
 - [x] Test AI control from either side. *In battles the [army general](src/battle/enemy.ts) leads either army and presses an
   attack.* Preserve native guard behavior. A samurai in a melee has an AI
-  of his own, which pursues the objective or withdraws. Keep unsupported takeovers resumable as described in 3B.
+  of his own, which pursues the objective or withdraws.
 
 **Acceptance.** Run each adapter with swapped assignments, human opponents,
 allies where supported, and AI roles. Include a fallen ally whose partner
@@ -370,10 +371,9 @@ and the turn order pointing at the wrong people.
   missed turns. An explicit release makes that AI household joinable again.
   Transfer control only at a safe boundary. Suspend the world when everyone
   leaves.
-- [ ] (Done for duels.) Briefly freeze a fight on disconnect, clear held input and hand the
+- [x] Briefly freeze a fight on disconnect, clear held input and hand the
   missing role to AI after the grace period. Allow the player to reclaim
-  control after resolution. If an AI cannot yet play that role, save the
-  pending encounter and surface it in the lobby for reconnect.
+  control after resolution. *Every role has an AI that can take over in the middle.*
 - [ ] (Done for single-step encounters. Chains come with 4A.)
   Store a versioned, atomic host save outside the game directory. Include
   world state, player reservations, turn order, pending choices, random
@@ -488,8 +488,8 @@ The defender chooses it with his side (`War.inPerson`). Decisions and findings:
 - Only a player defends in person. An AI household that sides with the lord sends its men and no more,
   although the AI can play the part (it does in the tests). In eight castles at difficulty 0, an AI
   usurper met an AI defender and lost six times. Let people play it before giving it to the AI too.
-- The AI plays a defender who is not ready in time. If he leaves in the middle, the step begins again
-  with another player who defends the lord, or with the guards alone.
+- The AI plays a defender who is not ready in time. It also goes on for him if he
+  leaves in the middle.
 - Against a murder a guest still can only direct the guards.
 
 **Next in 4A.**
@@ -501,8 +501,8 @@ The defender chooses it with his side (`War.inPerson`). Decisions and findings:
 - The castle has two roles, so an ally of the usurper goes before a defender,
   who then only had the army, and a third player only watches.
 - One encounter at a time stops the round for everybody, though they can plan.
-- A melee or battle that lost a player starts again with the AI in his place.
-  Handing a role over in the middle, as in duels, needs native work.
+- A player whose part the AI took gets it back only in the next step. Giving it back in the
+  middle is possible in melees and battles, if play shows that it is missed.
 - Wounds are kept in `World.settled` and have no effect later, as in RP.
 
 ## 4A. Campaign warfare

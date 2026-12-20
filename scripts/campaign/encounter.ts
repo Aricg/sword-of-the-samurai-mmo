@@ -197,14 +197,19 @@ export type Running = {
   /** The guards' director takes another one. */
   cycle(character: string): void;
   surrender(character: string): void;
-  /** The AI goes on for him, to the end of a duel. In other fights it cannot. */
+  /** The AI goes on for him, to the end of the fight. */
   standIn(character: string): void;
+  /** Nobody is left to play or watch: the rest goes by faster. */
+  hurry(): void;
   pause(paused: boolean): void;
   /** Ends it without a result. */
   stop(): void;
 };
 
 const unfit = () => { throw new Error("These controls are for another kind of fight."); };
+
+/** How much faster a fight goes on without any people. */
+const hurried = 8;
 
 /** In this thread, which has the time for it: a step takes a small part of its 160 ms. */
 function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle" }, show: (message: Shown) => void): Running {
@@ -228,20 +233,25 @@ function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle"
   };
   const loaded = openBattle(planned.setup).then(b => {
     battle = b;
-    if (!over) tell();
-    if (!over) timer = setInterval(() => {
+    if (over) return;
+    tell();
+    run(stepTime);
+  });
+  const run = (every: number) => {
+    clearInterval(timer);
+    timer = setInterval(() => {
       if (paused || over) return;
       try {
-        const done = b.step();
-        if (b.live) tell();
+        const done = battle!.step();
+        if (battle!.live) tell();
         if (done) stop();
       } catch (why) {
         over = true;
         clearInterval(timer);
         fail(why as Error);
       }
-    }, stepTime);
-  });
+    }, every);
+  };
   loaded.catch(why => { over = true; fail(why); });
   const role = (character: string) => {
     const at = planned.seats.indexOf(character);
@@ -254,7 +264,14 @@ function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle"
     result,
     input: unfit,
     cycle: unfit,
-    standIn: unfit,
+    standIn(character) {
+      const at = role(character);
+      act(() => {
+        battle!.standIn(at);
+        if (!battle!.live || paused) tell();
+      });
+    },
+    hurry() { act(() => run(stepTime / hurried)); },
     command(character, control) {
       const at = role(character);
       act(() => {
@@ -326,9 +343,9 @@ export function start(game: FightGame | undefined, request: EncounterRequest,
     input(character, held, tapped, guard = 0) { worker.postMessage({ role: role(character), held, tapped, guard }); },
     standIn(character) {
       const { setup } = request;
-      check(setup.kind === "duel", "The AI takes over in duels only.");
-      worker.postMessage({ role: role(character), ai: duellist(setup.fighters[character]) });
+      worker.postMessage({ role: role(character), ai: setup.kind === "duel" ? duellist(setup.fighters[character]) : true });
     },
+    hurry() { worker.postMessage({ hurry: hurried }); },
     cycle(character) { if (directs && role(character) === 1) worker.postMessage({ cycle: true }); },
     stop() {
       over = true;

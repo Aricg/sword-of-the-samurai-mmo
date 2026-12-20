@@ -99,7 +99,7 @@ class Assault {
   private readonly men = new Map<number, number>(); // as last seen: who goes out of sight has not fallen
   private since = 0;
   private attempt = 0;
-  private home?: number;
+  constructor(private home?: number) {}
   private readonly seen = new Map<number, Point>(); // where each enemy was last seen
 
   plan(s: Observation): GeneralOrder[] {
@@ -147,10 +147,10 @@ export class EnemyGeneral {
   readonly log: Decision[] = [];
   readonly notes: string[] = []; // why a block did not act, for debugging
 
-  constructor({ adjustGround = false, attacks = false, tuning = { ...defaults } }:
-      { adjustGround?: boolean; attacks?: boolean; tuning?: EnemyTuning } = {}) {
+  constructor({ adjustGround = false, attacks = false, home, tuning = { ...defaults } }:
+      { adjustGround?: boolean; attacks?: boolean; /** Where his army came from (y), if he takes it over later. */ home?: number; tuning?: EnemyTuning } = {}) {
     this.tuning = tuning;
-    if (attacks) this.assault = new Assault();
+    if (attacks) this.assault = new Assault(home);
     if (adjustGround) this.ground = new GroundAdjustment();
   }
 

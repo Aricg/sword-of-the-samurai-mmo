@@ -31,16 +31,13 @@ export type EncounterRoom = Room<EncounterMessage> & {
   empty(): Promise<void>;
 };
 
-/** The fight went on without somebody who is gone, and no AI can take his place in the middle of it: it has to be played again. */
-export class Abandoned extends Error {}
-
 /** For a campaign, whose players are not just names. */
 export type Company = {
   /** Who somebody is, by his credential. */
   identify(credential: string): string | undefined;
   /**
-   * The AI stands in for a player who is not `ready` in time, or gone for longer than `grace`, both in milliseconds. In the
-   * middle of a melee or battle it cannot: play() is then rejected as Abandoned.
+   * The AI stands in for a player who is not `ready` in time, or gone for longer than `grace`, both in milliseconds. It
+   * keeps his part to the end of the step.
    */
   ready: number; grace: number;
   /** Whether that time passes. */
@@ -224,13 +221,8 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
     if (!late.length && waited >= company.ready)
       for (const { character } of deploying) if (!step.views.get(character)!.battle!.ready) step.running!.command(character, { type: "ready" });
     if (!late.length) return;
-    if (phase === "fight" && step.request.setup.kind !== "duel") {
-      step.phase = "stopped";
-      step.running?.stop();
-      publish();
-      return step.fail(new Abandoned("Somebody was away for too long."));
-    }
     late.forEach(standIn);
+    if (phase === "fight" && step.request.participants.every(p => playerOf(p) === undefined)) step.running?.hurry();
     if (step.paused && complete()) pause(false);
     gather();
     publish();

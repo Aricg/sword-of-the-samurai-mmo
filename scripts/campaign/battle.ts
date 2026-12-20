@@ -15,7 +15,8 @@ const undecided = 1200;
 const side = (role: number): Side => role ? "A" : "B";
 const bits = (flags: boolean[]) => +flags[0] | +flags[1] << 1;
 
-export async function openBattle({ seed, attacker, castle, rank, sizes, generalship, irregulars, ai }: BattleSetup) {
+export async function openBattle({ seed, attacker, castle, rank, sizes, generalship, irregulars, ai: played }: BattleSetup) {
+  const ai = [...played];
   const models = [0, 1].map(role => new Battle({ commander: side(role), enemyAi: ai[role], attacks: role === attacker }));
   const engine = await loadBattle(of => models[of === "A" ? 1 : 0]);
   engine._encounter_start(seed, attacker, +castle, rank, sizes[0], sizes[1], generalship[0], generalship[1], bits(irregulars), bits(ai));
@@ -47,6 +48,11 @@ export async function openBattle({ seed, attacker, castle, rank, sizes, generals
         else return;
         engine._skirmish_deploy(chosen[0].formation, chosen[0].mirror, chosen[1].formation, chosen[1].mirror);
       }
+    },
+    /** The AI goes on for a commander. One still deploying keeps the formation he has. */
+    standIn(role: number) {
+      ai[role] = ready[role] = true;
+      models[role].takeOver(role === attacker);
     },
     /** One step, once both are ready. Tells whether the battle is over. */
     step() {

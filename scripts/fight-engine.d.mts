@@ -28,6 +28,7 @@ export function runMelee(game: FightGame, setup: MeleeSetup, host: {
   clock: FightClock;
   controls(role: number, strike: boolean): number;
   cycle(): boolean;
+  taken?(): number;
   step(state: Int16Array): void;
   end(results: Int16Array): void;
   frame?(pixels: Uint8Array, palette: Uint8Array, melee: MeleeMap): void;

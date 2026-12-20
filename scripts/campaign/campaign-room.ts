@@ -5,7 +5,7 @@ import type { EncounterResult } from "../../src/campaign/encounter.ts";
 import { actions, stands, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
-import { Abandoned, encounterRoom, type EncounterRoom } from "./room.ts";
+import { encounterRoom, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
 import { answer, callOff, claim, decideUnseen, fightId, householdOf, muster, nextFight, open, order, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view } from "./world.ts";
 
@@ -149,8 +149,6 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     const failed = (why: unknown): void => {
       if (closed) return;
       fighting = undefined;
-      // (again from its beginning, with the AI for whoever is gone)
-      if (why instanceof Abandoned) return advance();
       console.error("The fight stopped.", why);
       if (++broken < attempts) return advance();
       over();

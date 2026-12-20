@@ -91,10 +91,10 @@ The campaign's fights (milestone 3A): a host asks for each one and gets every ch
 - He finds his way over the floor's tiles, doors included, and never through cells he does not know. He goes to the nearest unknown room, but takes the stairs up first once he has found them.
 - He shoots when lined up at a distance, steps in to strike and backs off until he can strike again. He holds back when his ally is in the line.
 - On a mission he goes to the lord or the object, or clears the place, then leaves. Within a few steps of the lord, the stairs or the door he no longer stops to fight.
-- He gives a castle mission up after 90 seconds without anything new, or six minutes in all. Two enemies in the open cannot leave.
+- He gives a castle mission up after 90 seconds without anything new, or six minutes in all, counted from when he took over if he goes on for a player (`taken()` in `runMelee`, `standIn()` in `scripts/campaign/encounter.ts`). Two enemies in the open cannot leave.
 - With a person he follows, and leaves the stairs and the door to him. Of two AIs one leads. They change over when the other stands in the way, because a corridor is too narrow to pass.
 - Without `onMeleeFrame` the program skips painting the screens, which makes tests faster.
-- `test/melee-ai.test.ts` covers missions, `test/melee-ai-rivals.test.ts` two enemies.
+- `test/melee-ai.test.ts` covers missions, `test/melee-ai-rivals.test.ts` two enemies, `test/encounter-takeover.test.ts` an AI who goes on for a player, in battles too.
 
 ### Campaign
 
@@ -114,7 +114,7 @@ Four samurai households under one lord, who train, ride to each other, trade ins
   - Nobody is told who did it, except a player who was the victim. It costs the murderer 16 honor. Whoever falls or surrenders in there dies, and everyone learns why he came. Walking out costs nothing but the lesson. A victim who flees his own house loses 32 honor. As in RP, each fight teaches its winner 4 swordsmanship and costs a loser who lives as much.
   - A player who is staying at an AI's house that night is asked whether he goes in too, directs the guards or sees nothing. The others read only that something is stirring in that house.
   - The AI murders too, once with each household. That is about three attempts on a player in a campaign.
-- **Nobody is waited for indefinitely.** The AI fights for whoever is not ready in 90 s or stays away for 60 s, and keeps his part to the end of that duel. It cannot take over in the middle of a melee or battle, so after 60 s that step begins again with the AI in his place. A commander who does not press Ready within 90 s fights in the formation he has. While a player is late or away, the AI answers insults for him, but never rides out to challenge anybody.
+- **Nobody is waited for indefinitely.** The AI fights for whoever is not ready in 90 s or stays away for 60 s, and keeps his part to the end of that duel, melee or battle. It goes on from where he stood: his samurai, his army, or the guards, who are the program's again. Once nobody is left to play or watch, the rest goes by eight times as fast. A commander who does not press Ready within 90 s fights in the formation he has. While a player is late or away, the AI answers insults for him, but never rides out to challenge anybody.
 - **Coming and going.** Households without a player are the AI's and can be taken over at any time, as they are. The browser keeps a private credential for each player and world, and the host only its hash. Whoever leaves keeps his household: the round waits for him for 60 s, then the AI covers him until he is back. "Give up this household" opens it to others, but not during one's own duel. With no player connected, time stands still. A LAN server has a new join code each time it starts, so players open the new link, at the same address.
 - **Privacy.** A page gets its own skills and orders, and of the others only the rank, who plays them, where they are, whether they have decided and the news RP would tell. Training is private, and so is what a challenge did to somebody in numbers.
 - **The rules** (`scripts/campaign/rules.ts`) are RP's, ported. `make -f native/Makefile build/rp/oracle` builds RP's own functions with `test/rp-oracle.c`, and `test/campaign-rules.test.ts` compares them over random cases. It is skipped without the game's files.

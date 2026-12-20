@@ -318,7 +318,7 @@ test("battle, castle and duel between two players, with a restart between the st
   assert.ok(!a.now.over && !a.now.war && a.now.own!.household === "house-1" && b.now.own!.skills.honor === 64);
 });
 
-test("a commander who goes away: the battle begins again with the AI in his place", { skip, timeout: 60000 }, async () => {
+test("a commander who goes away: the AI goes on in the middle of the battle", { skip, timeout: 60000 }, async () => {
   const keys = begun("gone"), room = host("gone", { turn: 60_000, answer: 1500, grace: 400 }), [a, b] = keys.map(k => enter(room, k));
   b.seat.receive({ type: "stand", war: 1, stand: "defense" });
   const [one, two] = keys.map(k => fighter(room, k));
@@ -328,7 +328,10 @@ test("a commander who goes away: the battle begins again with the AI in his plac
   two.leave();
   b.leave();
   assert.ok(one.now.paused);
-  await until(() => one.now.id.attempt === 1 && one.now.phase === "fight", "the next attempt");
+  await until(() => !one.now.paused, "the AI in his place");
+  assert.deepEqual([one.now.phase, one.now.id.attempt], ["fight", 0]);
+  const { tick } = one.battle().frame;
+  await until(() => one.battle().frame.tick > tick + 5, "the battle going on");
   assert.deepEqual(one.now.people.filter(p => p.part === "commander").map(p => !!p.player), [true, false]);
   assert.ok(a.now.war!.stage === "battle" && a.now.own!.fight);
 });

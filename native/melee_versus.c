@@ -37,6 +37,8 @@ enum { DOWN_WAY = 4 };  // the program's direction to the bottom of the map
 EM_JS(int, web_melee_controls, (int role, int strike), { return Module.onMeleeControls(role, !!strike); });
 // The guards' defender asked for another one since the last time.
 EM_JS(int, web_melee_cycle, (void), { return Module.onMeleeCycle(); });
+// The roles an AI goes on with from now on, for players who are gone: 1 role 0, 2 role 1.
+EM_JS(int, web_melee_taken, (void), { return Module.onMeleeTaken ? Module.onMeleeTaken() : 0; });
 // Each pass that a tick went by: see report() below.
 EM_JS(void, web_melee_state, (const int16_t *s, int n), { Module.onMeleeState(HEAP16.slice(s >> 1, (s >> 1) + n)); });
 // The end, from the shared block: won, fell, wounded, a duel asked for, escaped, ran away, fallen guards, all guards;
@@ -750,6 +752,20 @@ static int controls(int role, int strike)
   return melee_ai_move(&v);
 }
 
+static void take_over(void)
+{
+  int taken = web_melee_taken() & ~melee_versus_ai;
+  if (melee_versus_play == PLAY_GUARDS && taken & 2)  // the guards are the original's again
+  {
+    drop();
+    melee_versus_native = true;
+    taken = taken & ~2;
+  }
+  for (int role = 0; role < 2; role++)
+    if (taken >> role & 1) melee_ai_start(role, (uint32_t)(ticks * 2 + role), ticks);
+  melee_versus_ai |= taken;
+}
+
 static void report(void)
 {
   enum { HEAD = 16, EACH = 8 };
@@ -829,7 +845,7 @@ void melee_versus_setup(void)
   shared_set_w(0x6A, 0x40);
   shared_set_w(0x28, 0);
   shared_set_w(0x2E, 1);
-  for (int role = 0; role < 2; role++) melee_ai_start(role, melee_versus_ai_seed[role]);
+  for (int role = 0; role < 2; role++) melee_ai_start(role, melee_versus_ai_seed[role], 0);
 }
 
 int melee_versus_fn(uint32_t addr)
@@ -863,6 +879,7 @@ int melee_versus_fn(uint32_t addr)
     if (elapsed > 60) elapsed = 1;  // (the first)
     if (!ticks && enemies() && !intrusion()) d[0xAE6B + 6] = 0;  // the intruder is the other player
     ticks += elapsed;
+    take_over();
     if (melee_versus_play == PLAY_GUARDS)
     {
       if (!melee_versus_native) choose(elapsed);

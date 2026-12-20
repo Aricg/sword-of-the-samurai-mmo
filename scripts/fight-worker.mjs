@@ -1,22 +1,25 @@
 // One duel or melee in its own thread (scripts/fight-room.ts starts it). Messages in: { paused }, { cycle } (the
 // guards' defender asks for another one) and { role, held, tapped, guard } (the roles: src/fight/protocol.ts's
-// sides()), or { role, ai: { skill, bias } } for the AI to go on for a duellist. Out: { screen, melee } (a Uint8Array: a duel's 320x200 colour numbers or a melee's 320x400, then the
+// sides()), { role, ai } for the AI to go on for him (a duellist's is { skill, bias }), or { hurry } once nobody is left
+// to play or watch. Out: { screen, melee } (a Uint8Array: a duel's 320x200 colour numbers or a melee's 320x400, then the
 // palette), { status } and { winner, how, outcome, end }, the winner being a role, "draw", "both" or "nobody",
 // and end what the program told, by role (src/campaign/encounter.ts's DuelEnd and MeleeEnd).
 import { parentPort, workerData } from "node:worker_threads";
 import { meleeEnd, runDuel, runMelee } from "./fight-engine.mjs";
 
+const { mode, game, setup } = workerData;
+
 // The fight's clock stops while it is paused, and never catches up after the computer slept or stalled.
-let paused = false, elapsed = 0, last = performance.now();
+let paused = false, pace = 1, elapsed = 0, last = performance.now();
 const clock = {
   now() {
     const t = performance.now();
-    if (!paused) elapsed += Math.min(t - last, 250);
+    if (!paused) elapsed += Math.min(t - last, 250) * pace;
     last = t;
     return elapsed;
   },
   wait(until) {
-    const ms = until - clock.now();
+    const ms = (until - clock.now()) / pace;
     return ms <= 0 ? 0 : paused ? 20 : Math.max(1, ms);
   },
 };
@@ -31,8 +34,15 @@ parentPort.on("message", message => {
     release(0);
     release(1);
   } else if ("cycle" in message) cycle = true;
-  // (a key meant for a guard the defender no longer directs)
-  else if ("ai" in message) taken |= (1 | message.ai.skill << 1 | (message.ai.bias < 0) << 4) << 16 + 5 * message.role;
+  else if ("hurry" in message) {
+    clock.now();
+    pace = message.hurry;
+  } else if ("ai" in message) {
+    release(message.role);
+    if (mode === "melee") taken |= 1 << message.role;
+    else taken |= (1 | message.ai.skill << 1 | (message.ai.bias < 0) << 4) << 16 + 5 * message.role;
+  }
+  // (not a key meant for a guard the defender no longer directs)
   else if (message.role === 0 || message.guard === assignment) {
     held[message.role] = message.held;
     tapped[message.role] |= message.tapped;
@@ -54,7 +64,6 @@ function show(pixels, palette, melee) {
   parentPort.postMessage({ screen: new Uint8Array(screen), melee });
 }
 
-const { mode, game, setup } = workerData;
 if (mode === "duel") await runDuel(game, setup, {
   clock,
   controls() {
@@ -88,6 +97,7 @@ else await runMelee(game, setup, {
     cycle = false;
     return asked;
   },
+  taken: () => taken,
   step(s) {
     const [first, second, felled, guard, number, choices] = s;
     if (number !== assignment) release(1);

@@ -126,7 +126,7 @@ export class Battle {
 
   // An AI's post-deployment decisions (enemy.ts): blue's in single player, the commander's own in a battle of two.
   // Absent: the native AI alone.
-  readonly general?: EnemyGeneral;
+  general?: EnemyGeneral;
   // The general's own view: his whole army and only the enemies the native grid shows.
   readonly aiField = new Field(fieldScale);
   aiFront: ReturnType<typeof traceFront> = [];
@@ -149,6 +149,12 @@ export class Battle {
     this.scenario = scenario;
   }
   private scenario?: Scenario;
+
+  /** An AI goes on for the commander, from how things stand. */
+  takeOver(attacks: boolean) {
+    this.orders.clear();
+    this.general ??= new EnemyGeneral({ attacks, home: this.side === "A" ? 0 : fieldHeight });
+  }
 
   cell(p: Point) {
     return gridCell(p.x / fx, p.y / fy);

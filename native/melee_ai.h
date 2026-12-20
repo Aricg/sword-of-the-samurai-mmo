@@ -17,7 +17,7 @@ typedef struct
   bool intruder;        // a castle's, of two enemies: he may leave it
 } MeleeAiView;
 
-void melee_ai_start(int role, uint32_t seed);
+void melee_ai_start(int role, uint32_t seed, int ticks);  // ticks: later than 0 if he goes on for a player
 int melee_ai_move(const MeleeAiView *v);     // directions: 1 left, 2 right, 4 up, 8 down
 bool melee_ai_strike(const MeleeAiView *v);
 bool melee_ai_behind(int role);               // his friend stands in his way

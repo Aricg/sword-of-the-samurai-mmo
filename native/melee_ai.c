@@ -27,6 +27,7 @@ typedef struct
   bool finished[FLOORS];            // nothing left to find
   int progress, newest;             // the last tick with something new, and how much there was then
   bool leaving;
+  int began;                        // when he took the part
   int tile, since, goal;            // where he stands, since when, and the cell he is after
   int aside, asideUntil;            // a step out of somebody's way
   bool behind;                      // a friend stands where he means to go
@@ -332,13 +333,14 @@ static int errand(const MeleeAiView *v, Mind *m)
   return stalest(m);
 }
 
-void melee_ai_start(int role, uint32_t seed)
+void melee_ai_start(int role, uint32_t seed, int ticks)
 {
   Mind *m = &minds[role];
   memset(m, 0, sizeof *m);
   m->random = seed * 2654435761u | 1;
   m->lastFoe = -1;
   m->tile = -1;
+  m->began = m->progress = ticks;
 }
 
 int melee_ai_move(const MeleeAiView *v)
@@ -356,7 +358,7 @@ int melee_ai_move(const MeleeAiView *v)
   }
   int news = (level + 1) * 1000 + known + (d[0x7340] + d[0x9E18] + d[0x34AA]) * 10000;
   if (news > m->newest) m->newest = news, m->progress = v->ticks;
-  if (v->ticks - m->progress > PATIENCE || v->ticks > LONGEST) m->leaving = true;
+  if (v->ticks - m->progress > PATIENCE || v->ticks - m->began > LONGEST) m->leaving = true;
 
   survey(v, m);
   int foe = 0, least = 1 << 30;

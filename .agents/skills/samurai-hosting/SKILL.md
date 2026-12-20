@@ -13,3 +13,13 @@ description: Change OpenSamurai launch options, Vite dev or preview, trusted LAN
 ## Verify
 
 Run `npm run build` then `node --import tsx test/skirmish-smoke.ts --built` for preview. `node --import tsx test/campaign-smoke.ts --lan` starts its own loopback server with temporary saves and separate Chrome profiles. For standalone LAN checks start `npm run lan -- --host 127.0.0.1` on a free port and pass the complete quoted Red link to `node --import tsx test/fight-smoke.ts --lan 'RED_DUEL_URL'`. Use empty test seats. These drivers play a real match.
+
+## Deploy to the friends' server
+
+Every code update ends with a deploy: commit, `git push origin main`, then pull on the VPS and restart. The server runs `scripts/lan.ts --campaign friends` as systemd unit `samurai` from `/opt/samurai/app`. Nginx serves it only as `samurai.test`.
+
+```sh
+ssh root@64.177.60.182 'cd /opt/samurai/app && sudo -u samurai git pull --ff-only && sudo -u samurai env HOME=/opt/samurai npm ci --no-audit --no-fund && systemctl restart samurai && sleep 40 && journalctl -u samurai -n 1 -o cat'
+```
+
+The last line prints the new join code, which changes on every restart. Give it to the user. After native changes, rsync the rebuilt `src/generated/opensamurai.mjs` and `.wasm` to `/opt/samurai/app/src/generated/` before restarting, because they are gitignored. Leave `/opt/samurai/app/campaigns/` alone. It holds the live saves.

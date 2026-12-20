@@ -41,4 +41,4 @@ The host saves campaigns in `campaigns/NAME.json`. Resume with the same name and
 
 Run `npm run wasm` after native edits, `npm test` for automated tests, `make -f native/Makefile test-field` for native battle checks, and `npm run build` for TypeScript and Vite. Browser smoke tests use installed Google Chrome.
 
-See the [task-specific skills](AGENTS.md), [promotion rules](PROMOTION_DECISIONS.md#the-decision), [playtest questions](PLAYTESTS.md) and [multiplayer review at `194e927`](MULTIPLAYER_REVIEW.md).
+See the [task-specific skills](AGENTS.md), [promotion rules](PROMOTION_DECISIONS.md#the-decision) and [playtest questions](PLAYTESTS.md).

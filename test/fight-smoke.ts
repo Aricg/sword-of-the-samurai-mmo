@@ -17,7 +17,6 @@ const server = lan ? undefined : built
   : await (await createServer({ logLevel: "error", server: { port: 5197, hmr: false, watch: null } })).listen();
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const base = lan?.origin ?? new URL(server!.resolvedUrls!.local[0]).origin;
-const code = lan?.hash.slice(1);
 
 // A bare connection: what the server answers to raw messages.
 async function raw() {
@@ -37,7 +36,7 @@ async function raw() {
   let seq = 0;
   return {
     socket, states, errors, screens,
-    join: (side?: "A" | "B") => socket.send(JSON.stringify({ type: "join", mode: "duel", side, code })),
+    join: (side?: "A" | "B") => socket.send(JSON.stringify({ type: "join", mode: "duel", side })),
     send(message: object) {
       const { encounter, round } = states.at(-1)!;
       socket.send(JSON.stringify({ encounter, round, seq: ++seq, ...message }));

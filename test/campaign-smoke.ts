@@ -53,7 +53,7 @@ async function join1(url: string, name: string) {
   return p;
 }
 try {
-  let url = await start();
+  const url = await start();
   const players: Page[] = [];
   for (const name of ["Aki", "Bun", "Chie"]) players.push(await join1(url, name));
   const [aki, bun, chie] = players;
@@ -89,14 +89,7 @@ try {
 
   await stop();
   await aki.locator("#campaign-status").getByText("Reconnecting").waitFor();
-  url = await start();
-  if (lan) for (const p of [aki, bun, chie, dai]) {
-    // (a LAN server has a new code each time it starts)
-    const there = new URL(p.url());
-    there.hash = new URL(url).hash;
-    await p.goto("about:blank");
-    await p.goto(there.href);
-  }
+  await start();
   // (until he has his household back he is shown what any spectator is)
   await aki.waitForFunction(id => (window.openSamurai as unknown as { campaign(): CampaignView | undefined } | undefined)?.campaign()?.own?.household === id, before!.household);
   await aki.locator("#campaign-status").getByText("Campaign paused").waitFor();

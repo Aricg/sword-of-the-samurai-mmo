@@ -1,6 +1,5 @@
 // A dedicated server for a trusted LAN. Build only the multiplayer clients in
 // memory so no Vite dev routes, source directories or game files are served.
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
@@ -29,10 +28,12 @@ if (!host || (!addresses.includes(host) && host !== "127.0.0.1"))
   throw new Error("Connect to a private IPv4 network or select a local address with --host. Available: " + addresses.join(", "));
 const port = Number(values.port);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid port.");
-const code = randomBytes(4).toString("hex").toUpperCase();
+// (a bare link lands in the campaign or encounter this host runs, otherwise on the mode picker)
+const landing = process.env[campaignOptions.campaign] ? "campaign" : encounter ? "encounter" : "";
 const output = await build({
   configFile: false, publicDir: false, logLevel: "error",
   build: { target: "es2022", write: false },
+  define: { LAN_LANDING: JSON.stringify(landing) },
   plugins: [{
     name: "lan-client",
     transformIndexHtml: { order: "pre", handler: html => html.replace("/src/start.ts", "/src/lan.ts") },
@@ -58,16 +59,16 @@ const server = createServer((req, res) => {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" });
   res.end(file.body);
 });
-await attachPlay(server, { code, host, gameDir: values.game });
+await attachPlay(server, { host, gameDir: values.game });
 server.listen(port, host, () => {
   const base = "http://" + host + ":" + port + "/";
-  console.log("Red:  " + base + "?skirmish=red#" + code);
-  console.log("Blue: " + base + "?skirmish=blue#" + code);
+  console.log("Red:  " + base + "?skirmish=red");
+  console.log("Blue: " + base + "?skirmish=blue");
   for (const mode of ["Duel", "Melee"])
     for (const side of ["Red", "Blue"])
-      console.log((mode + " " + side + ": ").padEnd(12) + base + "?" + mode.toLowerCase() + "=" + side.toLowerCase() + "#" + code);
+      console.log((mode + " " + side + ": ").padEnd(12) + base + "?" + mode.toLowerCase() + "=" + side.toLowerCase());
   if (encounter) for (const player of scenarios[encounter].players)
-    console.log("Encounter " + player + ": " + base + "?encounter=" + player + "#" + code);
-  if (process.env[campaignOptions.campaign]) console.log("Campaign: " + base + "?campaign#" + code);
-  console.log("Or open " + base + " and enter " + code);
+    console.log("Encounter " + player + ": " + base + "?encounter=" + player);
+  if (process.env[campaignOptions.campaign]) console.log("Campaign: " + base + "?campaign");
+  console.log("Or open " + base + (landing ? " to join the " + landing : " and choose a mode"));
 });

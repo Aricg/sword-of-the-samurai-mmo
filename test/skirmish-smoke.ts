@@ -33,19 +33,14 @@ try {
   if (lan) {
     for (const path of ["/__game/index.json", "/__game/ICONS.PIC", "/src/main.ts", "/.git/config"])
       assert.equal((await context.request.get(lan.origin + path)).status(), 404);
-    const rejected = await guest.newPage();
-    await rejected.goto(lan.origin + "/#INVALID");
-    await rejected.getByText(/Check the join code/).waitFor();
-    await rejected.close();
-
-    // Even an authenticated connection must send a well-formed command.
+    // Any connection must send a well-formed command.
     const socket = new WebSocket("ws://" + lan.host + "/skirmish", { origin: lan.origin });
     const replies: string[] = [];
     socket.on("message", (data, binary) => {
       if (!binary) replies.push(JSON.parse(data.toString()).type);
     });
     await once(socket, "open");
-    socket.send(JSON.stringify({ type: "join", code: lan.hash.slice(1) }));
+    socket.send(JSON.stringify({ type: "join" }));
     socket.send(JSON.stringify({ type: "command", order: { kind: "move", units: [1] } }));
     const [closeCode] = await once(socket, "close", { signal: AbortSignal.timeout(8000) });
     assert.equal(closeCode, 1008);
@@ -56,7 +51,7 @@ try {
     await red.waitForFunction(() => !!window.openSamurai);
     await red.setInputFiles("#picker", "OpenSamurai-data");
   }
-  const openOther = async (enterCode = false) => {
+  const openOther = async (pickMode = false) => {
     await red.locator("#open-opponent:visible, #ended:visible").waitFor();
     assert.ok(await red.locator("#open-opponent").isVisible(), await red.innerText("body"));
     let p: Page;
@@ -64,10 +59,9 @@ try {
       p = await guest.newPage();
       const link = new URL((await red.getAttribute("#open-opponent", "href"))!);
       assert.equal(link.searchParams.get("skirmish"), "blue");
-      assert.equal(link.hash, lan.hash);
-      if (enterCode) {
+      if (pickMode) {
         await p.goto(lan.origin);
-        await p.fill("#lan-code", lan.hash.slice(1));
+        await p.selectOption("#lan-mode", "skirmish");
         await p.click("#lan-join button");
       } else await p.goto(link.href);
     } else {

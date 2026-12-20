@@ -25,7 +25,7 @@ Use a complete game folder on the host. For local play, open two tabs at the add
 | Scripted encounter | `npm run dev -- --no-open --encounter castle` | `?encounter=aki` and `?encounter=bun` |
 | Campaign | `npm run dev -- --no-open --campaign friends --province Omi --seed 7` | `?campaign` in each tab, with distinct player names |
 
-On a trusted local network, run `npm run lan` or `npm run lan -- --campaign friends`. Share the printed mode link including the code after `#`. Guests need only a browser. The LAN host uses plain HTTP and WebSocket, binds to a private IPv4 address on port 5174 by default and generates a new code on restart. Keep the development server local. Static `dist/` files alone cannot host multiplayer.
+On a trusted local network, run `npm run lan` or `npm run lan -- --campaign friends`. Share the printed link: there is no join code, so anyone who can reach the address can play, and a bare link lands in the campaign when one is running. Guests need only a browser. The LAN host uses plain HTTP and WebSocket and binds to a private IPv4 address on port 5174 by default. Keep the development server local. Static `dist/` files alone cannot host multiplayer.
 
 On macOS, `./app.sh start --duel` opens both seats in Chrome. Substitute `--melee`, `--skirmish` or `--campaign friends`. Put `--lan` immediately after `start`, `status` or `stop` to manage the LAN server. Choose the campaign or [scripted encounter](scripts/campaign/scenarios.ts) when the server starts.
 

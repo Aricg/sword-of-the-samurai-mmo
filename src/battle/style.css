@@ -133,7 +133,6 @@
 #invitation:not([hidden]) + #open-opponent { font-size: .9em; overflow-wrap: anywhere; user-select: all; }
 #lan-join { display: grid; gap: 14px; padding: 24px; width: min(92vw, 425px); border: 4px double #cba64e; background: #0d0b0b; }
 #lan-join h1 { color: #ffe56c; font-family: ui-monospace, Menlo, monospace; }
-#lan-code { min-width: 10ch; flex: 1; background: #251c15; color: #fff4cf; border: 1px solid #876432; font: bold 16px monospace; text-transform: uppercase; padding: 10px; }
 #lan-status:empty { display: none; }
 .fighters > div { display: grid; grid-template-columns: 1fr 1fr auto; align-items: baseline; }
 .fighters span { letter-spacing: .15em; }

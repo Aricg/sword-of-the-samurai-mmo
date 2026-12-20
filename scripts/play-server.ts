@@ -1,6 +1,6 @@
 // The multiplayer connections of one listening server (Vite's dev and preview servers, scripts/lan.ts): one
 // upgrade handler, and a room for each path. A room seats the sockets and owns the game; this file checks where a
-// connection comes from, its code, its pulse and the size and rate of what it sends.
+// connection comes from, its pulse and the size and rate of what it sends.
 import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -29,7 +29,7 @@ export interface Room<Input extends { type: string }> {
   join(socket: WebSocket, input: Input): Seat<Input> | string;
   close(): void;
 }
-export type LanOptions = { code: string; gameDir: string; host: string };
+export type LanOptions = { gameDir: string; host: string };
 
 /** The encounter the host chose (--encounter), or none. */
 export function chosenEncounter() {
@@ -139,7 +139,7 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
         if (input.type !== "join") seat.receive(input);
         return;
       }
-      if (input.type !== "join" || (lan && input.code !== lan.code)) return reject("Check the join code and try again.");
+      if (input.type !== "join") return reject("Join first.");
       const joined = room.join(socket, input);
       if (typeof joined === "string") reject(joined);
       else seat = joined;

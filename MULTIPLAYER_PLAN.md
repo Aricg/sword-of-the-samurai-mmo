@@ -700,25 +700,7 @@ inheritance and what the AI expects of people with families are compared with RP
 
 ### Done: kidnapping and rescue
 
-[How it plays](HANDOFF.md#campaign). It finishes 4A's missions. Both are a `War` by their `kind`, secret like a murder (`settleAbduction()`), and a relative's
-`held` names the household that keeps him. What the AI expects, whom it kidnaps and its dice are compared with RP (`177D:1B68`, `177D:24E8`, `177D:39F6`).
-
-What RP does, where this plan was wrong before:
-
-- **A raid on the captor does not free hostages. He has them killed** (`177D:39F6`). Only RP's player, as a captor, does not. If the captor raids and is beaten, his hostages go home (`177D:2A8E`).
-- The AI comes to a player's house for a relative in mission 0x0D, whether to kidnap or to rescue. Missions 7, 8 and 0x0D all play with the AI's samurai.
-- A kidnapper who kills the master in a duel carries nobody off.
-
-Departures:
-
-- Whoever falls in a fight that is played dies, as everywhere here, and whoever surrenders is let go for land. RP's rivals only ever pay, and so do they here when nobody plays it.
-- A player who beats another player in a raid gets his family back from him.
-- A player who is away directs the guards at home (mission 8 or 7).
-- The AI tries it once with each household (`Household.schemed`), as RP's rivals do with its player.
-- A kidnapper who is caught owes the victim 16. RP books that the wrong way round, and so do its rivals' expectations, which are kept.
-- RP takes a rescued hostage off the wrong side's count and gives honor by the captor's family. Not kept, so the AI values a rescue more than RP's rivals do. That is the one part of its choice not compared.
-- Whoever becomes lord, or stops being a rival otherwise, gets his family back and sends his hostages home.
-- In 12 campaigns with a passive player the AI took 30 hostages and 25 came home.
+[How it plays](HANDOFF.md#campaign). It finishes 4A's missions.
 
 Open:
 

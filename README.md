@@ -52,3 +52,12 @@ The host saves campaigns in `campaigns/NAME.json`. Resume with the same name and
 Run `npm run wasm` after native edits, `npm test` for automated tests, `make -f native/Makefile test-field` for native battle checks, and `npm run build` for TypeScript and Vite. Browser smoke tests use installed Google Chrome.
 
 See the [task-specific skills](AGENTS.md), [promotion rules](PROMOTION_DECISIONS.md#the-decision) and [playtest questions](PLAYTESTS.md).
+
+## License
+
+This repository uses two licenses:
+
+- **`native/` and the build output** are under GPLv3 or later, as is the OpenSamurai code they patch and compile. Build output covers the generated `opensamurai.mjs` and `.wasm` files and any `dist/` that includes them. See [native/LICENSE](native/LICENSE).
+- **Everything else** is under the [BSD 2-Clause License](LICENSE). Anyone can use, change or redistribute it, including in closed or commercial projects. Keep the copyright notice.
+
+Neither license covers the original *Sword of the Samurai* game. Its code, data, graphics, sound and names belong to its rights holders, and none of them are in this repository.

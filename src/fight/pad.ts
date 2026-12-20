@@ -1,5 +1,5 @@
 // What every page of a duel or melee has: the buttons held, the host's screens and the words for the controls.
-import { Control, pixels, places, screenBytes } from "./protocol.ts";
+import { Control, pixels, grounds, screenBytes } from "./protocol.ts";
 
 const keys: Record<string, number> = {
   ArrowLeft: Control.Left, ArrowRight: Control.Right, ArrowUp: Control.Up, ArrowDown: Control.Down,
@@ -85,6 +85,7 @@ export function painter(canvas: HTMLCanvasElement) {
 
 /** What the program wants of the samurai in a castle, by its mission. */
 const goals: Record<number, string> = {
+  0x01: "Find the room where he sleeps and strike. If he wakes, you fight him in a duel. Leaving by the door gives it up. ",
   0x05: "Find the lord. ",
   0x15: "Search every room and fell them all. ",
   0x16: "Find the pirates’ leader. ",
@@ -99,7 +100,7 @@ export function duelHelp(role: number) {
 }
 /** `other`: his ally, or the enemy samurai he is to find. Neither: he is alone against the guards. */
 export function meleeHelp({ place, directs, ally, enemy, owner }:
-    { place: (typeof places)[number]; directs?: boolean; ally?: string; enemy?: string; owner?: boolean }) {
+    { place: (typeof grounds)[number]; directs?: boolean; ally?: string; enemy?: string; owner?: boolean }) {
   const { ground, mission } = place;
   if (directs) return "You direct the guard under the yellow mark, once one is alerted and on screen. Arrows move him, Space strikes or " +
     "shoots the way he faces, Tab takes another. Near the samurai he always faces him. The other guards act on their own, " +

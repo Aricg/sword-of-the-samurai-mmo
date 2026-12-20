@@ -53,6 +53,8 @@ export type EncounterRequest = StepId & {
   objective: string;
   participants: Participant[];
   setup: DuelStep | MeleeStep | BattleStep;
+  /** Nobody but its participants may know of it. */
+  secret?: boolean;
 };
 
 export type Fate = "survived" | "fell" | "withdrew" | "surrendered";

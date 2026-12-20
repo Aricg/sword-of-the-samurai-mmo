@@ -102,7 +102,7 @@ test("the lord's reign ends the campaign", () => {
     resolve(world);
     for (const h of houses) for (const v of Object.values(view(world, undefined, () => false, () => false, null).households)) assert.ok(v.rank >= 1 && v.rank <= 4 && head(world, h).troops >= 1);
   }
-  assert.deepEqual([world.over, reignOf(world), head(world, "house-1").age], [true, 24, 510], "36 years");
+  assert.deepEqual([world.over, reignOf(world), head(world, "lord").age], [true, 24, 760], "36 years");
   assert.ok(world.news.some(n => n.kind === "died"));
   assert.match(claim(world, "Aki", "house-1") as string, /over/);
 });
@@ -138,7 +138,7 @@ test("the save: whole or not at all, and never over a file it cannot read", () =
   assert.equal(store.load()!.id, "one");
   store.save(world);
   assert.deepEqual(readdirSync(dir).sort(), ["one.json", "one.json.lock"]);
-  for (const bad of ["{\"version\":2,", "{\"version\":5}", "null"]) {
+  for (const bad of ["{\"version\":2,", "{\"version\":6}", "null"]) {
     writeFileSync(file, bad);
     assert.throws(() => store.load(), /left as it is/);
     assert.equal(readFileSync(file, "utf8"), bad);

@@ -281,7 +281,7 @@ test("a player against an AI household, which demands its duel at once", { skip 
   a.decide({ action: "visit", target: "house-4" });
   a.decide({ action: "challenge", target: "house-4" });
   // (nobody ignores an insult while the reign is young)
-  assert.deepEqual([a.now.challenge!.stage, a.now.own!.fight], ["duel", "1.0"]);
+  assert.deepEqual([a.now.challenge!.stage, a.now.own!.fight], ["duel", a.now.challenge!.action + ".0"]);
   const one = fighter(room, key);
   assert.deepEqual(one.now.people.map(p => [p.household, !!p.player, p.ready]), [["house-1", true, false], ["house-4", false, true]]);
   one.send({ act: "ready" });

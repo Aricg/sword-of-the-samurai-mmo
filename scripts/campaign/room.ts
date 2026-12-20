@@ -69,6 +69,8 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
   const mine = (player: string) => step?.request.participants.find(p => playerOf(p) === player);
   /** He is dead, and only watches his ally. */
   const fallen = (p: Participant) => step!.request.setup.kind === "melee" && step!.phase === "fight" && (step!.views.get(p.character)?.status?.wounds[p.character] ?? 0) >= 2;
+  /** Somebody else's secret. */
+  const barred = (player: string) => !!step?.request.secret && !mine(player) && !step.relieved.has(player);
   const complete = () => step!.request.participants.every(p => !needed(p) || fallen(p) || players.has(playerOf(p)!));
 
   /** Red and blue: a battle's two armies, otherwise its one or two people. */
@@ -93,7 +95,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
     const { world, action, encounter, step: n, attempt, participants, setup } = request;
     const came = Object.fromEntries(participants.map(p => [p.character, +!!p.wounded]));
     for (const [player, { socket }] of players) {
-      if (socket.readyState !== WebSocket.OPEN) continue;
+      if (socket.readyState !== WebSocket.OPEN || barred(player)) continue;
       const own = mine(player), { wounds = visibleWounds(request, own, came), ...status } = own && views.get(own.character)?.status || {};
       const state: EncounterState = { type: "state", player, character: own?.character, relieved: step.relieved.has(player) || undefined, id: { world, action, encounter, step: n, attempt },
         kind: setup.kind, mission: setup.kind === "melee" ? setup.mission : undefined, phase, paused,
@@ -103,7 +105,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
             here: !name || players.has(name), ready: !name || !!players.get(name)?.ready, seat: seat < 0 ? undefined : seat,
             wounds: result ? result.participants.find(r => r.character === p.character)!.wounds : wounds[p.character] };
         }),
-        seq: own ? ledger.seq(own.character) : 0, ...status, result: result ?? last };
+        seq: own ? ledger.seq(own.character) : 0, ...status, result: result ?? (last?.action === action ? last : undefined) };
       socket.send(JSON.stringify(state));
     }
   }
@@ -273,6 +275,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       if (!step) return "No encounter is under way here. The host chooses one when it starts.";
       const name = company ? company.identify(input.credential ?? "") : input.player ?? step.request.participants.filter(needed).map(p => playerOf(p)!).find(n => !players.has(n));
       if (company && name === undefined) return "You are not one of this campaign's players.";
+      if (name !== undefined && barred(name)) return "You have no part in this fight.";
       if (name === undefined) return "Everyone in this encounter is already here.";
       if (!company && !roster.has(name)) return "Nobody in this encounter is called " + name + ".";
       if (players.has(name)) {

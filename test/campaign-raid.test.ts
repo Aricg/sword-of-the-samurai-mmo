@@ -140,7 +140,7 @@ test("a save from before raids is read, a war under way included", () => {
   writeFileSync(file, JSON.stringify(old));
   const store = openStore(file), now = store.load()!;
   store.close();
-  assert.deepEqual([now.version, now.war!.aggressor, now.war!.target, now.war!.commanders, "usurpation" in now], [4, "house-1", "lord", ["house-1", "house-2"], false]);
+  assert.deepEqual([now.version, now.war!.kind, now.war!.aggressor, now.war!.target, now.war!.commanders, "usurpation" in now], [5, "usurpation", "house-1", "lord", ["house-1", "house-2"], false]);
   assert.deepEqual([head(now, "house-4").after, (now.news[0] as { war?: boolean }).war], [{ action: "challenge", target: "house-1" }, true]);
   assert.equal(nextFight(now, nobody).attempt, 1);
 });

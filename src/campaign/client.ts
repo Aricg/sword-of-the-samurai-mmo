@@ -5,7 +5,7 @@ import { iconSheet } from "../battle/skirmish-client.ts";
 import { colors, decodeFrame } from "../battle/skirmish.ts";
 import { BattleView } from "../battle/view.ts";
 import { buttons, duelHelp, meleeHelp, painter } from "../fight/pad.ts";
-import { places, screenBytes } from "../fight/protocol.ts";
+import { grounds, screenBytes } from "../fight/protocol.ts";
 import type { BattleControl, EncounterInput, EncounterResult, StepId } from "./encounter.ts";
 import { encounterPath, type BattleMessage, type EncounterMessage, type EncounterReply, type EncounterState, type Person } from "./protocol.ts";
 
@@ -55,7 +55,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     visit.leave();
   }, { signal });
   for (const [id, action] of [["fight-ready", enter], ["fight-pause", enter], ["fight-back", enter],
-    ["fight-resign", () => { if (confirm("Surrender? This step ends, and it counts.")) send({ act: "surrender" }); }]] as const)
+    ["fight-resign", () => { if (confirm("Surrender? " + (state?.id.encounter === "murder" && me()?.side === "assault" ? "You are caught then, and pay for it with your life." : "This step ends, and it counts."))) send({ act: "surrender" }); }]] as const)
     el(id).onclick = () => {
       el(id).blur();
       action();
@@ -72,7 +72,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       if (code === "ArrowLeft" || code === "ArrowRight") command({ type: "mirror" });
     } else if (code === "Space") enter();
     else if (code === "KeyR" && battle && !battle.retreat && confirm("Withdraw your army? You lose the field and save your men." +
-        (visit && me()?.side === "assault" ? " The assault has failed then, and you pay for it with your life." : ""))) {
+        (state.id.encounter === "usurpation" && me()?.side === "assault" ? " The assault has failed then, and you pay for it with your life." : ""))) {
       command({ type: "withdraw" });
       battle.retreat = true;
     }
@@ -181,7 +181,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     el("fight-title").className = color;
     el("fight-phase").textContent = heading;
     const enemies = people.filter(p => p.side !== own?.side), allies = own ? people.filter(p => p.side === own.side && p !== own) : [];
-    const place = places.find(p => p.mission === mission), guard = state!.guard;
+    const place = grounds.find(p => p.mission === mission), guard = state!.guard;
     const waiting = people.filter(p => !p.ready && p !== own && p.part !== "ally");
     el("fight-status").textContent = !connected ? "Reconnecting…" : phase === "stopped" ? stopped
       : phase === "over" && result ? account(result)

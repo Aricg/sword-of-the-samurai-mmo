@@ -41,10 +41,13 @@ function fromThird(world: World): World {
   const { usurpation, ...rest } = world as World & { usurpation?: Record<string, unknown> };
   for (const c of Object.values(rest.characters)) if (typeof c.after === "string") c.after = { action: "challenge", target: c.after };
   const news = rest.news.map((n): News => n.kind === "covered" && "usurpation" in n ? { round: n.round, household: n.household, who: n.who, private: n.private, kind: "covered", war: true } : n);
-  if (!usurpation) return { ...rest, version: 4, news };
+  if (!usurpation) return { ...rest, version: 4 as never, news };
   const { usurper, commander, ...war } = usurpation;
-  return { ...rest, version: 4, news, war: { ...war, aggressor: usurper, target: "lord", ...commander ? { commanders: [usurper, commander] } : {} } as World["war"] };
+  return { ...rest, version: 4 as never, news, war: { ...war, aggressor: usurper, target: "lord", ...commander ? { commanders: [usurper, commander] } : {} } as World["war"] };
 }
+
+/** Version 4 had no murders. */
+const fromFourth = (world: World): World => ({ ...world, version: 5, ...world.war && { war: { ...world.war, kind: world.war.target === "lord" ? "usurpation" : "raid" } } });
 
 export function openStore(file: string): Store {
   mkdirSync(dirname(file), { recursive: true });
@@ -63,7 +66,8 @@ export function openStore(file: string): Store {
       if ((world as { version?: number } | null)?.version === 1) world = fromFirst(world);
       if ((world as { version?: number } | null)?.version === 2) world = fromSecond(world);
       if ((world as { version?: number } | null)?.version === 3) world = fromThird(world);
-      if (world?.version !== 4) throw new Error(file + " is from another version of the game. It was left as it is.");
+      if ((world as { version?: number } | null)?.version === 4) world = fromFourth(world);
+      if (world?.version !== 5) throw new Error(file + " is from another version of the game. It was left as it is.");
       return world;
     },
     save(world) {

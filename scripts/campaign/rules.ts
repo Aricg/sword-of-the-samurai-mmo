@@ -98,15 +98,16 @@ export const reignLength = 24;
  * In RP's order: how much a temperament adds (DS:0308), the liking for the action (DS:0338) and what honour adds (DS:0350).
  * Its fourth table (DS:0368) is for the first action it looks at only, the bold deed, which is not played here yet.
  */
-const likings: [Action | "raid" | "challenge", temperament: number, base: number, honor: number][] = [
-  ["recruit", 0, 24, 1], ["raid", 15, -16, -3], ["challenge", 15, -16, -3], ["kenjutsu", -15, 24, 1], ["give", -15, 8, 0], ["rents", 0, 16, 1], ["drill", -15, 24, 1],
+const likings: [Action | Deed, temperament: number, base: number, honor: number][] = [
+  ["recruit", 0, 24, 1], ["raid", 15, -16, -3], ["challenge", 15, -16, -3], ["kenjutsu", -15, 24, 1], ["give", -15, 8, 0], ["rents", 0, 16, 1], ["assassinate", 15, -10, -3], ["drill", -15, 24, 1],
 ];
-export type Decision = { action: Action } | { action: "raid" | "challenge"; target: number };
+type Deed = "raid" | "challenge" | "assassinate";
+export type Decision = { action: Action } | { action: Deed; target: number };
 /**
  * What the usual AI does (106A:01A8): whatever would put him furthest ahead, coloured by who he is. `born`: the province's
- * values, which whoever succeeds a dead man is thought to have. Without them he neither raids nor challenges anybody.
+ * values, which whoever succeeds a dead man is thought to have. Without them he does nothing to anybody. `spared`: whom he does not think of murdering.
  */
-export function decide(all: readonly Rival[], who: number, reign: number, ties?: Ties, born?: ProvinceValues): Decision {
+export function decide(all: readonly Rival[], who: number, reign: number, ties?: Ties, born?: ProvinceValues, spared: readonly number[] = []): Decision {
   let best = -30000, choice: Decision = { action: "rest" };
   const weigh = (decision: Decision, after: readonly Rival[], owed: Ties | undefined, [, temperament, base, honor]: typeof likings[number]) => {
     const { lead } = assess(after, reign, owed)[who];
@@ -116,9 +117,10 @@ export function decide(all: readonly Rival[], who: number, reign: number, ties?:
   };
   for (const row of likings) {
     const [action] = row;
-    if (action === "raid" || action === "challenge") {
+    if (action === "raid" || action === "challenge" || action === "assassinate") {
       if (born) all.forEach((_, target) => {
-        if (target !== who) weigh({ action, target }, ...action === "raid" ? foreseeRaid(all, who, target, ties) : foreseeChallenge(all, who, target, born, ties), row);
+        if (target !== who && !(action === "assassinate" && spared.includes(target))) weigh({ action, target }, ...action === "raid" ? foreseeRaid(all, who, target, ties) : action === "challenge" ? foreseeChallenge(all, who, target, born, ties)
+          : foreseeMurder(all, who, target, born, ties), row);
       });
       continue;
     }
@@ -154,6 +156,18 @@ export function foreseeRaid(all: readonly Rival[], raider: number, target: numbe
   claims[target][raider] = claims[raider][target] = 0;
   return [after, { ...ties, claims }];
 }
+/**
+ * A murder as the murderer imagines it (1B28:0DC2): it may kill the other, and cost half of his own honour. He gives no thought to his
+ * own death. (RP has its rivals think the player a better swordsman than he is, by 32. Here nobody is.)
+ */
+export function foreseeMurder(all: readonly Rival[], murderer: number, target: number, born: ProvinceValues, ties?: Ties): [Rival[], Ties | undefined] {
+  const c = all[murderer], t = all[target], after = [...all];
+  after[target] = atRisk(t, div(c.swordsmanship * 128, c.swordsmanship + t.swordsmanship), born);
+  after[murderer] = shamed(c, c.honor >> 1);
+  return [after, ties];
+}
+/** What a murder costs whoever gets away with it: RP's rivals pay this (119E:148E), its player nothing. */
+export const murderShame = 16;
 /** What attacking a neighbour costs, and what it does to whoever owes him `debt`: RP counts that twice, unlike in a challenge. */
 const raidShame = 16;
 export const raided = <T extends Standing>(c: T, debt: number): T => shamed(shamed(c, 4 * debt), raidShame);
@@ -210,7 +224,7 @@ export function refuses(all: readonly Rival[], challenger: number, target: numbe
 }
 /** RP's Katana, the third of four. */
 const difficulty = 2;
-/** A duel nobody watches (177D:19F6): whether the challenger wins. The loser dies. */
+/** A duel nobody watches (177D:19F6), or a murder (119E:148E): whether the challenger wins, or the murderer. The loser dies. */
 export const challengerWins = (c: Standing, t: Standing, random: (n: number) => number) => {
   const other = random(t.swordsmanship);
   return random(c.swordsmanship) > other;

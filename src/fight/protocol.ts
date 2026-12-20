@@ -18,6 +18,8 @@ export const places = [
   { name: "Outpost of Ishiyama Hongan-ji", mission: 0x1a, ground: "castle" },
   { name: "The gamblers", mission: 0x1b, ground: "open" },
 ] as const;
+/** And where only the campaign goes. */
+export const grounds = [...places, { name: "A rival's house", mission: 0x01, ground: "castle" }] as const;
 /** The two fights of /play: each option's values are numbered as listed. */
 export const modes = {
   duel: {

@@ -15,7 +15,8 @@ extern bool melee_versus_blue;    // the first samurai is the blue one
 extern int melee_versus_wounded;  // who starts with a wound: 1 role 0, 2 role 1 (a samurai)
 extern int melee_versus_ai;       // which samurai an AI plays: 1 role 0, 2 role 1 (native/melee_ai.c)
 extern uint32_t melee_versus_ai_seed[2];
-extern int melee_versus_mission;  // shared+3A: 05 the lord's castle, 0C an attack at night, 11-17 bandits, 1A, 1B
+extern bool melee_versus_lord;    // the mission is after somebody who is at home (always so in the castle and the pirates' stronghold)
+extern int melee_versus_mission;  // shared+3A: 01 a rival's house, 05 the lord's castle, 0C an attack at night, 11-17 bandits, 1A, 1B
 extern int melee_versus_level;    // shared+36: 0 to 3, the guards' skill and number
 
 void melee_versus_setup(void);          // before run_melee(): the encounter in the shared block

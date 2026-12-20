@@ -2,9 +2,9 @@
 
 **Start here:** [4A](#4a-campaign-warfare), after reading
 [what is done and what comes next](#continue-here-for-4a). Last finished work:
-raids on a rival's estate, one battle in which every household chooses a side.
-Raids and the fight for the lord's castle have been tested with scripts and in
-Chrome, but people have not played them yet. Do that first: the
+murder in a rival's house by night, known only to those who are there.
+Murders, raids and the fight for the lord's castle have been tested with scripts
+and in Chrome, but people have not played them yet. Do that first: the
 timers and the pace are guesses. Step 5 of [3A](#continue-here) needs two computers.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
@@ -36,7 +36,7 @@ as the adapters improve.
 | [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, travel, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
-| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅, raids ✅, missions at a rival's estate open | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
+| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅, raids ✅, assassination ✅, rescue waits for families | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
@@ -460,9 +460,30 @@ with RP (`177D:3132`). Departures from solo RP and findings:
   side and can stop the round for 90 s. Whether that is too often is for playing
   to show.
 
+**Done in 4A: assassination.** [How it plays](HANDOFF.md#campaign). Also a `World.war`,
+told apart by its `kind`, without a battle (`settleMurder()`). RP's mission 1 (the victim
+asleep, `1B28:0952`) when the victim is an AI's, its mission 0C (a night attack at
+home, `119E:148E`) when he is a player's. What the AI expects, when it tries and its dice
+are compared with RP. Departures and findings:
+
+- **Only players staying in that house can take part**, because asking the others would tell them.
+  At a player's house they cannot, since mission 0C has one role for each side. Revisit it
+  when the program can take a third samurai.
+- The murderer pays 16 honor, as RP's rivals do. RP's player pays nothing.
+- Whoever surrenders in there is caught and dies. RP lets its player concede for free, and may
+  release him if he falls.
+- RP's rivals plot against its player once each (`DS:0604`, never reset), and against
+  each other without limit. Here it is once for each pair of households
+  (`Household.plotted`). Without that a passive player met about 55 attempts in a campaign, and with it
+  about 3 (144 simulated campaigns).
+- RP's rivals wait two to four turns in the house before they strike, and may first threaten the player,
+  who can buy them off. Here they strike in the round after they arrive. The threat is open.
+- RP has its rivals overrate the player's swordsmanship by 32 when they plan a murder. Left out.
+
 **Next in 4A.**
 
-- Missions at a rival's estate (assassination, rescue) as single melees.
+- Rescue and kidnapping (missions 2 to 4) need families, so they wait for milestone 5. What
+  remains of 4A is below and in the open boxes of [its section](#4a-campaign-warfare).
 - Whether an attack on the lord can be won is not known. He has 122 men, and a young
   samurai about 30. Play it before changing any number.
 - The castle has two roles, so an ally of the usurper goes before a defender who

@@ -3,7 +3,7 @@ import { Worker } from "node:worker_threads";
 import { characterSeed, duelSkill, type BattleControl, type BattleEnd, type DuelEnd, type DuelStep, type EncounterRequest, type EncounterResult,
   type MeleeEnd, type Participant } from "../../src/campaign/encounter.ts";
 import type { BattleFrame, Side } from "../../src/battle/model.ts";
-import { places, Play, type FightState } from "../../src/fight/protocol.ts";
+import { grounds, Play, type FightState } from "../../src/fight/protocol.ts";
 import { stepTime } from "../battle-engine.ts";
 import type { DuelSetup, FightGame, MeleeSetup } from "../fight-engine.mjs";
 import { MeleeScreens } from "../melee-screens.ts";
@@ -77,12 +77,12 @@ function seat(request: EncounterRequest, swap: boolean): Plan {
   }
 
   check(participants.every(p => p.part !== "commander" && p.part !== "ally"), "A melee has no commanders.");
-  const place = places.find(p => p.mission === setup.mission);
+  const place = grounds.find(p => p.mission === setup.mission);
   check(place, "There is no melee for mission " + setup.mission + ".");
   const guards = participants.filter(p => p.part === "guards"), samurai = participants.filter(p => p.part !== "guards");
   check(samurai.length && samurai.length <= 2 && guards.length <= 1 && participants.length <= 2,
     "A melee takes one or two samurai, or one against whoever directs the guards.");
-  const common = { mission: setup.mission, level: setup.difficulty, seed };
+  const common = { mission: setup.mission, level: setup.difficulty, seed, lord: !!setup.lord };
   const ai = (...seated: Participant[]) => seated.map(p => by(p) === "ai" ? characterSeed(seed, p.character) : undefined);
   const wounds = (a: Participant, b?: Participant) => +!!a.wounded | +!!b?.wounded << 1;
   if (samurai.length === 1) {

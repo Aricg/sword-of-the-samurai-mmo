@@ -20,7 +20,7 @@
 #include "shared.h"
 #include "vga.h"
 
-bool melee_versus, melee_versus_native, melee_versus_alone, melee_versus_blue;
+bool melee_versus, melee_versus_native, melee_versus_alone, melee_versus_blue, melee_versus_lord;
 int melee_versus_play = PLAY_TOGETHER, melee_versus_mission = 0x1A, melee_versus_level = 1;
 int melee_versus_wounded;
 int melee_versus_ai;
@@ -798,7 +798,7 @@ void melee_versus_setup(void)
   shared_set_w(0x3A, (uint16_t)melee_versus_mission);
   shared_set_w(0x36, (uint16_t)melee_versus_level);
   shared_set_w(0x3C, melee_versus_mission == 5 ? 5 : 0);
-  shared_set_w(0x60, melee_versus_mission == 5 || melee_versus_mission == 0x16);  // the lord, the pirates' leader
+  shared_set_w(0x60, melee_versus_lord || melee_versus_mission == 5 || melee_versus_mission == 0x16);  // the lord, the pirates' leader
   shared_set_w(0x68, 0x40);  // both swordsmanships, as RP's 1000:02AD
   shared_set_w(0x6A, 0x40);
   shared_set_w(0x28, 0);

@@ -174,3 +174,60 @@
 #campaign.mapped #campaign-households:has(.lord) { max-height: 24em; overflow: auto; }
 #campaign-open button { grid-template-columns: 1fr; }
 #campaign-open button small { text-align: left; }
+
+/* The clock belongs to the whole province. Each house sees only its own effort. */
+#campaign-clock {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: .92em;
+}
+#campaign-clock[hidden], #campaign-speed[hidden] { display: none; }
+#campaign-time { min-width: 8ch; text-align: right; }
+#campaign-speed { display: flex; gap: 4px; }
+#campaign :is(#campaign-speed button, #campaign-balance) { padding: 3px 10px; }
+#campaign progress {
+  appearance: none;
+  border: none;
+  background: #49361f;
+  height: 5px;
+  min-width: 0;
+  width: 100%;
+  accent-color: #e7b952;
+}
+#campaign progress::-webkit-progress-bar { background: #49361f; }
+#campaign progress::-webkit-progress-value { background: #e7b952; }
+#campaign progress::-moz-progress-bar { background: #e7b952; }
+#campaign-season { flex: 1; }
+#campaign-estate { margin: 0 0 8px; }
+#campaign-estate .estate-heading { display: flex; justify-content: space-between; align-items: center; }
+#campaign-work { color: #ffedbc; font-size: 1em; margin: 0; }
+#campaign :is(#campaign-balance, #campaign-production, #campaign-decrees) { font-size: .88em; }
+#campaign-production { margin: 2px 0 6px; }
+#campaign #campaign-decrees { color: #ffedbc; border-top: 1px solid #876432; padding-top: 8px; }
+.estate-task {
+  display: grid;
+  grid-template-columns: 17ch minmax(40px, 1fr) 4ch;
+  align-items: center;
+  column-gap: 10px;
+  margin-bottom: 8px;
+}
+.estate-task output { color: #ffe56c; text-align: right; }
+.estate-task progress { width: 100%; grid-column: 1; }
+.estate-task small { grid-column: 2 / -1; text-align: right; color: #d7c6aa; }
+#campaign .estate-task input {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  height: 22px;
+  cursor: pointer;
+  accent-color: #f4c463;
+}
+@media (max-width: 900px) {
+  .estate-task { column-gap: 6px; }
+  .estate-task small { font-size: .8em; }
+  #campaign-clock { gap: 6px; }
+  #campaign #campaign-speed button { padding: 4px 8px; }
+}

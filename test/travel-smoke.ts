@@ -63,6 +63,13 @@ try {
   assert.ok((await state(aki)).own!.options.some(o => o.order.action === "challenge"));
   await aki.screenshot({ path: shots + "/travel-meeting.png" });
 
+  // Time passes abroad. Neither household earns work from the trip.
+  const away = await state(aki);
+  await aki.click('#campaign-speed [value="4"]');
+  await aki.waitForFunction(n => (window.openSamurai as unknown as { campaign(): CampaignView }).campaign().round > n, away.round);
+  await aki.click('#campaign-speed [value="1"]');
+  assert.deepEqual((await state(aki)).own!.estate!.progress, away.own!.estate!.progress);
+
   // A reload finds him there. He goes home by a click on the arrow he stands on.
   await aki.reload();
   await aki.locator("#campaign-title").getByText(exit.province + " Province").waitFor();
@@ -84,7 +91,7 @@ try {
     const { own, households } = (window.openSamurai as unknown as { campaign(): CampaignView }).campaign(), mine = households.find(h => h.id === own!.household)!;
     return mine.cell === undefined && mine.host === mine.id;
   });
-  assert.equal((await state(bun)).round, 0);
+  assert.ok((await state(bun)).own!.estate!.home);
   assert.deepEqual(errors, []);
   console.log("Omi to " + exit.province + " and back");
 } finally {

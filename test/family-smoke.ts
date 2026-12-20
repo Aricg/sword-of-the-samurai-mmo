@@ -52,12 +52,12 @@ try {
   await choose(aki, "court");
   await aki.screenshot({ path: shots + "/family-bride.png", fullPage: true });
   await choose(bun, "court");
-  await choose(dai, "rest");
   await chie.click("#campaign-tab-family");
   await chie.locator("#campaign-family").getByText("your heir, 19 years").waitFor();
   await chie.screenshot({ path: shots + "/family-heir.png", fullPage: true });
   await chie.click("#campaign-tab-orders");
   await choose(chie, "retire");
+  await aki.click('#campaign-speed [value="4"]');
   await aki.click("#campaign-tab-family");
   await aki.locator("#campaign-family").getByText("your wife").waitFor();
   await aki.locator("#campaign-messages").getByText("You married the bride").waitFor();

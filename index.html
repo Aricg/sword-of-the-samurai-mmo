@@ -243,6 +243,11 @@
     <p id="campaign-date"></p>
     <p id="campaign-status" role="status"></p>
     <p id="campaign-elsewhere"></p>
+    <div id="campaign-clock" hidden>
+      <progress id="campaign-season" aria-label="Season progress"></progress>
+      <span id="campaign-time"></span>
+      <div id="campaign-speed" role="group" aria-label="Campaign speed for everyone"></div>
+    </div>
   </header>
   <section id="campaign-province" aria-label="Travel map" hidden>
     <div id="campaign-field">
@@ -299,6 +304,15 @@
     </div>
     <div id="campaign-orders" role="tabpanel" aria-labelledby="campaign-tab-orders">
       <div id="campaign-company"></div>
+      <section id="campaign-estate" aria-labelledby="campaign-work" hidden>
+        <div class="estate-heading">
+          <h3 id="campaign-work">Estate effort</h3>
+          <button id="campaign-balance">Balance</button>
+        </div>
+        <p id="campaign-production"></p>
+        <div id="campaign-sliders"></div>
+        <p id="campaign-decrees"></p>
+      </section>
       <div id="campaign-actions"></div>
       <p id="campaign-risk" hidden></p>
     </div>

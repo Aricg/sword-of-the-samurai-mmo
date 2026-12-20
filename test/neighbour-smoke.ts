@@ -39,7 +39,7 @@ try {
     await p.locator("#campaign-open button").first().click();
     await p.locator("#campaign-own").waitFor();
   }
-  const [aki, , , , emi] = pages, others = pages.slice(1);
+  const [aki, , , , emi] = pages;
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   const round = (n: number) => Promise.all(pages.map(p => p.waitForFunction(n => (window.openSamurai as unknown as { campaign(): CampaignView }).campaign().round === n, n)));
   const home = (await state(emi)).own!.household;
@@ -49,13 +49,11 @@ try {
   assert.equal(await aki.locator('#campaign-actions [value^="visit "]').count(), 4);
   await aki.screenshot({ path: shots + "/neighbour-gate.png", fullPage: true });
   await choose(aki, "visit " + home);
-  for (const p of others) await choose(p, "rest");
-  await round(1);
   await emi.locator("#campaign-messages").getByText("entered your estate").waitFor();
   await choose(aki, "challenge " + home);
-  for (const p of others) await choose(p, "rest");
+  await aki.click('#campaign-speed [value="4"]');
   await emi.locator("#campaign-insult").waitFor();
-  assert.deepEqual(await emi.locator("#campaign-actions button").evaluateAll(all => all.slice(0, 2).map(b => (b as HTMLButtonElement).value)), ["recruit", "kenjutsu"]);
+  assert.equal(await emi.locator("#campaign-sliders input:enabled").count(), 3);
   await emi.locator("#campaign-location").getByText("You · Date estate").waitFor();
   await emi.screenshot({ path: shots + "/neighbour-insult.png", fullPage: true });
   await emi.click("#campaign-accept");
@@ -66,7 +64,7 @@ try {
   await emi.click("#fight-resign");
   await aki.locator("#fight-phase").getByText("Victory").waitFor();
   for (const p of [aki, emi]) await p.click("#fight-back");
-  await round(2);
+  await round(1);
   await emi.locator("#campaign-messages").getByText("surrendered").waitFor();
   await emi.setViewportSize({ width: 390, height: 844 });
   await emi.screenshot({ path: shots + "/neighbour-narrow.png", fullPage: true });

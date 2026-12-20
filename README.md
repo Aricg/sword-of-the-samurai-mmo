@@ -33,7 +33,17 @@ On macOS, `./app.sh start --duel` opens both seats in Chrome. Substitute `--mele
 
 - **Skirmish** — Choose a formation with the arrows and press Enter on both sides. Select units by number, click or box. Right-click or Ctrl-click to move or attack. S stops, F faces the front, minus strafes and Space pauses. R concedes. Use the wheel to zoom, Alt-drag to pan and V to cycle overlays.
 - **Duel and melee** — Enter readies or pauses, arrows move and Space attacks or interacts. Shift or Backspace parries in a duel. In a melee, choose allies, rivals or directed guards. Tab changes the guard you control.
-- **Campaign** — Claim a house, choose a seasonal order and use the Family and Hostages tabs for details. Select an order again to withdraw it. Walk with arrows, WASD or a click. Esc interrupts the route. Press Enter at a gate to visit. Space on a border arrow changes province. Return home walks to your gate.
+- **Campaign** — Claim a house to start the clock. Walk with arrows, WASD or a click. Esc interrupts the route. Press Enter at a gate to visit. Space on a border arrow changes province. Return home walks to your gate. Use the Family and Hostages tabs for details.
+
+### Real-time campaign
+
+You can play alone against AI households or share the province with other players. Each season lasts 12 seconds at 1×. Any player with a house can pause or set the shared speed to 1×, 2× or 4×. The calendar pauses during fights and their decisions, and when the last player leaves. Answer deadlines still use real seconds.
+
+In **Orders**, divide 100% of your effort between recruiting, practicing kenjutsu and drilling. Full effort completes a task in one season. Half effort takes two. Each task repeats until it reaches its limit. **Balance** divides effort evenly among tasks that can still improve.
+
+The clock keeps running when you travel. All three tasks stop as soon as you leave home and resume from the same progress once you enter your own estate or castle. If you disconnect while others keep playing, your household keeps its location and allocation.
+
+**Raise taxes** or **Give land to the peasants** takes effect immediately, once per season between them. Other orders such as a challenge or raid take effect at season’s end. Select a pending order again to withdraw it.
 
 The host saves campaigns in `campaigns/NAME.json`. Resume with the same name and omit the initial province and seed. Rejoin from the same browser profile and server address with your player name. Closing a tab keeps your household. Giving it up makes it available to others.
 

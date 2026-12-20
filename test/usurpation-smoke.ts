@@ -37,11 +37,10 @@ try {
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   await aki.locator("#campaign-gates [value=lord]").click();
   await choose(aki, "visit lord");
-  await choose(bun, "rest");
   await aki.locator("#campaign-risk").getByText("To take his place").waitFor();
   await aki.screenshot({ path: shots + "/" + name + "-castle.png" });
   await choose(aki, "usurp");
-  await choose(bun, "rest");
+  await aki.click('#campaign-speed [value="4"]');
   await bun.locator("#campaign-rising").waitFor();
   await aki.locator("#campaign-status").getByText("choosing their sides").waitFor();
   await bun.screenshot({ path: shots + "/" + name + "-choose.png" });
@@ -83,7 +82,7 @@ try {
   await aki.screenshot({ path: shots + "/" + name + "-duel-ready.png" });
   // Whoever has no part in the duel is back at home, and can plan.
   await bun.locator("#campaign-status").getByText("fighting a duel with the lord").waitFor();
-  await choose(bun, "give");
+  await bun.locator("#campaign-drill").press("End");
   await aki.click("#fight-ready");
   await aki.locator("#fight-phase").getByText("Duel", { exact: true }).waitFor();
   await aki.click("#fight-resign");
@@ -92,7 +91,7 @@ try {
   await aki.locator("#campaign-messages").getByText("You paid for it with your life").waitFor();
   await aki.screenshot({ path: shots + "/" + name + "-over.png" });
   const { own, round, over, war } = await state(aki);
-  assert.deepEqual([!!own, round, over, war], [true, 2, false, undefined]);
+  assert.deepEqual([!!own, round, over, war], [true, 1, false, undefined]);
   assert.deepEqual(errors, []);
   console.log("The fight for the castle passed.");
 } finally {

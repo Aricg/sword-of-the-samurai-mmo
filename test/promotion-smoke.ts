@@ -43,11 +43,12 @@ try {
   };
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   const aki = await enter("Aki", "house-1"), bun = await enter("Bun", "house-2");
-  for (const p of [aki, bun]) await choose(p, "rest");
+  await aki.click('#campaign-speed [value="4"]');
   await aki.locator("#campaign-messages").getByText("You are lord of Omi Castle now").waitFor();
   await bun.locator("#campaign-messages").getByText("You are lord of").waitFor();
   await aki.locator("#campaign-about").getByText("among the lords").waitFor();
   assert.deepEqual([(await state(aki)).tier, await aki.locator("#campaign-gates button").count()], [2, 4]);
+  await aki.click('#campaign-speed [value="1"]');
   await aki.screenshot({ path: shots + "/promotion-lord.png", fullPage: true });
 
   const chie = await enter("Chie", "house-3"), dai = await enter("Dai", "house-4"), emi = await enter("Emi", "house-5"), pages = [aki, bun, chie, dai, emi];
@@ -69,12 +70,11 @@ try {
     }
   }
   await choose(aki, "visit house-2");
-  for (const p of pages.slice(1)) await choose(p, "rest");
   await bun.locator("#campaign-messages").getByText("entered your").waitFor();
   await aki.locator('#campaign-actions [value="raid house-2"]:enabled').waitFor();
   await aki.screenshot({ path: shots + "/promotion-visit.png", fullPage: true });
   await choose(aki, "raid house-2");
-  for (const p of pages.slice(1)) await choose(p, "rest");
+  await aki.click('#campaign-speed [value="4"]');
   for (const p of pages.slice(2)) await p.locator("#campaign-rising").waitFor();
   await emi.screenshot({ path: shots + "/promotion-raid.png", fullPage: true });
   for (const p of pages.slice(2)) await p.click("#campaign-stand-away");

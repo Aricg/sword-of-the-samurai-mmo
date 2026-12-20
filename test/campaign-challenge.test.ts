@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { afterEach, test } from "node:test";
 import { WebSocket } from "ws";
 import { campaignRoom, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
@@ -152,9 +152,9 @@ test("the AI insults, answers and fights by the same rules, but never risks a la
 
 // With connections.
 const rooms: CampaignRoom[] = [], dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
-after(() => { for (const room of rooms) room.close(); });
-const long: Times = { turn: 60_000, answer: 60_000, grace: 60_000 };
-function host(file: string, times = long, load: () => FightGame = () => game!, wrap = (s: Store) => s) {
+afterEach(() => { for (const room of rooms.splice(0)) room.close(); });
+const timing: Times = { turn: 250, answer: 60_000, grace: 60_000 };
+function host(file: string, times = timing, load: () => FightGame = () => game!, wrap = (s: Store) => s) {
   const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), load, times);
   rooms.push(room);
   return room;
@@ -182,6 +182,7 @@ function enter(room: CampaignRoom, credential?: string) {
       seat.receive({ type: "claim", name: household, household });
       return last("welcome").credential;
     },
+    speed(speed: 0 | 1) { seat.receive({ type: "speed", speed }); },
     decide(order: Order) { seat.receive({ type: "order", round: last("state").planning, order }); },
     answer(accept: boolean, challenge = last("state").challenge!.action) { seat.receive({ type: "answer", challenge, accept }); },
   };
@@ -202,25 +203,24 @@ async function until(test: () => unknown, what: string, ms = 15000) {
     await new Promise(r => setTimeout(r, 10));
   }
 }
-const rest: Order = { action: "rest" };
+
 /** Three players and the AI, up to the insult of house-1's to house-2. */
-function insulted(file: string, times?: Times, load?: () => FightGame, wrap?: (s: Store) => Store) {
+async function insulted(file: string, times?: Times, load?: () => FightGame, wrap?: (s: Store) => Store) {
   const room = host(file, times, load, wrap), [a, b, c] = [1, 2, 3].map(() => enter(room)), keys = [a.claim("house-1"), b.claim("house-2"), c.claim("house-3")];
   a.decide({ action: "visit", target: "house-2" });
-  b.decide(rest);
-  c.decide(rest);
+  await until(() => a.now.round === 1, "the visit");
   assert.equal(a.now.households[0].host, "house-2");
   a.decide({ action: "challenge", target: "house-2" });
-  b.decide(rest);
-  c.decide(rest);
+  await until(() => b.now.own!.insulted, "the insult");
   assert.ok(b.now.own!.insulted && !a.now.own!.insulted);
   return { room, a, b, c, keys };
 }
 
 test("a duel between two players: the third plans on, the host restarts before it and after it", { skip }, async () => {
-  let { room, a, b, c, keys } = insulted("duel");
-  c.decide({ action: "give" });
-  assert.deepEqual([c.now.round, c.now.planning, c.now.own!.order], [1, 2, { action: "give" }]);
+  let { room, a, b, c, keys } = await insulted("duel");
+  const visit = { action: "visit", target: "house-2" } as const;
+  c.decide(visit);
+  assert.deepEqual([c.now.round, c.now.planning, c.now.own!.order], [1, 2, visit]);
   a.answer(true);
   b.answer(true, 7);
   assert.equal(b.now.challenge!.stage, "answer", "only his own answer, to this insult");
@@ -242,6 +242,8 @@ test("a duel between two players: the third plans on, the host restarts before i
   const [one, two, three] = keys.map(k => fighter(room, k));
   assert.deepEqual([one.now.id.attempt, one.now.character, two.now.character, three.now.character], [1, "house-1-1", "house-2-1", undefined]);
   assert.ok(!JSON.stringify(one.now).includes("swordsmanship"));
+  // Isolate the duel result from any job due immediately after play resumes.
+  c.speed(0);
   const before = [a, b, c].map(p => p.now.own!.skills);
   one.send({ act: "ready" });
   two.send({ act: "ready" });
@@ -250,7 +252,7 @@ test("a duel between two players: the third plans on, the host restarts before i
   await until(() => one.now.phase === "over" && a.now.round === 2, "its end");
   assert.deepEqual([a.now.own!.skills, b.now.own!.skills], [{ ...before[0], swordsmanship: Math.min(128, before[0].swordsmanship + 4) },
     { ...before[1], honor: Math.max(1, before[1].honor - 32), swordsmanship: before[1].swordsmanship - 4 }]);
-  assert.deepEqual([c.now.own!.skills, c.now.own!.order, a.now.challenge, a.now.households[0].host], [before[2], { action: "give" }, undefined, "house-1"]);
+  assert.deepEqual([c.now.own!.skills, c.now.own!.order, a.now.challenge, a.now.households[0].host], [before[2], visit, undefined, "house-1"]);
   const after = [a, b, c].map(p => p.now.own);
   back();
   assert.deepEqual([a, b, c].map(p => p.now.own), after, "nothing twice");
@@ -258,7 +260,7 @@ test("a duel between two players: the third plans on, the host restarts before i
 });
 
 test("the AI goes on for a duellist who went away, and fights for one who never came", { skip }, async () => {
-  const { room, a, b, keys } = insulted("gone", { turn: 60_000, answer: 60_000, grace: 300 });
+  const { room, a, b, keys } = await insulted("gone", { ...timing, grace: 300 });
   b.answer(true);
   const one = fighter(room, keys[0]), two = fighter(room, keys[1]);
   one.send({ act: "ready" });
@@ -279,7 +281,9 @@ test("the AI goes on for a duellist who went away, and fights for one who never 
 test("a player against an AI household, which demands its duel at once", { skip }, async () => {
   const room = host("alone"), a = enter(room), key = a.claim("house-1");
   a.decide({ action: "visit", target: "house-4" });
+  await until(() => a.now.round === 1, "the visit");
   a.decide({ action: "challenge", target: "house-4" });
+  await until(() => a.now.challenge, "the insult");
   // (nobody ignores an insult while the reign is young)
   assert.deepEqual([a.now.challenge!.stage, a.now.own!.fight], ["duel", a.now.challenge!.action + ".0"]);
   const one = fighter(room, key);
@@ -291,7 +295,8 @@ test("a player against an AI household, which demands its duel at once", { skip 
 });
 
 test("an insult to somebody away is the AI's to answer, and a duel the host cannot hold changes nothing", async () => {
-  const { room: _, a, b, c, keys } = insulted("away", { turn: 60_000, answer: 150, grace: 60_000 }, () => { throw new Error("no files"); });
+  const { room: _, a, b, c, keys } = await insulted("away", { ...timing, answer: 150 }, () => { throw new Error("no files"); });
+  c.speed(0);
   const error = console.error, before = [a, b].map(p => p.now.own!.skills);
   console.error = () => {};
   try {
@@ -301,11 +306,9 @@ test("an insult to somebody away is the AI's to answer, and a duel the host cann
   assert.ok(c.now.news.some(n => n.kind === "parted"));
   assert.deepEqual([a, b].map(p => p.now.own!.skills), before);
   a.decide({ action: "visit", target: "house-2" });
-  b.decide(rest);
-  c.decide(rest);
+  c.speed(1);
+  await until(() => a.now.round === 3, "the second visit");
   a.decide({ action: "challenge", target: "house-2" });
-  b.decide(rest);
-  c.decide(rest);
   console.error = () => {};
   try { await until(() => b.now.round === 4, "his steward's answer"); } finally { console.error = error; }
   assert.ok(b.now.news.some(n => n.kind === "covered" && n.insult) && !a.now.news.some(n => n.kind === "covered"));
@@ -314,7 +317,7 @@ test("an insult to somebody away is the AI's to answer, and a duel the host cann
 
 test("a result that cannot be saved is told to nobody until it is", { skip, timeout: 30000 }, async () => {
   let broken = false;
-  const { room, a, b, keys } = insulted("disk", long, undefined, store => ({ ...store, save(world) {
+  const { room, a, b, keys } = await insulted("disk", timing, undefined, store => ({ ...store, save(world) {
     if (broken) throw new Error("disk full");
     store.save(world);
   } }));

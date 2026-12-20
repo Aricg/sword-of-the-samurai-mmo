@@ -9,8 +9,31 @@ export const campaignPath = "/campaign/1";
 export const campaignFightPath = "/campaign/1/fight";
 
 /** What a samurai can do with a turn at home. */
-export const actions = ["recruit", "kenjutsu", "drill", "give", "rents", "rest"] as const;
+export const tasks = ["recruit", "kenjutsu", "drill"] as const;
+export type Task = typeof tasks[number];
+export type Effort = Record<Task, number>;
+export const actions = [...tasks, "give", "rents", "rest"] as const;
 export type Action = typeof actions[number];
+export const speeds = [0, 1, 2, 4] as const;
+export type Speed = typeof speeds[number];
+/** Simulated milliseconds. Wall time belongs to the live host only. */
+export type CampaignClock = { season: number; elapsed: number; speed: Speed };
+/** The three shares total 100. One job takes 100 × season milliseconds of effort. */
+export type Estate = { effort: Effort; progress: Effort };
+
+export function balanced(gains: Partial<Effort>): Effort {
+  const effort = { recruit: 0, kenjutsu: 0, drill: 0 };
+  const available = tasks.filter(t => gains[t]), split = available.length ? available : tasks;
+  split.forEach((t, i) => { effort[t] = Math.floor(100 / split.length) + +(i < 100 % split.length); });
+  return effort;
+}
+
+/** Keep the other two shares in proportion, splitting evenly when both were zero. */
+export function allocate(effort: Effort, task: Task, share: number): Effort {
+  const [a, b] = tasks.filter(t => t !== task), left = 100 - share;
+  const first = Math.round(left * (effort[task] === 100 ? 0.5 : effort[a] / (100 - effort[task])));
+  return { ...effort, [task]: share, [a]: first, [b]: left - first };
+}
 /**
  * What he does with his round: an action on his own estate, a ride to a household's estate or to the lord's castle, the way
  * home, an insult to a household's head, who is in the same place, that only a duel can answer, a raid on him at his own
@@ -56,6 +79,9 @@ export type Character = { name: string; household: string;
 export type Household = { name: string; character: string; advantage?: Advantage;
   /** Who decides for it. Nobody: the AI, and anyone may take it over. */
   player?: string;
+  estate?: Estate;
+  /** Last season in which rents were raised or land was given away. */
+  decree?: number;
   /** The households whose heads the AI has tried to murder for it: it tries once with each. */
   plotted?: string[];
   /** And those it has tried to kidnap somebody from. */
@@ -266,6 +292,8 @@ export type World = {
   version: 9; id: string; seed: number; province: string;
   /** Rounds resolved, in each of which every household acts once. */
   round: number;
+  /** Added when a host first runs a campaign, including pre-clock saves. */
+  clock?: CampaignClock;
   over: boolean;
   /** 1: the samurai compete, and their lords are the AI's. 2: the best of them have become lords, and compete as such. */
   tier: 1 | 2;
@@ -298,6 +326,8 @@ export type CampaignMessage =
   /** Back to the household he left, with the credential he was given. */
   | { type: "return"; credential: string }
   | { type: "claim"; name: string; household: string }
+  | { type: "effort"; effort: Effort }
+  | { type: "speed"; speed: Speed }
   | { type: "walk"; round: number; from: number; to: number }
   /** By the arrow he stands on, to the province it points to. */
   | { type: "travel"; round: number; from: number }
@@ -352,6 +382,7 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   /** The player's own, or else the first. */
   lord: LordView; lords: LordView[];
   round: number; year: number; turn: number; turns: number; over: boolean; tier: 1 | 2;
+  clock?: CampaignClock & { running: boolean };
   /** Of every household there has been. */
   names: Record<string, string>;
   /** The round that orders are for: the next one while this one waits for a challenge or a war. */
@@ -361,6 +392,7 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   households: HouseholdView[];
   /** Whoever has a household. */
   own?: { household: string; skills: Skills; order?: Order;
+    estate?: Estate & { home: boolean; decreeUsed: boolean; yields: Partial<Effort> };
     /** With the honor each brings him at home. */
     family: (Relative & { honor: number })[];
     /** Those of other families who are in his hands, and what each counts for his rank. */
@@ -384,7 +416,7 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     fight?: string;
     /** What a duel costs whoever flees from it, and teaches its winner. */
     stakes: { flight: number; lesson: number } };
-  /** Until the AI decides for whoever has not. Null: nobody has decided yet. */
+  /** Milliseconds to the next season or the deadline for an answer, if running. */
   remaining: number | null;
   news: News[] };
 export type CampaignReply = CampaignView

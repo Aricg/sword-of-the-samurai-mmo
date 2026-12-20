@@ -37,12 +37,11 @@ try {
   const bunHouse = (await state(bun)).own!.household, free = (await state(aki)).households.find(h => !h.player)!.id;
   await aki.locator(`#campaign-gates [value="${free}"]`).click();
   await choose(aki, "visit " + free);
-  await choose(bun, "rest");
   // (an AI may be out itself, or start a war of its own: the seed is one where neither happens)
   await aki.locator("#campaign-risk").getByText("A raid is a battle").waitFor();
   await aki.screenshot({ path: shots + "/raid-estate.png" });
   await choose(aki, "raid " + free);
-  await choose(bun, "rest");
+  await aki.click('#campaign-speed [value="4"]');
   await bun.locator("#campaign-rising").waitFor();
   await aki.locator("#campaign-status").getByText("choosing their sides").waitFor();
   await bun.screenshot({ path: shots + "/raid-choose.png" });
@@ -61,7 +60,7 @@ try {
   await aki.locator("#campaign-messages").getByText("beat your men back").waitFor();
   await aki.screenshot({ path: shots + "/raid-over.png" });
   const { own, round, war, households } = await state(aki), me = households.find(h => h.id === own!.household)!;
-  assert.deepEqual([round, war, me.host, bunHouse === me.id], [2, undefined, me.id, false]);
+  assert.deepEqual([round, war, me.host, bunHouse === me.id], [1, undefined, me.id, false]);
   assert.deepEqual(errors, []);
   console.log("The raid passed.");
 } finally {

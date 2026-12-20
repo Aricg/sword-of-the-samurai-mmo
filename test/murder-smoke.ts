@@ -39,12 +39,10 @@ try {
   await choose(aki, "visit " + free);
   await bun.locator(`#campaign-gates [value="${free}"]`).click();
   await choose(bun, "visit " + free);
-  await choose(cho, "rest");
   await aki.locator("#campaign-risk").getByText("To murder him").waitFor();
   await aki.screenshot({ path: shots + "/murder-estate.png" });
   await choose(aki, "assassinate " + free);
-  await choose(bun, "rest");
-  await choose(cho, "rest");
+  await aki.click('#campaign-speed [value="4"]');
   await bun.locator("#campaign-rising").getByText("has come to murder").waitFor();
   await bun.screenshot({ path: shots + "/murder-choose.png" });
   await bun.click("#campaign-stand-defense");
@@ -67,7 +65,7 @@ try {
   await cho.locator("#campaign-messages").getByText(killer.name + " " + killer.character + " was cut down at night").waitFor();
   await cho.screenshot({ path: shots + "/murder-over.png" });
   const now = await state(aki);
-  assert.deepEqual([now.round, now.war, now.households.find(h => h.id === killer.id)!.character !== killer.character], [2, undefined, true]);
+  assert.deepEqual([now.round, now.war, now.households.find(h => h.id === killer.id)!.character !== killer.character], [1, undefined, true]);
   assert.deepEqual(errors, []);
   console.log("The murder passed.");
 } finally {

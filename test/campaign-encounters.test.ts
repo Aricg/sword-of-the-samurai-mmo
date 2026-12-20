@@ -158,7 +158,7 @@ test("three fights a season, none for somebody who is gone, and one that breaks 
   for (const foe of foes) assert.equal(gangs[foe] === undefined, ["swordsman", "brothers", "monk"].includes(foe));
 });
 
-test("the season waits for a fight on the road, and then for its traveller", async () => {
+test("the season pauses for a fight on the road and resumes afterwards", async () => {
   const { world } = meeting("thieves"), file = join(mkdtempSync(join(tmpdir(), "opensamurai-")), "road.json");
   const keys = ["house-3", "house-4"].map(h => claim(world, h, h)).map(c => typeof c === "string" ? "" : c.credential);
   const own = [a, b].map(h => { const c = claim(world, "x", h); assert.equal(typeof c, "string"); return c; });
@@ -179,8 +179,7 @@ test("the season waits for a fight on the road, and then for its traveller", asy
   const errors = console.error;
   console.error = () => {};
   try {
-    const [aki, ...others] = [c.credential, ...keys].map(enter);
-    for (const p of others) p.seat.receive({ type: "order", round: 0, order: { action: "rest" } });
+    const [aki] = [c.credential, ...keys].map(enter);
     assert.ok(aki.now.remaining !== null);
     aki.seat.receive({ type: "face", round: 0, fight: true });
     // (there is no game here: the fight breaks down three times, and nothing comes of it)

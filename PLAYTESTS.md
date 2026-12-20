@@ -10,7 +10,7 @@ These questions need a person or a second computer. See [how to play with others
 
 ## Does it feel right?
 
-- **Waiting.** The countdown of a round and for an answer (90 s) and the wait for an absent player (60 s) are guesses.
+- **Pace.** Does a 12-second season leave enough time to travel and manage the estate? Can players agree on a shared speed? The answer deadline (90 s) and the wait for an absent player (60 s) are guesses.
 - **Raids.** The AI starts about 14 in a campaign. Each asks every player for a side and can stop the round for 90 s.
 - **The castle.** Nobody knows whether an attack on the lord can be won. He has 122 men, and a young samurai about 30. Play it before
   changing any number, and before an AI household may defend the lord in person.

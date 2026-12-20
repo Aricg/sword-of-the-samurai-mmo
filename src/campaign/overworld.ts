@@ -45,7 +45,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   const portrait = el("portrait") as HTMLCanvasElement;
   const held = new Set<string>(), figures = new Map<string, Figure>();
   let map: ProvinceMap, art: ReturnType<typeof artwork>, state: CampaignView, mine: HouseholdView | undefined;
-  let active = false, path: number[] = [], hover: number | undefined, pending = false;
+  let active = false, path: number[] = [], hover: number | undefined;
+  let pending: Extract<CampaignMessage, { type: "walk" | "travel" }> | undefined;
   let tap: string | undefined;
   let frame = 0, next = 0, notice = "", labels = "", timer = 0, departure = 0, homing = false;
   const signs = new Map<HTMLButtonElement, { x: number; y: number; w: number; h: number }>();
@@ -78,6 +79,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       (company.length ? "   /   You meet " + names(company) : path.length ? "   →   " + describe(path.at(-1)!) :
         passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
     el("directions").textContent = !mine ? "Choose a household to take the road." : state.over ? "The reign has ended." :
+      state.clock?.speed === 0 ? "Resume the campaign clock to travel." :
       state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
       state.own?.met ? "Somebody is in your way. Fight, or walk on." :
       notice || (path.length ? (homing ? "Walking home" : "Walking") + " · Esc to stop" : exit ? "Space or a click here to travel to " + exit.province + " · Arrows to walk on" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
@@ -224,9 +226,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       if (!exitHere()) notice = "The way is blocked.";
       return caption();
     }
-    pending = true;
     notice = "";
-    send({ type: "walk", from, to, round: state.planning });
+    send(pending = { type: "walk", from, to, round: state.planning });
   }
   function travel() {
     if (!walking() || pending || !exitHere()) return;
@@ -235,8 +236,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     homing = on;
     const wait = next - performance.now();
     if (wait > 0) { departure = window.setTimeout(travel, Math.ceil(wait)); return; }
-    pending = true;
-    send({ type: "travel", from: here(), round: state.planning });
+    send(pending = { type: "travel", from: here(), round: state.planning });
   }
   /** The next stretch of the way home: to the arrow of the province before it, over the border, or to his own gate. */
   function onward() {
@@ -320,18 +320,24 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       path = [];
       hover = undefined;
       next = 0;
-      pending = false;
+      pending = undefined;
       document.getElementById("campaign")!.classList.add("mapped");
       el("province").hidden = false;
     },
-    cancel() { pending = false; stop(); },
+    cancel() { pending = undefined; stop(); },
     update(s: CampaignView, enabled: boolean) {
       if (!map) return;
       const last = state, previous = mine, before = nearby().map(h => h.id);
       state = s;
       mine = s.households.find(h => h.id === s.own?.household);
       active = enabled;
-      if (!walking() || last?.planning !== s.planning || previous?.id !== mine?.id) { pending = false; stop(); }
+      if (!walking() || previous?.id !== mine?.id || previous?.gate !== mine?.gate) {
+        pending = undefined;
+        stop();
+      } else if (pending && pending.round !== s.planning && pending.from === here()) {
+        // The season ended in transit. The host rejects the old round, so retry this same step.
+        send(pending = { ...pending, round: s.planning });
+      }
       const now = performance.now(), seen = shown();
       for (const id of figures.keys()) if (!seen.some(h => h.id === id)) figures.delete(id);
       for (const h of seen) {
@@ -349,7 +355,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
         const dx = old ? Math.sign(col(cell)-col(old.cell)) : 0, dy = old ? Math.sign(row(cell)-row(old.cell)) : 0;
         figures.set(h.id, { ...p, cell, time, since: now, from: time && old ? { x:old.x, y:old.y } : p, direction: directions[(dy+1)*3+dx+1] });
         if (mine === h && moved) {
-          pending = false;
+          pending = undefined;
           next = now + time;
           if (held.size && g && gateAt(map, old.cell) !== g) stop();
         }

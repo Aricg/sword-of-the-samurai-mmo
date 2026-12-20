@@ -3,7 +3,7 @@ import "./home.css";
 import { joinEncounter } from "./client.ts";
 import { overworld } from "./overworld.ts";
 import type { EncounterState } from "./protocol.ts";
-import { actions, campaignFightPath, campaignPath, sameOrder, type Action, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Kin, type News, type Order, type Person, type Skills, type Stand } from "./world.ts";
+import { allocate, balanced, campaignFightPath, campaignPath, sameOrder, speeds, tasks, type Action, type Effort, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Kin, type News, type Order, type Person, type Skills, type Stand } from "./world.ts";
 
 const el = (id: string) => document.getElementById("campaign-" + id)!;
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = "", ...children: Node[]) {
@@ -14,10 +14,9 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", classNam
   return e;
 }
 
-const labels: Record<Action, string> = { recruit: "Recruit men", kenjutsu: "Practice kenjutsu", drill: "Drill your army",
-  give: "Give land to the peasants", rents: "Raise their rents", rest: "Do nothing" };
-const closed: Record<Action, string> = { recruit: "your land feeds no more", kenjutsu: "you have nothing left to learn", drill: "you have nothing left to learn",
-  give: "you have too little", rents: "not possible now", rest: "" };
+const labels: Record<Exclude<Action, "rest">, string> = { recruit: "Recruit men", kenjutsu: "Practice kenjutsu", drill: "Drill your army",
+  give: "Give land to the peasants", rents: "Raise taxes" };
+const closed = { give: "too little land", rents: "not possible now" };
 /** Whom he meets, after RP's own windows (0xF1 to 0xFA): how it begins, what fighting them means, and what they are called in the news. */
 const meetings: Record<Foe, [title: string, deed: string, name: string]> = {
   thieves: ["Thieves on the road show you no respect", "Draw your sword in the defense of honor", "a band of thieves"],
@@ -82,6 +81,90 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     turnTo(to, true);
   };
 
+  const pace = speeds.map(speed => {
+    const button = make("button", speed ? speed + "×" : "Pause");
+    button.value = String(speed);
+    button.title = speed ? "Set the shared clock to " + speed + "×" : "Pause the campaign for everyone";
+    button.onclick = () => send({ type: "speed", speed });
+    el("speed").append(button);
+    return { button, speed };
+  });
+  const season = el("season") as HTMLProgressElement;
+  const balance = el("balance") as HTMLButtonElement;
+  balance.title = "Divide effort evenly among tasks that can still improve";
+  balance.onclick = () => send({ type: "effort", effort: balanced(state!.own!.estate!.yields) });
+  // Keep these elements in place through map and clock updates, including mid-drag.
+  let draft: Effort | undefined;
+  const sliders = tasks.map(task => {
+    const input = make("input"), label = make("label", labels[task]), percent = make("output");
+    const bar = make("progress"), detail = make("small");
+    input.type = "range";
+    input.id = label.htmlFor = "campaign-" + task;
+    input.min = "0";
+    input.max = "100";
+    bar.setAttribute("aria-label", labels[task] + " progress");
+    input.oninput = () => {
+      draft = allocate(state!.own!.estate!.effort, task, input.valueAsNumber);
+      updateTime();
+    };
+    input.onchange = () => {
+      if (draft) send({ type: "effort", effort: draft });
+      draft = undefined;
+    };
+    el("sliders").append(make("div", "", "estate-task", label, input, percent, bar, detail));
+    return { task, input, percent, bar, detail };
+  });
+  function showClock() {
+    const { own, clock, over } = state!, estate = own?.estate;
+    el("clock").hidden = !clock || over;
+    el("speed").hidden = !own;
+    el("estate").hidden = !estate || over;
+    if (!connected || !estate) draft = undefined;
+    if (!clock || over) return;
+    for (const { button, speed } of pace) {
+      button.disabled = !connected || !own;
+      button.ariaPressed = String(speed === clock.speed);
+    }
+    if (estate) {
+      const idle = tasks.reduce((sum, task) => sum + (estate.yields[task] ? 0 : estate.effort[task]), 0);
+      const full = !Object.keys(estate.yields).length;
+      balance.disabled = !connected || full;
+      for (const { input } of sliders) input.disabled = !connected;
+      el("production").textContent = !estate.home ? "No production until you return home." :
+        full ? "All three tasks have reached their limits." :
+        idle ? idle + "% idle. Balance to reassign effort." :
+        !clock.running ? "Work resumes with the campaign clock." : "Divide 100% among the three tasks.";
+      el("decrees").hidden = !estate.home;
+      el("decrees").textContent = estate.decreeUsed ? "Land or taxes · Available next season" : "Land or taxes · Once per season";
+    }
+    updateTime();
+  }
+  /** Animate only the display. The host applies every gain and owns the time remaining. */
+  function updateTime() {
+    const { clock, own, over } = state!;
+    if (!clock || over) return;
+    const { running, speed, elapsed } = clock;
+    const left = running && deadline !== undefined ? Math.max(0, deadline - Date.now()) : 0;
+    const delta = running ? Math.max(0, clock.season - elapsed - left * speed) : 0;
+    season.max = clock.season;
+    season.value = elapsed + delta;
+    const time = running ? Math.ceil(left / 1000) + "s left" : "Paused";
+    if (el("time").textContent !== time) el("time").textContent = time;
+    const estate = own?.estate;
+    if (!estate) return;
+    for (const { task, input, percent, bar, detail } of sliders) {
+      const share = (draft ?? estate.effort)[task], gain = estate.yields[task];
+      if (input.valueAsNumber !== share) input.valueAsNumber = share;
+      if (percent.value !== share + "%") percent.value = input.ariaValueText = share + "%";
+      bar.max = clock.season * 100;
+      bar.value = estate.progress[task] + (estate.home && gain ? delta * estate.effort[task] : 0);
+      const seconds = running && estate.home && share ? Math.ceil((bar.max - bar.value) / share / speed / 1000) : 0;
+      const skill = { recruit: gain === 1 ? "troop" : "troops", kenjutsu: "swordsmanship", drill: "generalship" }[task];
+      const preview = gain ? "+" + gain + " " + skill + (seconds ? " in " + seconds + "s" : "") : "At limit";
+      if (detail.textContent !== preview) detail.textContent = preview;
+    }
+  }
+
   /** The address is this player's from now on: a reload brings him back. */
   function remember(who: string) {
     name = who;
@@ -95,14 +178,16 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const option = (order: Order) => own!.options.find(o => sameOrder(o.order, order));
     const rows: { order: Order | "return"; label: string; detail: string }[] = [];
     const mapped = own!.canWalk !== undefined;
-    if (option({ action: "home" })) rows.push({ order: { action: "home" }, label: mapped ? mine.castle ? "Enter your castle" : "Enter your estate" : "Ride home", detail: "1 season" });
-    if (!home) rows.push({ order: { action: "rest" }, label: "Wait here", detail: "" });
+    if (option({ action: "home" })) rows.push({ order: { action: "home" }, label: mapped ? mine.castle ? "Enter your castle" : "Enter your estate" : "Ride home", detail: mapped ? "" : "at season’s end" });
     // (no order, only a walk: he is asked at his gate whether to go in)
     if (mapped && !home && !option({ action: "home" })) rows.push({ order: "return", label: "Return home", detail: "walk to your own gate" });
     if (option({ action: "usurp" })) rows.push({ order: { action: "usurp" }, label: "Take Lord " + state!.lord.name + "’s place by force", detail: "all your men, and your life" });
-    else if (home) for (const action of actions) {
+    else if (home) for (const action of ["give", "rents"] as const) {
       const o = option({ action });
-      rows.push({ order: { action }, label: labels[action], detail: o ? changes(o.change) : own!.travelled ? "you spent this season on the road" : closed[action] });
+      const blocked = state!.clock?.speed && !state!.clock.running;
+      const reason = own!.estate?.decreeUsed || own!.travelled ? "next season" : own!.order ? "order pending" :
+        blocked ? "unavailable now" : closed[action];
+      rows.push({ order: { action }, label: labels[action], detail: o ? changes(o.change) : reason });
     }
     const bride = own!.bride, suit = option({ action: "court" }), heir = own!.family.find(r => r.heir), leave = option({ action: "retire" });
     if (bride && suit) rows.push({ order: suit.order, label: "Ask for the bride’s hand", detail: "if nobody of higher rank does: " + changes(suit.change) });
@@ -136,9 +221,9 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const visits: typeof rows = [];
     for (const h of others) {
       const o = h.id !== state!.lord.id && option({ action: "visit", target: h.id });
-      if (o) visits.push({ order: o.order, label: mapped ? "Enter " + (h.castle ? state!.lords.find(l => l.id === h.id)!.seat : "the " + h.name + " estate") : "Ride to " + family(h), detail: h.host === h.id ? "1 season" : "away · 1 season" });
+      if (o) visits.push({ order: o.order, label: mapped ? "Enter " + (h.castle ? state!.lords.find(l => l.id === h.id)!.seat : "the " + h.name + " estate") : "Ride to " + family(h), detail: [h.host !== h.id && "away", !mapped && "at season’s end"].filter(Boolean).join(" · ") });
     }
-    if (option({ action: "visit", target: state!.lord.id })) visits.push({ order: { action: "visit", target: state!.lord.id }, label: mapped ? "Enter " + state!.lord.seat : "Ride to Lord " + state!.lord.name, detail: "1 season" });
+    if (option({ action: "visit", target: state!.lord.id })) visits.push({ order: { action: "visit", target: state!.lord.id }, label: mapped ? "Enter " + state!.lord.seat : "Ride to Lord " + state!.lord.name, detail: mapped ? "" : "at season’s end" });
     // (at home its own keys come first: below a castle the neighbours' doors are always open)
     if (mapped && mine.cell !== undefined) rows.unshift(...visits);
     else rows.push(...visits);
@@ -306,7 +391,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
           : n.won === null ? "Nobody won." : people[+n.won] + " " + fate[n.fates[+n.won]] + ".");
       }
       case "acted": return who + " " + { recruit: "recruited " + n.amount + (n.amount === 1 ? " man." : " men."), kenjutsu: "practiced kenjutsu.",
-        drill: "drilled the army.", give: "gave land to the peasants.", rents: "raised the peasants’ rents.", rest: "did nothing." }[n.action];
+        drill: "drilled the army.", give: "gave land to the peasants.", rents: "raised taxes.", rest: "did nothing." }[n.action];
     }
   }
   const changes = (change: Partial<Skills>) =>
@@ -321,10 +406,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const left = deadline === undefined ? "" : " " + Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) + " s";
     if (state!.challenge || state!.war || state!.bargain) return progress(state!, left, own ? " You can plan the next season." : "");
     if (state!.encounter) return progress(state!, left);
-    const waiting = households.filter(h => h.player && !h.decided && !h.covered && h.id !== own?.household);
-    if (own && !own.order) return left ? "The others are waiting for you:" + left : "Decide what to do this season.";
-    if (waiting.length) return "Waiting for " + waiting.map(h => h.player + (h.here ? "" : " (away)")).join(" and ") + (left ? ":" + left : ".");
-    return own ? "The season passes." : "";
+    if (!own) return state!.clock?.running ? "The campaign is in progress." : "The campaign is paused.";
+    if (!state!.clock?.speed) return "Campaign paused for everyone. Choose a speed to resume.";
+    if (own.order) return "Order set for season’s end. Select it again to cancel.";
+    return own.estate?.home ? "Leaving home pauses estate work." : "Away from home · Estate production stopped.";
   }
   /** How far an affair is. `left`: the time for what it waits for, of his own only. */
   function progress({ challenge, war, bargain, encounter }: AffairView, left = "", plan = ""): string {
@@ -408,6 +493,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     el("title").textContent = here + " Province";
     el("date").textContent = "Year " + year + ", season " + turn + " of " + turns + (mine?.castle ? " · lord of " : " · under Lord " + lord.name + " of ") + lord.seat;
     el("status").textContent = status();
+    showClock();
     el("elsewhere").textContent = state!.over ? "" : state!.elsewhere.map(a => "Meanwhile: " + progress(a)).join(" ");
     el("own").hidden = el("turn").hidden = el("release").hidden = !own;
     el("claim").hidden = !!own || state!.over;
@@ -426,7 +512,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         bar.style.setProperty("--of", own.skills[s] / 1.28 + "%");
         return [make("dt", label), bar, make("dd", String(own.skills[s]))];
       }));
-      el("question").textContent = state!.over ? "The campaign is over" : own.order ? "You have decided" : state!.planning > state!.round ? "Next season" :
+      el("question").textContent = state!.over ? "The campaign is over" : own.order ? "Order for season’s end" : state!.planning > state!.round ? "Next season" :
         mine.cell !== undefined ? own.options.some(o => o.order.action === "challenge") ? "Meeting on the road" : here !== province ? "In " + here + " Province" : "On the road" :
         mine.host === mine.id ? mine.castle ? "At your castle" : "At your estate" : location(mine);
       const { insulted, stakes } = own, loss = insulted ? changes(insulted.refusal) || "nothing left to lose" : "";
@@ -461,7 +547,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         el("strangers").textContent = by ? by + " faces " + name + " and asks for your help" : title;
         el("danger").textContent = (duel ? "The fourth wound kills" + (met.foe === "brothers" ? ", and you take your wounds from one duel into the next. " : ". ")
           : "The second wound kills. " + (met.foe === "pirates" ? "Their leader wants a duel after that. " : "")) +
-          "If you fall, " + successor() + " takes over the house. Whoever flees loses " + stakes.flight + " honor and " + stakes.lesson + " swordsmanship. A fight on the road takes up your season: you can still enter an estate, but do nothing at home." +
+          "If you fall, " + successor() + " takes over the house. Whoever flees loses " + stakes.flight + " honor and " + stakes.lesson + " swordsmanship. After a road fight you can still travel and train, but other orders wait until next season." +
           (helper ? " " + helper + " is beside you, and is asked to help." : "");
         el("fight").firstChild!.textContent = by ? "Fight beside him" : deed;
         el("fight").querySelector("small")!.textContent = "if you win: Honor +" + met.gain + ", Swordsmanship +" + stakes.lesson * (met.foe === "brothers" ? 3 : met.foe === "pirates" ? 2 : 1);
@@ -553,8 +639,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     el("households").replaceChildren(...groups.filter(g => g.members.length).flatMap(g => [...g.title ? [make("li", g.title, "lord")] : [],
       ...g.members.sort((a, b) => a.rank - b.rank).map(h => {
       const item = make("li", "", h === mine ? "own" : "",
-        make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over ? h.decided ? "decided" : "deciding" : ""),
-        make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : h.covered ? ", away: the AI decides" : ", away")) + " · " +
+        make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over && h.decided ? "order set" : ""),
+        make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : ", offline")) + " · " +
           (h.cell !== undefined ? "travelling" : !h.host ? "in another province" : h.host === h.id ? "at home" : "visiting " + place(location(h))) + " · " + h.years + " years" + (h.married ? ", married" : "") + (h.heir ? ", has an heir" : "")));
       item.style.setProperty("--sash", field.colour(h.look));
       return item;
@@ -562,7 +648,12 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     el("messages").replaceChildren(...[...news].reverse().map(n => make("li", "", n.household === own?.household ? "own" : "",
       make("time", Math.floor(n.round / turns) + 1 + "." + (n.round % turns + 1) + " "), document.createTextNode(told(n)))));
   }
-  setInterval(() => { if (state && connected) el("status").textContent = status(); }, 1000);
+  setInterval(() => {
+    if (!state || !connected || page.hidden) return;
+    updateTime();
+    const line = status();
+    if (el("status").textContent !== line) el("status").textContent = line;
+  }, 150);
 
   const url = new URL(campaignPath, location.href);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -587,6 +678,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (reply.type === "welcome") return stored.set(keyOf(state!.world, name), secret = reply.credential);
       if (reply.type === "refused") {
         field.cancel();
+        showClock();
         if (reply.forget) {
           secret = null;
           stored.forget(keyOf(state!.world, name));

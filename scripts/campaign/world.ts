@@ -2,7 +2,7 @@
 // of connections, clocks or files (campaign-room.ts, save.ts), and all its chance comes from the world's seed.
 import { createHash, randomBytes } from "node:crypto";
 import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
-import { actions, advantages, terms, warSteps, type Abduction, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Encounter, type Foe, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Terms, type War, type World } from "../../src/campaign/world.ts";
+import { actions, advantages, balanced, tasks, terms, warSteps, type Abduction, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
 import { canStep, duration, exitAt, gateAt, near, seatOf, terrain, type Roads } from "../../src/campaign/travel.ts";
 import { assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
@@ -131,6 +131,7 @@ export function claim(world: World, name: string, household: string): { player: 
   const credential = randomBytes(24).toString("base64url"), player = randomBytes(8).toString("hex");
   world.players[player] = { name, key: hash(credential) };
   world.households[household].player = player;
+  if (world.clock) prepareEstate(world, household);
   const c = head(world, household);
   if (c.walk) delete c.walk.to;
   tell(world, { kind: "claimed", household, player: name });
@@ -147,6 +148,7 @@ export function release(world: World, player: string): string | void {
   }
   tell(world, { kind: "released", household, player: world.players[player].name });
   delete world.households[household].player;
+  delete world.households[household].estate;
   const c = head(world, household);
   delete c.walk?.foe;
   if (c.walk) {
@@ -179,6 +181,67 @@ const prey = (world: World, household: string, target: string, what: Abduction) 
   what === "kidnap" ? firstOfKin(head(world, target)) : firstOfKin(head(world, household), target);
 const inHouse = (world: World, household: string) => !head(world, household).walk && head(world, household).at === homeOf(world, household);
 const homeOf = (world: World, household: string) => officeOf(world, household).seat;
+
+const isTask = (action: Order["action"]): action is Task => tasks.some(t => t === action);
+const zeroProgress = (): Effort => ({ recruit: 0, kenjutsu: 0, drill: 0 });
+const skillFor = { recruit: "troops", kenjutsu: "swordsmanship", drill: "generalship" } as const;
+function yields(c: Character): Partial<Effort> {
+  const gains: Partial<Effort> = {};
+  for (const task of tasks) {
+    const after = perform(c, task), skill = skillFor[task];
+    if (after) gains[task] = after[skill] - c[skill];
+  }
+  return gains;
+}
+function prepareEstate(world: World, household: string) {
+  const house = world.households[household];
+  if (house.estate) return;
+  const pending = world.orders[household]?.action;
+  // An old training order becomes the initial allocation. Already frozen orders finish as issued.
+  const effort = pending && isTask(pending) ? { ...zeroProgress(), [pending]: 100 } : balanced(yields(head(world, household)));
+  if (pending && (isTask(pending) || pending === "rest")) delete world.orders[household];
+  house.estate = { effort, progress: zeroProgress() };
+}
+/** Start or resume without counting time spent offline. */
+export function startClock(world: World, season: number) {
+  world.clock ??= { season, elapsed: 0, speed: 1 };
+  for (const [h, house] of Object.entries(world.households)) if (house.player) prepareEstate(world, h);
+}
+
+/** Only count work actually done at home. A job may finish between seasons or span many of them. */
+function* working(world: World) {
+  for (const [household, { estate }] of Object.entries(world.households)) {
+    if (!estate || !inHouse(world, household)) continue;
+    const c = head(world, household);
+    for (const task of tasks) {
+      const share = estate.effort[task];
+      if (share && perform(c, task)) yield { household, c, task, share, progress: estate.progress };
+    }
+  }
+}
+/** Simulated milliseconds to the next completion or season boundary. */
+export function nextChange(world: World) {
+  const { season, elapsed } = world.clock!;
+  let left = season - elapsed;
+  for (const { task, share, progress } of working(world))
+    left = Math.min(left, Math.ceil((season * 100 - progress[task]) / share));
+  return left;
+}
+/** Charge the old allocation and location before changing either. Never cross a season in one step. */
+export function elapse(world: World, milliseconds: number) {
+  const clock = world.clock!;
+  if (world.over || world.resolving || world.affairs.length || !clock.speed) return;
+  const delta = Math.min(milliseconds * clock.speed, clock.season - clock.elapsed);
+  if (delta <= 0) return;
+  clock.elapsed += delta;
+  for (const { household, c, task, share, progress } of working(world)) {
+    progress[task] += delta * share;
+    if (progress[task] < clock.season * 100) continue;
+    progress[task] -= clock.season * 100;
+    work(world, household, task);
+    if (!perform(c, task)) progress[task] = 0;
+  }
+}
 const gateTo = ({ gate }: World["holdings"][string]) => gate;
 /** The gate on the map by which a household's home is entered. */
 export const gateOf = (world: World, household: string) => gateTo(world.holdings[homeOf(world, household)]);
@@ -203,7 +266,7 @@ export function meet(world: World, a: string, b: string) {
   return !!one && !!other && one.province === other.province && near(one.cell, other.cell);
 }
 export function canWalk(world: World, household: string) {
-  return !world.over && !world.orders[household] && !world.resolving?.left.includes(household) &&
+  return !world.over && world.clock?.speed !== 0 && !world.orders[household] && !world.resolving?.left.includes(household) &&
     !world.affairs.some(a => reserved(world, a).includes(household));
 }
 /** Accept one adjacent step, never a client-supplied position or holding. `roads`: of the province he is in. */
@@ -284,6 +347,13 @@ function arrive(world: World, household: string, to: string) {
 /** The old order format remains useful for saves and hosts without game data. On a map, enter only at a gate. */
 export function offered(world: World, household: string, order: Order, roads?: Roads) {
   const c = head(world, household);
+  if (world.clock) {
+    if (isTask(order.action) || order.action === "rest") return false;
+    if (order.action === "give" || order.action === "rents") {
+      if (world.households[household].decree === world.round || world.resolving || world.affairs.length || world.orders[household]) return false;
+    }
+    if (roads && (order.action === "home" || order.action === "visit") && !canWalk(world, household)) return false;
+  }
   if (roads && (order.action === "visit" || order.action === "home") && !c.walk) {
     // (from one house below a castle to another there is no way to walk)
     const to = "target" in order ? order.target : household;
@@ -322,10 +392,19 @@ export function open(world: World, household: string, order: Order, round = worl
 }
 /** The round that orders are for now. */
 export const planning = (world: World) => world.round + +!!world.resolving;
-/** His decision for the round being planned, which he can change or take back until it begins. */
-export function order(world: World, household: string, order: Order | null) {
+/** Gate entry and decrees are immediate. Other orders may be withdrawn until the season ends. */
+export function order(world: World, household: string, order: Order | null, roads?: Roads) {
+  if (world.clock && order && !offered(world, household, order, roads)) return false;
   const c = head(world, household);
   if (c.walk && world.households[household].player) delete c.walk.to;
+  if (world.clock && order) {
+    if (order.action === "give" || order.action === "rents") {
+      world.households[household].decree = world.round;
+      return work(world, household, order.action);
+    }
+    if (roads && (order.action === "home" || order.action === "visit"))
+      return arrive(world, household, "target" in order ? order.target : household);
+  }
   if (order) world.orders[household] = order;
   else delete world.orders[household];
 }
@@ -389,7 +468,7 @@ function touches(world: World, household: string, order?: Order): string[] {
   };
   if (order) aim(order);
   // (as in act())
-  if (!order || (!open(world, household, order) && head(world, household).at === homeOf(world, household))) aim(steward(world, household));
+  if (!world.households[household].estate && (!order || (!open(world, household, order) && head(world, household).at === homeOf(world, household)))) aim(steward(world, household));
   return touched;
 }
 
@@ -423,6 +502,8 @@ function act(world: World, household: string, order?: Order, roads?: Roads) {
     order = !c.walk && c.at === homeOf(world, household) ? undefined : { action: "rest" };
   }
   if (!order) {
+    // Standing work has already accrued. Never send an idle player home or choose an extra action.
+    if (world.households[household].estate) return;
     order = steward(world, household);
     if (player) tell(world, { kind: "covered", household, private: true });
   }
@@ -447,7 +528,10 @@ function act(world: World, household: string, order?: Order, roads?: Roads) {
     return tell(world, { kind: "courted", household, private: true });
   }
   if (order.action === "retire") return succeed(world, household, true);
-  const { action } = order, after = perform(c, action)!, amount = action === "recruit" ? after.troops - c.troops : undefined;
+  work(world, household, order.action);
+}
+function work(world: World, household: string, action: typeof actions[number]) {
+  const c = head(world, household), after = perform(c, action)!, amount = action === "recruit" ? after.troops - c.troops : undefined;
   Object.assign(c, after);
   // RP announces a rival's recruits, gifts and rents to the player, and never his training.
   tell(world, { kind: "acted", household, action, amount, private: ["kenjutsu", "drill", "rest"].includes(action) });
@@ -755,6 +839,8 @@ function succeed(world: World, household: string, retires = false) {
   Object.values(world.offices).find(o => o.holder === character)!.holder = id;
   tell(world, { kind: retires ? "retired" : "succeeded", household, by: world.characters[id].name, ...heir && !retires && { heir: true } });
   world.households[household].character = id;
+  const estate = world.households[household].estate;
+  if (estate) estate.progress = zeroProgress();
   for (const b of world.brides) b.suitors = b.suitors.filter(h => h !== household);
   if (heir) return;
   world.ties = world.ties.filter(t => t.from !== household && t.to !== household);
@@ -1316,6 +1402,7 @@ function pass(world: World) {
     if (playing.has(c.household)) Object.assign(c, grow(c, c.age));
   }
   world.round++;
+  if (world.clock) world.clock.elapsed = 0;
   if (world.tier === 2) {
     const now = reignOf(world), [household] = lords(world);
     if (now === lasted[0]) return;
@@ -1442,6 +1529,7 @@ export function view(world: World, player: string | undefined, here: (player: st
   };
   return {
     type: "state", world: world.id, province: world.province, here: where, round: world.round, over: world.over, tier: world.tier, names: Object.fromEntries(Object.entries(world.households).map(([id, h]) => [id, h.name])), remaining, planning: planning(world),
+    ...world.clock && { clock: { ...world.clock, running: remaining !== null && !world.affairs.length && !world.resolving && !world.over && !!world.clock.speed } },
     ...affair && told(affair), elsewhere: world.affairs.filter(a => a !== affair).map(told),
     year: Math.floor(world.round / roundsInYear) + 1, turn: world.round % roundsInYear + 1, turns: roundsInYear,
     lord: realm.find(l => l.id === served)!, lords: realm,
@@ -1455,6 +1543,7 @@ export function view(world: World, player: string | undefined, here: (player: st
         advantage: p ? undefined : h.advantage };
     }),
     own: own && c ? { household: own, skills: skillsOf(c), order: world.orders[own], family: c.family.map(r => ({ ...r, honor: worth(r) })),
+      ...world.households[own].estate && { estate: { ...world.households[own].estate!, home: inHouse(world, own), decreeUsed: world.households[own].decree === world.round, yields: yields(c) } },
       hostages: houses.flatMap(household => head(world, household).family.filter(r => r.held === own).map(r => ({ ...kin(r), household, worth: hostageWorth(r) }))),
       ...bride && { bride: { honor: bride.honor, dowry: bride.dowry, rounds: bride.until - world.round } },
       ...roads && { canWalk: canWalk(world, own) },

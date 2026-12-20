@@ -67,7 +67,7 @@ try {
   await tab(cho, "orders").click();
   await tab(aki, "orders").click();
   await choose(aki, "kidnap house-2");
-  await choose(cho, "rest");
+  await aki.click('#campaign-speed [value="4"]');
   await cho.locator("#campaign-status").getByText("Something is stirring").waitFor();
   assert.equal((await state(cho)).war!.aggressor, undefined);
   await aki.locator("#fight-ready").waitFor();

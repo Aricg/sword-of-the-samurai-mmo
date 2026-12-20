@@ -3,18 +3,18 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { afterEach, test } from "node:test";
 import { WebSocket } from "ws";
 import { campaignRoom, validCampaignMessage, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
 import type { FightGame } from "../scripts/fight-engine.mjs";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
-import { createWorld } from "../scripts/campaign/world.ts";
+import { claim, createWorld, order } from "../scripts/campaign/world.ts";
 import { atlas, provinceMaps, type Atlas } from "../scripts/campaign/map.ts";
 import type { ProvinceMap } from "../src/campaign/travel.ts";
-import type { CampaignMessage, CampaignReply, CampaignView, Order } from "../src/campaign/world.ts";
+import { allocate, balanced, tasks, type CampaignMessage, type CampaignReply, type CampaignView, type Order } from "../src/campaign/world.ts";
 
 const rooms: CampaignRoom[] = [];
-after(() => { for (const room of rooms) room.close(); });
+afterEach(() => { for (const room of rooms.splice(0)) room.close(); });
 const dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
 const long = { turn: 60_000, answer: 60_000, grace: 60_000 };
 const noGame = (): never => { throw new Error("no game"); };
@@ -36,7 +36,7 @@ function enter(room: CampaignRoom) {
       seat.receive({ type: "claim", name, household });
       return last("welcome")!.credential;
     },
-    decide(order: Order["action"] | Order | null = "rest") {
+    decide(order: Order["action"] | Order | null) {
       seat.receive({ type: "order", round: last("state")!.planning, order: typeof order === "string" ? { action: order } as Order : order });
     },
     leave() {
@@ -47,8 +47,9 @@ function enter(room: CampaignRoom) {
 }
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead", { skip: !existsSync("OpenSamurai-data/RP.CAT") }, async () => {
+test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead", { skip: !existsSync("OpenSamurai-data/RP.CAT") }, async t => {
   const maps = await provinceMaps("OpenSamurai-data", "Omi", 42);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
   const start = () => host("road", long, undefined, noGame, maps);
   const room = start(), a = enter(room), b = enter(room), watching = enter(room);
   const key = b.claim("Bun", "house-2");
@@ -58,8 +59,7 @@ test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead",
   assert.equal(b.now.own!.order, undefined);
   b.send({ type: "walk", round: 0, from: 269, to: 325 });
   assert.equal(b.now.households[1].cell, undefined);
-  a.decide();
-  b.decide();
+  t.mock.timers.tick(long.turn);
   assert.equal(b.now.round, 1);
   // The AI's second step would take it through Bun's gate. Meet it on the first.
   assert.equal(b.now.households[2].cell, 290);
@@ -75,7 +75,7 @@ test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead",
   room.close();
   const again = start(), back = enter(again);
   back.send({ type: "return", credential: key });
-  await pause(500);
+  t.mock.timers.tick(500);
   assert.deepEqual(back.now.households.map(h => h.cell), cells);
   assert.ok(back.now.own!.options.some(o => o.order.action === "challenge" && o.order.target === "house-3"));
   back.send({ type: "walk", round: 1, from: 289, to: 269 });
@@ -130,13 +130,13 @@ test("every province knows the first step of a shortest way home", { skip: !exis
   assert.ok(way.length > 3);
 });
 
-test("three players and the AI, whose household a fourth takes over; then a restart", () => {
+test("three players and the AI, whose household a fourth takes over; then a restart", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
   const room = host("four"), [a, b, c, d, e] = [1, 2, 3, 4, 5].map(() => enter(room));
   const keys = [a.claim("Aki", "house-1"), b.claim("Bun", "house-2"), c.claim("Chie", "house-3")];
-  a.decide();
-  b.decide();
-  assert.deepEqual([a.now.round, a.now.households.map(h => h.decided)], [0, [true, true, false, false]]);
-  c.decide();
+  a.send({ type: "effort", effort: { recruit: 60, drill: 40, kenjutsu: 0 } });
+  assert.ok(a.now.remaining && !a.now.households.some(h => h.decided));
+  t.mock.timers.tick(long.turn);
   assert.equal(a.now.round, 1);
   assert.ok(d.now.own === undefined && !d.now.news.some(n => n.private));
 
@@ -147,7 +147,7 @@ test("three players and the AI, whose household a fourth takes over; then a rest
   assert.match(e.last("refused")!.message, /just taken over/);
   assert.deepEqual([d.now.own!.household, e.now.own, d.now.round, d.now.households[3].years], ["house-4", undefined, 1, years]);
 
-  a.decide("give");
+  a.decide({ action: "visit", target: "house-2" });
   b.send({ type: "order", round: 0, order: { action: "give" } });
   assert.deepEqual(a.now.households.map(h => h.decided), [true, false, false, false], "a late order for the round before");
   const before = [a, b, c, d].map(p => p.now.own);
@@ -165,50 +165,165 @@ test("three players and the AI, whose household a fourth takes over; then a rest
   const stranger = enter(again);
   stranger.send({ type: "return", credential: "guess" });
   assert.ok(stranger.last("refused")!.forget && !stranger.now.own);
-  for (const p of back.slice(1)) p.decide();
+  t.mock.timers.tick(long.turn);
   assert.equal(back[0].now.round, 2);
 });
 
-test("the AI decides for the late and the absent, never for a world without players", async () => {
-  const room = host("late", { turn: 150, answer: 150, grace: 60 }), a = enter(room), b = enter(room);
-  a.claim("Aki", "house-1");
-  const key = b.claim("Bun", "house-2");
-  await pause(200);
-  assert.deepEqual([a.now.round, a.now.remaining], [0, null], "nobody has decided, and nothing presses them");
-  a.decide();
-  assert.ok(a.now.remaining! > 0);
-  a.decide(null);
-  assert.equal(a.now.remaining, null, "he took it back");
-  a.decide();
-  await pause(200);
-  assert.equal(a.now.round, 1);
-  assert.ok(b.now.news.some(n => n.kind === "covered") && !a.now.news.some(n => n.kind === "covered"));
-
+test("an idle campaign runs on its shared clock until the last player leaves", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const room = host("late", { turn: 1000, answer: 150, grace: 60 }), a = enter(room), b = enter(room), watcher = enter(room);
+  t.mock.timers.tick(2000);
+  assert.equal(watcher.now.round, 0);
+  const key = a.claim("Aki", "house-1");
+  b.claim("Bun", "house-2");
+  for (const name of ["house-3", "house-4"]) {
+    const absent = enter(room);
+    absent.claim(name, name);
+    absent.leave();
+  }
+  a.send({ type: "effort", effort: { recruit: 0, kenjutsu: 0, drill: 100 } });
+  const before = a.now.own!.skills.generalship;
+  watcher.send({ type: "speed", speed: 0 });
+  t.mock.timers.tick(300);
+  b.send({ type: "speed", speed: 0 });
+  t.mock.timers.tick(1000);
+  assert.deepEqual([a.now.round, a.now.clock!.elapsed, a.now.remaining], [0, 300, null]);
+  b.send({ type: "speed", speed: 2 });
+  t.mock.timers.tick(350);
+  assert.deepEqual([a.now.round, a.now.own!.skills.generalship], [1, before + 4]);
+  assert.ok(!a.now.news.some(n => n.kind === "covered"));
+  assert.ok(!JSON.stringify(watcher.now).includes("effort") && !watcher.now.news.some(n => n.private));
+  a.leave();
+  t.mock.timers.tick(500);
+  assert.ok(b.now.households[0].covered && b.now.households[0].player === "Aki");
+  t.mock.timers.tick(100);
   b.leave();
-  a.decide();
-  assert.deepEqual([a.now.round, a.now.households[1].here, a.now.households[1].covered], [1, false, false], "waited for at first");
-  await pause(90);
-  assert.equal(a.now.round, 2);
-  assert.ok(a.now.households[1].covered && a.now.households[1].player === "Bun", "his household stays his");
-  a.decide();
-  assert.equal(a.now.round, 3, "no longer waited for");
-
+  t.mock.timers.tick(2000);
+  assert.deepEqual([watcher.now.round, watcher.now.clock!.elapsed, watcher.now.clock!.running], [2, 200, false]);
   const back = enter(room);
   back.send({ type: "return", credential: key });
-  a.decide();
-  assert.equal(a.now.round, 3, "waited for again");
-  a.leave();
-  back.leave();
-  const watcher = enter(room);
-  await pause(250);
-  assert.equal(watcher.now.round, 3, "the world stands still");
+  assert.equal(back.now.own!.skills.generalship, before + 8, "the allocation kept working during the absence");
+  assert.equal(back.now.remaining, 400);
+  t.mock.timers.tick(400);
+  assert.equal(back.now.round, 3);
+  assert.equal(back.now.own!.skills.generalship, before + 8, "training stops at its limit");
+});
+
+test("only time inside the estate counts, including partial seasons and a restart away", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const tiles = Array<number>(400).fill(0x34);
+  const gates = [1, 2, 3, 4].map((n, i) => {
+    tiles[100 + i] = 0x66 + i;
+    return { x: 0, y: 0, cell: 100 + i, household: "house-" + n };
+  });
+  const map = { type: "province", tiles, gates } as ProvinceMap;
+  const start = () => host("work", { ...long, turn: 1000 }, undefined, noGame, [map]);
+  const room = start(), a = enter(room);
+  const key = a.claim("Aki", "house-1");
+  for (const gate of gates.slice(1)) enter(room).claim(gate.household, gate.household);
+  const before = a.now.own!.skills;
+  a.send({ type: "effort", effort: { recruit: 50, drill: 50, kenjutsu: 0 } });
+  t.mock.timers.tick(400);
+  a.send({ type: "walk", round: 0, from: 100, to: 101 });
+  const partial = { recruit: 20_000, drill: 20_000, kenjutsu: 0 };
+  assert.deepEqual(a.now.own!.estate!.progress, partial);
+  t.mock.timers.tick(600);
+  a.decide({ action: "visit", target: "house-2" });
+  assert.deepEqual([a.now.own!.estate!.home, a.now.households[0].host], [false, "house-2"]);
+  t.mock.timers.tick(1000);
+  a.decide("give");
+  assert.match(a.last("refused")!.message, /cannot/);
+  assert.deepEqual([a.now.round, a.now.own!.skills, a.now.own!.estate!.progress], [2, before, partial]);
+  room.close();
+  t.mock.timers.tick(5000);
+  const again = start(), back = enter(again);
+  back.send({ type: "return", credential: key });
+  assert.equal(back.now.round, 2);
+  back.send({ type: "walk", round: 2, from: 101, to: 100 });
+  assert.equal(back.now.own!.estate!.home, false, "still outside at the gate");
+  t.mock.timers.tick(400);
+  back.decide("home");
+  assert.ok(back.now.own!.estate!.home);
+  t.mock.timers.tick(200);
+  back.send({ type: "effort", effort: { recruit: 0, drill: 100, kenjutsu: 0 } });
+  assert.deepEqual(back.now.own!.estate!.progress, { recruit: 30_000, drill: 30_000, kenjutsu: 0 });
+  t.mock.timers.tick(400);
+  assert.equal(back.now.round, 3);
+  t.mock.timers.tick(299);
+  assert.deepEqual(back.now.own!.skills, before);
+  t.mock.timers.tick(1);
+  assert.deepEqual(back.now.own!.skills, { ...before, generalship: before.generalship + 4 });
+  assert.equal(back.now.own!.estate!.progress.recruit, 30_000);
+  assert.equal(back.now.remaining, 700, "the job finished between seasons");
+});
+
+test("land and taxes take effect once and never replace the standing allocation", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const room = host("taxes"), a = enter(room);
+  a.claim("Aki", "house-1");
+  for (const n of [2, 3, 4]) enter(room).claim("B" + n, "house-" + n);
+  const effort = { recruit: 100, drill: 0, kenjutsu: 0 };
+  a.send({ type: "effort", effort });
+  const before = a.now.own!.skills;
+  a.decide("rents");
+  const taxed = a.now.own!.skills;
+  assert.deepEqual(taxed, { ...before, land: before.land + 4, honor: before.honor - 8 });
+  assert.equal(a.now.own!.order, undefined);
+  assert.ok(!a.now.own!.options.some(o => ["give", "rents", ...tasks].includes(o.order.action)));
+  a.decide("give");
+  assert.deepEqual(a.now.own!.skills, taxed);
+  const gained = a.now.own!.estate!.yields.recruit!;
+  t.mock.timers.tick(long.turn);
+  assert.deepEqual(a.now.own!.skills, { ...taxed, troops: taxed.troops + gained });
+  a.decide("give");
+  t.mock.timers.tick(long.turn);
+  assert.equal(a.now.own!.skills.land, taxed.land - 16);
+  assert.deepEqual(a.now.own!.estate!.effort, effort);
+  assert.deepEqual(a.now.news.flatMap(n => n.household === "house-1" && n.kind === "acted" ? n.action : []),
+    ["rents", "recruit", "give", "recruit"]);
+});
+
+test("effort is always a full budget, even when leaving a single focus", () => {
+  const initial = balanced({ recruit: 5, kenjutsu: 4, drill: 4 });
+  assert.deepEqual(initial, { recruit: 34, kenjutsu: 33, drill: 33 });
+  for (const task of tasks) {
+    const full = allocate(initial, task, 100);
+    assert.equal(full[task], 100);
+    for (let share = 0; share <= 100; share++) {
+      const effort = allocate(full, task, share);
+      assert.equal(effort[task], share);
+      assert.ok(validCampaignMessage({ type: "effort", effort }));
+    }
+  }
+  for (const effort of [null, [0, 100, 0], {}, { recruit: 100, drill: 0 }, { ...initial, other: 1 },
+    { ...initial, drill: 34 }, { ...initial, drill: "33" }, { ...initial, drill: -1, recruit: 68 }, { ...initial, drill: 33.5, recruit: 33.5 }])
+    assert.ok(!validCampaignMessage({ type: "effort", effort }));
+  for (const speed of [-1, 3, 20, "2", null]) assert.ok(!validCampaignMessage({ type: "speed", speed }));
+  for (const action of [...tasks, "rest"]) assert.ok(!validCampaignMessage({ type: "order", order: { action }, round: 0 }));
+});
+
+test("a pre-clock save keeps its next training choice without a second action", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const world = createWorld("old", 42, "Omi"), player = claim(world, "Aki", "house-3");
+  assert.ok(typeof player !== "string");
+  order(world, "house-3", { action: "kenjutsu" });
+  const store = openStore(join(dir, "old.json"));
+  store.save(world);
+  store.close();
+  const room = host("old"), a = enter(room);
+  a.send({ type: "return", credential: player.credential });
+  assert.equal(a.now.own!.order, undefined);
+  assert.deepEqual(a.now.own!.estate!.effort, { recruit: 0, drill: 0, kenjutsu: 100 });
+  const before = a.now.own!.skills.swordsmanship;
+  t.mock.timers.tick(long.turn);
+  assert.equal(a.now.own!.skills.swordsmanship, before + 4);
 });
 
 test("one page for each player, and a household given up", () => {
   const room = host("pages"), a = enter(room), key = a.claim("Aki", "house-1"), other = enter(room);
   other.send({ type: "return", credential: key });
   assert.match(a.last("error")!.message, /another window/);
-  a.decide();
+  a.decide({ action: "visit", target: "house-3" });
   assert.ok(!other.now.own!.order, "the page it replaced has no say");
   other.send({ type: "order", round: 0, order: { action: "recruit" } });
   other.send({ type: "claim", name: "Again", household: "house-2" });
@@ -230,14 +345,14 @@ test("a host that cannot save changes nothing", () => {
   console.error = () => {};
   try {
     broken = true;
-    a.decide();
+    a.decide("give");
     b.send({ type: "claim", name: "Bun", household: "house-2" });
   } finally { console.error = error; }
   assert.match(a.last("refused")!.message, /could not save/);
   assert.equal(b.last("welcome"), undefined);
   broken = false;
-  a.decide();
-  assert.deepEqual([a.now.round, a.now.households[1].player], [1, undefined]);
+  a.decide("give");
+  assert.deepEqual([a.now.round, a.now.households[1].player, a.now.own!.skills.land], [0, undefined, 88]);
 });
 
 test("what is not a message of the campaign's", () => {

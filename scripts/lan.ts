@@ -7,14 +7,17 @@ import { networkInterfaces } from "node:os";
 import { parseArgs } from "node:util";
 import { build } from "vite";
 import { scenarios } from "./campaign/scenarios.ts";
-import { attachPlay, chosenEncounter } from "./play-server.ts";
+import { attachPlay, campaignOptions, chosenEncounter } from "./play-server.ts";
 
 const { values } = parseArgs({ options: {
   host: { type: "string" }, port: { type: "string", default: "5174" },
   game: { type: "string", default: process.env.OPENSAMURAI_GAME || "OpenSamurai-data" },
   encounter: { type: "string" },
+  campaign: { type: "string" }, province: { type: "string" }, seed: { type: "string" },
 } });
 if (values.encounter) process.env.OPENSAMURAI_ENCOUNTER = values.encounter;
+for (const option of Object.keys(campaignOptions) as (keyof typeof campaignOptions)[])
+  if (values[option]) process.env[campaignOptions[option]] = values[option];
 const encounter = chosenEncounter();
 const addresses = Object.entries(networkInterfaces())
   .sort(([a], [b]) => Number(!/^(en|eth|wl)/.test(a)) - Number(!/^(en|eth|wl)/.test(b)))
@@ -65,5 +68,6 @@ server.listen(port, host, () => {
       console.log((mode + " " + side + ": ").padEnd(12) + base + "?" + mode.toLowerCase() + "=" + side.toLowerCase() + "#" + code);
   if (encounter) for (const player of scenarios[encounter].players)
     console.log("Encounter " + player + ": " + base + "?encounter=" + player + "#" + code);
+  if (process.env[campaignOptions.campaign]) console.log("Campaign: " + base + "?campaign#" + code);
   console.log("Or open " + base + " and enter " + code);
 });

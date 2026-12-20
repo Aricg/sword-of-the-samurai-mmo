@@ -1,0 +1,159 @@
+// The campaign's room with its players' connections faked: who decides, who is waited for, and what a restart keeps.
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { WebSocket } from "ws";
+import { campaignRoom, validCampaignMessage, type CampaignRoom } from "../scripts/campaign/campaign-room.ts";
+import { openStore, type Store } from "../scripts/campaign/save.ts";
+import { createWorld } from "../scripts/campaign/world.ts";
+import type { CampaignMessage, CampaignReply, CampaignView } from "../src/campaign/world.ts";
+
+const rooms: CampaignRoom[] = [];
+after(() => { for (const room of rooms) room.close(); });
+const dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
+const long = { turn: 60_000, grace: 60_000 };
+function host(file: string, times = long, wrap = (s: Store) => s) {
+  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), times);
+  rooms.push(room);
+  return room;
+}
+function enter(room: CampaignRoom) {
+  const replies: CampaignReply[] = [];
+  const socket = { readyState: WebSocket.OPEN as number, send(data: string) { replies.push(JSON.parse(data)); }, close() { this.readyState = WebSocket.CLOSED; } };
+  const seat = room.join(socket as unknown as WebSocket, { type: "join" });
+  assert.ok(typeof seat !== "string");
+  const last = <T extends CampaignReply["type"]>(type: T) => replies.filter(r => r.type === type).at(-1) as Extract<CampaignReply, { type: T }> | undefined;
+  return {
+    replies, last, get now() { return last("state") as CampaignView; },
+    send(message: CampaignMessage) { seat.receive(message); },
+    claim(name: string, household: string) {
+      seat.receive({ type: "claim", name, household });
+      return last("welcome")!.credential;
+    },
+    decide(action: "rest" | "give" | null = "rest") { seat.receive({ type: "order", round: last("state")!.round, action }); },
+    leave() {
+      socket.readyState = WebSocket.CLOSED;
+      seat.leave();
+    },
+  };
+}
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+test("three players and the AI, whose household a fourth takes over; then a restart", () => {
+  const room = host("four"), [a, b, c, d, e] = [1, 2, 3, 4, 5].map(() => enter(room));
+  const keys = [a.claim("Aki", "house-1"), b.claim("Bun", "house-2"), c.claim("Chie", "house-3")];
+  a.decide();
+  b.decide();
+  assert.deepEqual([a.now.round, a.now.households.map(h => h.decided)], [0, [true, true, false, false]]);
+  c.decide();
+  assert.equal(a.now.round, 1);
+  assert.ok(d.now.own === undefined && !d.now.news.some(n => n.private));
+
+  // Both ask for the last one.
+  const years = d.now.households[3].years;
+  keys.push(d.claim("Dai", "house-4"));
+  e.send({ type: "claim", name: "Emi", household: "house-4" });
+  assert.match(e.last("refused")!.message, /just taken over/);
+  assert.deepEqual([d.now.own!.household, e.now.own, d.now.round, d.now.households[3].years], ["house-4", undefined, 1, years]);
+
+  a.decide("give");
+  b.send({ type: "order", round: 0, action: "give" });
+  assert.deepEqual(a.now.households.map(h => h.decided), [true, false, false, false], "a late order for the round before");
+  const before = [a, b, c, d].map(p => p.now.own);
+  for (const p of [a, b, c, d, e]) p.leave();
+  room.close();
+
+  const again = host("four"), back = keys.map(credential => {
+    const p = enter(again);
+    p.send({ type: "return", credential });
+    return p;
+  });
+  assert.deepEqual(back.map(p => p.now.own), before, "his order too");
+  assert.deepEqual([back[0].now.round, back[0].now.households.map(h => [h.player, h.here])],
+    [1, [["Aki", true], ["Bun", true], ["Chie", true], ["Dai", true]]]);
+  const stranger = enter(again);
+  stranger.send({ type: "return", credential: "guess" });
+  assert.ok(stranger.last("refused")!.forget && !stranger.now.own);
+  for (const p of back.slice(1)) p.decide();
+  assert.equal(back[0].now.round, 2);
+});
+
+test("the AI decides for the late and the absent, never for a world without players", async () => {
+  const room = host("late", { turn: 150, grace: 60 }), a = enter(room), b = enter(room);
+  a.claim("Aki", "house-1");
+  const key = b.claim("Bun", "house-2");
+  await pause(200);
+  assert.deepEqual([a.now.round, a.now.remaining], [0, null], "nobody has decided, and nothing presses them");
+  a.decide();
+  assert.ok(a.now.remaining! > 0);
+  a.decide(null);
+  assert.equal(a.now.remaining, null, "he took it back");
+  a.decide();
+  await pause(200);
+  assert.equal(a.now.round, 1);
+  assert.ok(b.now.news.some(n => n.kind === "covered") && !a.now.news.some(n => n.kind === "covered"));
+
+  b.leave();
+  a.decide();
+  assert.deepEqual([a.now.round, a.now.households[1].here, a.now.households[1].covered], [1, false, false], "waited for at first");
+  await pause(90);
+  assert.equal(a.now.round, 2);
+  assert.ok(a.now.households[1].covered && a.now.households[1].player === "Bun", "his household stays his");
+  a.decide();
+  assert.equal(a.now.round, 3, "no longer waited for");
+
+  const back = enter(room);
+  back.send({ type: "return", credential: key });
+  a.decide();
+  assert.equal(a.now.round, 3, "waited for again");
+  a.leave();
+  back.leave();
+  const watcher = enter(room);
+  await pause(250);
+  assert.equal(watcher.now.round, 3, "the world stands still");
+});
+
+test("one page for each player, and a household given up", () => {
+  const room = host("pages"), a = enter(room), key = a.claim("Aki", "house-1"), other = enter(room);
+  other.send({ type: "return", credential: key });
+  assert.match(a.last("error")!.message, /another window/);
+  a.decide();
+  assert.ok(!other.now.own!.order, "the page it replaced has no say");
+  other.send({ type: "order", round: 0, action: "recruit" });
+  other.send({ type: "claim", name: "Again", household: "house-2" });
+  assert.match(other.last("refused")!.message, /already have/);
+  a.leave();
+  assert.ok(other.now.households[0].here || other.now.round === 1);
+  other.send({ type: "release" });
+  assert.deepEqual([other.now.own, other.now.households[0].player], [undefined, undefined]);
+  other.claim("Aki", "house-1");
+});
+
+test("a host that cannot save changes nothing", () => {
+  let broken = false;
+  const room = host("full", long, store => ({ ...store, save(world) {
+    if (broken) throw new Error("disk full");
+    store.save(world);
+  } })), a = enter(room), b = enter(room), error = console.error;
+  a.claim("Aki", "house-1");
+  console.error = () => {};
+  try {
+    broken = true;
+    a.decide();
+    b.send({ type: "claim", name: "Bun", household: "house-2" });
+  } finally { console.error = error; }
+  assert.match(a.last("refused")!.message, /could not save/);
+  assert.equal(b.last("welcome"), undefined);
+  broken = false;
+  a.decide();
+  assert.deepEqual([a.now.round, a.now.households[1].player], [1, undefined]);
+});
+
+test("what is not a message of the campaign's", () => {
+  for (const bad of [null, {}, { type: "claim", name: "", household: "house-1" }, { type: "claim", name: "<b>", household: "house-1" }, { type: "claim", name: "x".repeat(21), household: "a" },
+    { type: "order", round: 0, action: "win" }, { type: "order", round: -0.5, action: "rest" }, { type: "return" }, { type: "return", credential: "x".repeat(65) }])
+    assert.ok(!validCampaignMessage(bad), JSON.stringify(bad));
+  for (const good of [{ type: "join" }, { type: "claim", name: "Élodie 2", household: "house-1" }, { type: "order", round: 3, action: null }]) assert.ok(validCampaignMessage(good));
+});

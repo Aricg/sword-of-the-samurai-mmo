@@ -1,9 +1,10 @@
 # Multiplayer plan for OpenSamurai Browser
 
-**Start here:** [what remains of 3A](#continue-here), then
-[3B](#3b-campaign-foundation). Last finished work: a room that plays campaign
-requests with real clients. Next is the campaign foundation: one world on the
-host, which asks that room for its fights.
+**Start here:** [3C](#3c-first-playable-campaign), after reading
+[what 3B left for it](#continue-here-for-3c). Last finished work: the campaign's
+world, with four households, private turns, AI, saves and reconnecting, but
+no fights yet. Next are travel, visits and challenges, which ask the encounter
+room for their duels. Step 5 of [3A](#continue-here) needs two computers.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
 number of rival careers**. Each player runs a household, makes private
@@ -31,9 +32,9 @@ as the adapters improve.
 | --- | --- | --- |
 | [1. Duel](#1-standalone-duel) ✅ playable | Two human fighters | Either can move, parry, wound, withdraw and win |
 | [2. Melee](#2-standalone-melee) ✅ playable | Two allies, two enemies or a samurai against directed guards | Each player controls their own role and the mission resolves |
-| [3A. Encounter integration](#3a-encounter-integration) **next** | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
-| [3B. Campaign foundation](#3b-campaign-foundation) | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
-| [3C. First playable campaign](#3c-first-playable-campaign) | Training, travel, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
+| [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
+| [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
+| [3C. First playable campaign](#3c-first-playable-campaign) **next** | Training, travel, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
 | [4A. Campaign warfare](#4a-campaign-warfare) | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
@@ -259,6 +260,48 @@ on two computers.*
 
 ## 3B. Campaign foundation
 
+### Continue here for 3C
+
+**State.** `./app.sh start --campaign NAME [--province X] [--seed N] [--lan]`
+runs a campaign at rank one: five actions at home or none, for one lord's reign
+(180 rounds, 36 years). It ends with the lord's death and
+the final ranks. [How it works](HANDOFF.md#campaign).
+
+| File | What it has |
+| --- | --- |
+| [src/campaign/world.ts](src/campaign/world.ts) | The world's types, a player's view and the messages |
+| [scripts/campaign/rules.ts](scripts/campaign/rules.ts), [provinces.ts](scripts/campaign/provinces.ts) | RP's rules at rank one, compared with RP itself |
+| [scripts/campaign/world.ts](scripts/campaign/world.ts) | Creation, claims, orders, rounds and views. No clocks, files or sockets |
+| [scripts/campaign/campaign-room.ts](scripts/campaign/campaign-room.ts), [save.ts](scripts/campaign/save.ts) | Connections, deadlines and the file |
+| [src/campaign/home.ts](src/campaign/home.ts) | The page |
+| [test/rp-oracle.c](test/rp-oracle.c) | Calls single functions of RP, to compare a rule with |
+
+**Departures from solo RP, on purpose.**
+
+- A round is two RP turns and everyone acts in each. In RP the player acts
+  every second turn and each rival every sixth. Humans keep their pace, and
+  the AI gets three times the actions it has in solo play.
+- All four are rolled like RP's player, each with another family advantage,
+  and all begin at 15. Nobody is rerolled to make a player start fourth.
+- Training has its effect without the practice fight.
+- The lord never dies early, and nobody succeeds him until milestone 5.
+- The countdown (90 s) starts with the first decision of a round. An absent
+  player is waited for 60 s. Both are guesses to be playtested.
+
+**What 3C needs.**
+
+- The save has no pending encounter and no applied results. `EncounterLedger`
+  is still in memory. Add both to `World` in one version with the duel.
+- `World.ties` (debt, favor) exists and counts in the ranks, but nothing
+  creates a tie yet. Hostages, family, rank, wounds and alliances have no
+  field yet: add each with the rule that uses it.
+- A challenge is a decision in the middle of a round. `resolve()` runs a
+  round in one go and has to be able to stop for an answer or a duel.
+- RP's AI also weighs bold deeds against the actions at home (`DS:0368`), and
+  raised rents count towards unrest (`DS:061C`). Neither is ported.
+- The encounter room seats by player name. A campaign should pass it the
+  player its own credential has already identified.
+
 ### Establish one source of truth
 
 The original campaign (`RP.EXE`) treats character record 0 as the player.
@@ -268,18 +311,20 @@ per browser would quickly produce incompatible lords, heirs and land claims.
 Changing the active record alone also leaves index-based debts, family ties
 and the turn order pointing at the wrong people.
 
-- [ ] Build one authoritative TypeScript world on the host. Keep the original
+- [x] Build one authoritative TypeScript world on the host. Keep the original
   single-player RP path for solo games and as the reference for rules.
   Separate the domain types and per-player views in `src/campaign/` from
   scheduling, AI, saves and encounter dispatch in `scripts/campaign/`.
   Use `native/` for narrow adapters to the reconstructed routines.
-- [ ] Give players, households, living characters, offices, holdings, clans
+- [ ] (IDs done. Family, hostages and alliances come with their rules.)
+  Give players, households, living characters, offices, holdings, clans
   and provinces independent IDs. A player controls a household. Its living
   character holds rank, age, skills, honor, family, land, troops and location.
   Record service to a lord, favor, debts, hostages, alliances and rivalries
   separately. A promotion changes office, an heir changes character, and a
   reconnect changes socket. All three preserve the household.
-- [ ] Render each player's home options, status scroll, travel map, messages
+- [ ] (Home, standings and news done. No travel map yet.)
+  Render each player's home options, status scroll, travel map, messages
   and available actions from their own view. Show who shares their lord,
   who is AI-controlled and where the nearest rivals live. Keep private orders,
   undiscovered plots and hidden units out of other players' messages. Let
@@ -288,41 +333,46 @@ and the turn order pointing at the wrong people.
 
 ### Start with four estates and one lord
 
-- [ ] Let the host choose a province and seed. Generate four samurai households
+- [x] Let the host choose a province and seed. Generate four samurai households
   under a separate lord. Allow one to four humans in this first scenario.
   Use a dynamic roster so further arrivals in 4B can join an existing save.
-- [ ] Give every peer the same character generation rules and access to family
+- [x] Give every peer the same character generation rules and access to family
   advantages. Solo RP rerolls rivals until the player ranks fourth
   (`OpenSamurai/docs/FINDINGS.md` §5.14). Skip that bias for multiplayer.
   Test for an advantage from join order across many seeds. Late arrivals
   inherit an existing career without rerolling it.
-- [ ] Fill unclaimed positions with AI. Reserve eligible households atomically.
+- [x] Fill unclaimed positions with AI. Reserve eligible households atomically.
   Transfer control between turns, preserving stats, wounds, family, troops,
   debts and pending commitments. Joining grants no additional turn.
 
 ### Keep one calendar
 
-- [ ] Capture seeded rank-one turns with `rp_tickHook`, `rp_tick` and `rp_trace`
+- [ ] (Home actions, AI choices and scores compared function by function with
+  `test/rp-oracle.c`. Actor selection, refusals and AI challenges are open.)
+  Capture seeded rank-one turns with `rp_tickHook`, `rp_tick` and `rp_trace`
   from `OpenSamurai/source/rp.h`. Trace actor selection at `106A:0048`, turn
   handling at `106A:01A8`, choices, targets, costs, random draws and effects.
   Include a refusal and an AI-versus-AI action. Extend traces as ranks open.
-- [ ] Map a temporary native roster to world IDs and back, including the lord,
+- [ ] (Home actions ported. Challenges and relationships are open.)
+  Map a temporary native roster to world IDs and back, including the lord,
   relevant peers and relationships. Extract legal AI choices. Port rules
   tied to a single-player screen or index and compare with the traces.
   Keep unrelated AI decisions stable when only the human controller changes.
   Use RP's shortcuts for AI-only events.
-- [ ] Let eligible players plan concurrently, submit one action or pass, then
+- [ ] (Done for home actions. Challenge responses are open.)
+  Let eligible players plan concurrently, submit one action or pass, then
   resolve serially in deterministic rotating order. Show outstanding decisions
   and deadlines. Use AI for missed decisions, including challenge responses.
   Recheck targets and costs at resolution. If an earlier action invalidates
   a choice, offer a replacement without charging twice.
-- [ ] Give peers equal opportunities. Preserve action durations and cooldowns.
+- [ ] (Ages and the reign done. Cooldowns, travel and fights are open.)
+  Give peers equal opportunities. Preserve action durations and cooldowns.
   Advance age, family, events and reign timers once per world tick. Compare
   the pace with solo RP. Keep maps and planning available during a fight.
 
 ### Save and reconnect from the first campaign build
 
-- [ ] Use the join code to admit new players. Issue a separate private
+- [x] Use the join code to admit new players. Issue a separate private
   reconnect credential bound to the player and world. Keep a disconnected
   household reserved. After a visible grace period, let the usual AI cover
   missed turns. An explicit release makes that AI household joinable again.
@@ -332,7 +382,8 @@ and the turn order pointing at the wrong people.
   missing role to AI after the grace period. Allow the player to reclaim
   control after resolution. If an AI cannot yet play that role, save the
   pending encounter and surface it in the lobby for reconnect.
-- [ ] Store a versioned, atomic host save outside the game directory. Include
+- [ ] (World, reservations and orders done. Encounters are open.)
+  Store a versioned, atomic host save outside the game directory. Include
   world state, player reservations, turn order, pending choices, random
   streams, encounter IDs and applied results. Save before each fight and
   after each committed outcome. On restart, resume the next pending step
@@ -344,6 +395,8 @@ and the turn order pointing at the wrong people.
 transfer that household to a fourth player. Race two claims for the same
 estate. Disconnect and reconnect, save, restart and verify the date,
 occupants, relationships, pending orders and each player's private view.
+*Passes in `test/campaign-room.test.ts` and, in Chrome, `test/campaign-smoke.ts`.
+There are no relationships to verify before 3C.*
 
 ## 3C. First playable campaign
 

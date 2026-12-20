@@ -12,3 +12,6 @@ dist/
 !/src/generated/opensamurai.d.mts
 /test/generated/
 /build/
+
+# The hosts' campaigns (scripts/campaign/save.ts)
+/campaigns/

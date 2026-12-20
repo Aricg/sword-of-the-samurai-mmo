@@ -55,7 +55,7 @@ report() {
     if [[ -n "$port" ]]; then
       if $lan; then
         echo "OpenSamurai LAN is running (PID $pid)."
-        if [[ -r "$log" ]]; then grep -E '^(Red:|Blue:|Duel |Melee |Encounter |Or open )' "$log" || true; fi
+        if [[ -r "$log" ]]; then grep -E '^(Red:|Blue:|Duel |Melee |Encounter |Campaign:|Or open )' "$log" || true; fi
       else
         echo "OpenSamurai is running at http://localhost:$port/ (PID $pid)."
       fi
@@ -66,8 +66,8 @@ report() {
 }
 
 usage() {
-  echo "Usage: ./app.sh {start [--skirmish|--duel|--melee] [--encounter NAME] [--no-sound] [dev options]|stop|status}" >&2
-  echo "       ./app.sh {start|stop|status} --lan [--duel|--melee|--encounter NAME] [--no-open] [--game DIR] [--host IP] [--port N]" >&2
+  echo "Usage: ./app.sh {start [--skirmish|--duel|--melee] [--encounter NAME] [--campaign NAME [--province NAME] [--seed N]] [--no-sound] [dev options]|stop|status}" >&2
+  echo "       ./app.sh {start|stop|status} --lan [--duel|--melee|--encounter NAME|--campaign NAME [--province NAME] [--seed N]] [--no-open] [--game DIR] [--host IP] [--port N]" >&2
   exit 2
 }
 
@@ -84,6 +84,7 @@ case "$action" in
         --no-sound) quiet=true; shift; continue ;;
         --skirmish|--duel|--melee) mode=${1#--}; shift; continue ;;
         --encounter) mode=encounter ;;
+        --campaign) mode=campaign ;;
         --no-open) open_game=false; if $lan; then shift; continue; fi ;;
         --no-game) game_query='' ;;
         --game)
@@ -91,7 +92,7 @@ case "$action" in
           [[ "${2:-}" != none ]] || game_query='' ;;
       esac
       dev_args+=("$1")
-      if [[ "$1" == --game || "$1" == --encounter || "$1" == --port || "$1" == --host ]] && (( $# > 1 )); then
+      if [[ "$1" == --game || "$1" == --encounter || "$1" == --campaign || "$1" == --province || "$1" == --seed || "$1" == --port || "$1" == --host ]] && (( $# > 1 )); then
         dev_args+=("$2")
         shift
       fi
@@ -111,6 +112,9 @@ case "$action" in
         if [[ "$mode" == encounter ]]; then
           first=$(sed -n 's/^Encounter aki: *//p' "$log")
           second=$(sed -n 's/^Encounter bun: *//p' "$log")
+        elif [[ "$mode" == campaign ]]; then
+          first=$(sed -n 's/^Campaign: *//p' "$log")
+          second=$first
         else
           first=$(sed -n "s/^${prefix}Red: *//p" "$log")
           second=$(sed -n "s/^${prefix}Blue: *//p" "$log")
@@ -125,6 +129,10 @@ case "$action" in
           second="http://localhost:$port/?encounter=bun"
           echo "Encounter, aki: $first"
           echo "Encounter, bun: $second"
+        elif [[ "$mode" == campaign ]]; then
+          first="http://localhost:$port/?campaign"
+          second=$first
+          echo "Campaign: $first"
         elif [[ -n "$mode" ]]; then
           first="http://localhost:$port/?$mode=red"
           second="http://localhost:$port/?$mode=blue"
@@ -146,10 +154,10 @@ case "$action" in
     }
 
     find_servers
-    if (( ${#servers[@]} )) && [[ "$mode" == encounter ]]; then
+    if (( ${#servers[@]} )) && [[ "$mode" == encounter || "$mode" == campaign ]]; then
       flag=''
       if $lan; then flag=' --lan'; fi
-      echo "A $kind server is already running, and the encounter is chosen when it starts." >&2
+      echo "A $kind server is already running, and the $mode is chosen when it starts." >&2
       echo "Run ./app.sh stop$flag first, then this command again." >&2
       exit 1
     fi

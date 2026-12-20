@@ -1,0 +1,56 @@
+// A campaign's file on the host: campaigns/NAME.json, apart from the game's folder and the browser's saves. It is replaced
+// as a whole, so that a host that stops halfway leaves the world as it was before or after, never in between.
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { World } from "../../src/campaign/world.ts";
+
+export type Store = { load(): World | undefined; save(world: World): void; close(): void };
+
+export function campaignFile(name: string, dir = process.env.OPENSAMURAI_CAMPAIGNS || "campaigns") {
+  if (!/^[\w-]{1,40}$/.test(name)) throw new Error("A campaign's name has letters, digits, - and _ only.");
+  return join(dir, name + ".json");
+}
+
+const running = (pid: number) => {
+  try { return process.kill(pid, 0); }
+  catch (why) { return (why as NodeJS.ErrnoException).code === "EPERM"; }
+};
+/** Two hosts with the same file would undo each other's rounds. */
+function lock(path: string) {
+  try { writeFileSync(path, String(process.pid), { flag: "wx" }); }
+  catch (why) {
+    if ((why as NodeJS.ErrnoException).code !== "EEXIST") throw why;
+    const pid = Number(readFileSync(path, "utf8"));
+    if (pid && pid !== process.pid && running(pid)) throw new Error("This campaign is already running (process " + pid + "). Stop that server first.");
+    writeFileSync(path, String(process.pid));
+  }
+}
+
+export function openStore(file: string): Store {
+  mkdirSync(dirname(file), { recursive: true });
+  lock(file + ".lock");
+  return {
+    load() {
+      let text: string;
+      try { text = readFileSync(file, "utf8"); }
+      catch (why) {
+        if ((why as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw why;
+      }
+      let world: World;
+      try { world = JSON.parse(text); }
+      catch { throw new Error(file + " is damaged. It was left as it is."); }
+      if (world?.version !== 1) throw new Error(file + " is from another version of the game. It was left as it is.");
+      return world;
+    },
+    save(world) {
+      const next = file + ".new", fd = openSync(next, "w", 0o600);
+      try {
+        writeSync(fd, JSON.stringify(world));
+        fsyncSync(fd);
+      } finally { closeSync(fd); }
+      renameSync(next, file);
+    },
+    close() { rmSync(file + ".lock", { force: true }); },
+  };
+}

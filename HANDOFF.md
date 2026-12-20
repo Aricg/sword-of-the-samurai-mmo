@@ -58,7 +58,7 @@ Known limits: the blood trail follows slots, so it may jump when a survivor take
 
 ### Campaign encounters
 
-The campaign's fights (milestone 3A): a host asks for each one and gets every character's result. There is no campaign yet, so the host plays a script. Run `./app.sh start --encounter NAME`, with `--lan` for the network, or `npm run dev -- --encounter NAME` and open `?encounter=aki` and `?encounter=bun`. Stop a running server first, because the encounter is chosen when it starts. Once everybody has left, it starts over.
+The campaign's fights (milestone 3A): a host asks for each one and gets every character's result. The [campaign](#campaign) does not ask for fights yet, so the host plays a script. Run `./app.sh start --encounter NAME`, with `--lan` for the network, or `npm run dev -- --encounter NAME` and open `?encounter=aki` and `?encounter=bun`. Stop a running server first, because the encounter is chosen when it starts. Once everybody has left, it starts over.
 
 | Name | What happens |
 | --- | --- |
@@ -93,6 +93,17 @@ The campaign's fights (milestone 3A): a host asks for each one and gets every ch
 - With a person he follows, and leaves the stairs and the door to him. Of two AIs one leads. They change over when the other stands in the way, because a corridor is too narrow to pass.
 - Without `onMeleeFrame` the program skips painting the screens, which makes tests faster.
 - `test/melee-ai.test.ts` covers missions, `test/melee-ai-rivals.test.ts` two enemies.
+
+### Campaign
+
+Four samurai households under one lord (milestone 3B). There are no challenges or fights yet. Run `./app.sh start --campaign NAME`, with `--lan` for the network, or `npm run dev -- --campaign NAME` and open `?campaign`. `--province Izu` and `--seed 12` choose how a new campaign begins. The same name goes on with it later, from `campaigns/NAME.json`. Stop a running server first, because the campaign is chosen when it starts.
+
+- **Playing.** Enter a name, choose a household and decide once a round: recruit, practice kenjutsu, drill, give land, raise rents or nothing (keys 1–6). Press the same key again to take it back. The round passes when every player has decided. The first decision starts a 90 s countdown, after which the AI decides for the rest. Five rounds are a year, and after 180 the lord dies and the ranks are final.
+- **Coming and going.** Households without a player are the AI's and can be taken over at any time, as they are. The browser keeps a private credential for each player and world, and the host only its hash. Whoever leaves keeps his household: the round waits for him for 60 s, then the AI covers him until he is back. "Give up this household" opens it to others. With no player connected, time stands still. A LAN server has a new join code each time it starts, so players open the new link, at the same address.
+- **Privacy.** A page gets its own skills and orders, and of the others only the rank, who plays them, whether they have decided and the news RP would tell. Training is private.
+- **The rules** (`scripts/campaign/rules.ts`) are RP's, ported. `make -f native/Makefile build/rp/oracle` builds RP's own functions with `test/rp-oracle.c`, and `test/campaign-rules.test.ts` compares them over random cases. It is skipped without the game's files.
+- **The save** is replaced whole after every change, before anyone is told of it. A file that is damaged or from another version is never overwritten. `NAME.json.lock` keeps two servers from sharing one file. One left by a killed server is taken over.
+- `test/campaign-world.test.ts` and `test/campaign-room.test.ts` need no browser. `test/campaign-smoke.ts [--lan]` starts its own server, restarts it halfway and plays in Chrome.
 
 ### Controls and rules
 

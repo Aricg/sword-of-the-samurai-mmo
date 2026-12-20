@@ -1,16 +1,22 @@
 // The multiplayer connections of one listening server (Vite's dev and preview servers, scripts/lan.ts): one
 // upgrade handler, and a room for each path. A room seats the sockets and owns the game; this file checks where a
 // connection comes from, its code, its pulse and the size and rate of what it sends.
+import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { HttpServer as Server } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
 import { socketPath } from "../src/battle/skirmish.ts";
 import { encounterPath } from "../src/campaign/protocol.ts";
+import { campaignPath } from "../src/campaign/world.ts";
 import { playPath } from "../src/fight/protocol.ts";
 import { battleIcons } from "./battle-engine.ts";
+import { campaignRoom } from "./campaign/campaign-room.ts";
+import { provinces, type Province } from "./campaign/provinces.ts";
 import { encounterRoom } from "./campaign/room.ts";
+import { campaignFile, openStore } from "./campaign/save.ts";
 import { host, scenarios } from "./campaign/scenarios.ts";
+import { createWorld } from "./campaign/world.ts";
 import { loadFights } from "./fight-engine.mjs";
 import { fightRoom } from "./fight-room.ts";
 import { skirmishRoom } from "./skirmish-server.ts";
@@ -32,6 +38,29 @@ export function chosenEncounter() {
   return name;
 }
 
+/** The options of a campaign (--campaign, --province, --seed), for a server that is told them by its environment. */
+export const campaignOptions = { campaign: "OPENSAMURAI_CAMPAIGN", province: "OPENSAMURAI_PROVINCE", seed: "OPENSAMURAI_SEED" } as const;
+/** The room of the campaign the host chose, going on from its file or begun as it was asked for. */
+function chosenCampaign(): Room<any> {
+  const { [campaignOptions.campaign]: name, [campaignOptions.province]: asked, [campaignOptions.seed]: number } = process.env;
+  if (!name) return { valid: input => !!input && typeof input === "object" && "type" in input, close() {},
+    join: () => "No campaign is under way here. The host starts one with --campaign NAME." };
+  const names = Object.keys(provinces) as Province[], province = names.find(p => p.toLowerCase() === asked?.toLowerCase());
+  if (asked && !province) throw new Error("There is no province " + asked + ". Choose " + names.join(", ") + ".");
+  if (number && !/^\d{1,9}$/.test(number)) throw new Error("A seed is a number of up to nine digits.");
+  const store = openStore(campaignFile(name));
+  try {
+    const saved = store.load();
+    if (saved && ((province && saved.province !== province) || (number && saved.seed !== Number(number))))
+      throw new Error("The campaign " + name + " has begun in " + saved.province + " with seed " + saved.seed + ". Leave out --province and --seed to go on with it, or choose another name.");
+    const seed = number ? Number(number) : randomInt(1e9);
+    return campaignRoom(store, () => createWorld(name, seed, province ?? names[seed % names.length]));
+  } catch (why) {
+    store.close();
+    throw why;
+  }
+}
+
 /** Returns the encounters' room, where a host can play its own. */
 export async function attachPlay(server: Server, lan?: LanOptions) {
   const dir = lan?.gameDir ?? process.env.OPENSAMURAI_GAME ?? "OpenSamurai-data", encounter = chosenEncounter();
@@ -49,6 +78,7 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
     [socketPath]: await skirmishRoom(lan),
     [playPath]: fightRoom(() => game ?? loadGame()),
     [encounterPath]: encounters,
+    [campaignPath]: chosenCampaign(),
   };
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: true });
   server.on("upgrade", (req, socket, head) => {

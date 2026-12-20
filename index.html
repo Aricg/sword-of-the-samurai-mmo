@@ -103,6 +103,7 @@
       <option value="duel">Duel</option>
       <option value="melee">Melee</option>
       <option value="encounter">Encounter</option>
+      <option value="campaign">Campaign</option>
     </select>
     <button class="primary">Join</button>
   </div>
@@ -233,6 +234,39 @@
       <a href="./">Leave</a>
     </footer>
   </aside>
+</main>
+
+<main id="campaign" hidden>
+  <header>
+    <h1 id="campaign-title"></h1>
+    <p id="campaign-date"></p>
+    <p id="campaign-status" role="status"></p>
+  </header>
+  <section id="campaign-own" aria-labelledby="campaign-name">
+    <h2 id="campaign-name"></h2>
+    <p id="campaign-about"></p>
+    <dl id="campaign-skills"></dl>
+  </section>
+  <section id="campaign-turn" aria-labelledby="campaign-question">
+    <h2 id="campaign-question"></h2>
+    <div id="campaign-actions"></div>
+    <p id="campaign-refused" role="alert"></p>
+  </section>
+  <form id="campaign-claim" aria-labelledby="campaign-arrive">
+    <h2 id="campaign-arrive">Take over a household</h2>
+    <label>Your name <input id="campaign-player" required maxlength="20" autocomplete="off" /></label>
+    <div id="campaign-open"></div>
+    <p id="campaign-unclaimed" role="alert"></p>
+  </form>
+  <section id="campaign-rivals" aria-labelledby="campaign-standing">
+    <h2 id="campaign-standing">The lord’s samurai</h2>
+    <ol id="campaign-households"></ol>
+  </section>
+  <section id="campaign-news" aria-labelledby="campaign-told">
+    <h2 id="campaign-told">News</h2>
+    <ul id="campaign-messages"></ul>
+  </section>
+  <footer><button id="campaign-release">Give up this household</button> <a href="./">Leave</a></footer>
 </main>
 
 <div id="fell" role="dialog" aria-label="You have fallen" hidden>

@@ -83,3 +83,10 @@ test-field: $(BATTLE)/.ready
 	$(CC) -std=gnu11 -I $(BATTLE) test/battle-field.c $(BATTLE)/battle.c $(BATTLE)/battle_setup.c \
 	  $(SOURCE)/battle_math.c $(SOURCE)/battle_tables.c -o $(BATTLE)/test-field
 	$(BATTLE)/test-field
+
+# The original campaign program as an oracle (test/campaign-rules.test.ts). Only its windows are silenced, in a private copy.
+RP := build/rp
+$(RP)/oracle: test/rp-oracle.c $(SOURCE)/rp_core.c
+	@mkdir -p $(RP)
+	sed -E '/^static void a_1cec_(0002|014e|01f6|02b8)\(void\)$$/{n;s/\{/{ if (quiet_window(0)) { R.ax = 0; R.sp += 4; return; }/;}' $(SOURCE)/rp_core.c > $(RP)/rp_core.c
+	$(CC) -std=gnu11 -O1 -w -I $(RP) -I $(SOURCE) test/rp-oracle.c $(filter-out $(SOURCE)/rp_core.c,$(wildcard $(SOURCE)/*.c)) -lm -o $@

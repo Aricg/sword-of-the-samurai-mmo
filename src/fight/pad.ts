@@ -123,5 +123,7 @@ export function meleeHelp({ place, directs, ally, enemy, owner, defends, defende
     : "Enter, find the owner and fell him. You see only where you have been. Going back out gives up. ") +
     (ground === "castle" && (!enemy || defended) ? goals[mission] ?? "" : "") +
     (ground === "open" ? "" : "Push twice against a door to open it. ") +
+    // (the way out has no door: 1000:6006 ends the melee on a push down from the bottom row, held for most of a second)
+    (ground === "castle" && !owner && !defends ? "To leave, hold ↓ in the entrance you came in by: tapping is not enough. " : "") +
     "Arrows move, Space strikes or shoots. The second wound fells you.";
 }

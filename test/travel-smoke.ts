@@ -73,6 +73,18 @@ try {
   await says(aki, "travel to " + exit.province);
   await aki.waitForTimeout(300);
   await aki.screenshot({ path: shots + "/travel-home.png" });
+  // Bun is brought home from abroad by one button, over the border and to his own gate. (Aki waits by the arrow, where the walk stops once.)
+  await bun.locator("#campaign-actions [value=return]").click();
+  await inProvince(bun, "Omi");
+  await bun.locator("#campaign-location").getByText("You meet").waitFor();
+  await bun.locator("#campaign-actions [value=return]").click();
+  await says(bun, "Walking home");
+  await bun.screenshot({ path: shots + "/travel-return.png" });
+  await bun.waitForFunction(() => {
+    const { own, households } = (window.openSamurai as unknown as { campaign(): CampaignView }).campaign(), mine = households.find(h => h.id === own!.household)!;
+    return mine.cell === undefined && mine.host === mine.id;
+  });
+  assert.equal((await state(bun)).round, 0);
   assert.deepEqual(errors, []);
   console.log("Omi to " + exit.province + " and back");
 } finally {

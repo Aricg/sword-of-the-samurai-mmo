@@ -91,7 +91,7 @@ test("a player leaves the province, the host restarts, and he walks on there", {
     w.characters[w.households["house-1"].character].walk ??= { cell: way.cells[0] };
     return w;
   } });
-  const around = atlas("OpenSamurai-data", 42), room = host("abroad", long, beginning, noGame, maps, around), a = enter(room), b = enter(room);
+  const around = atlas("OpenSamurai-data", 42, "Omi"), room = host("abroad", long, beginning, noGame, maps, around), a = enter(room), b = enter(room);
   const key = a.claim("Aki", "house-1");
   b.claim("Bun", "house-2");
   b.send({ type: "travel", round: 0, from: way.cells[0] });
@@ -106,7 +106,7 @@ test("a player leaves the province, the host restarts, and he walks on there", {
   assert.equal(b.replies.filter(r => r.type === "province").length, 1);
   room.close();
 
-  const there = atlas("OpenSamurai-data", 42);
+  const there = atlas("OpenSamurai-data", 42, "Omi");
   await there.load("Yamato");
   const again = host("abroad", long, undefined, noGame, maps, there), home = enter(again);
   home.send({ type: "return", credential: key });
@@ -115,6 +115,19 @@ test("a player leaves the province, the host restarts, and he walks on there", {
   assert.deepEqual([home.now.here, home.now.households[0].cell], ["Omi", way.cells[0]]);
   assert.deepEqual(home.last("province"), maps[0]);
   again.close();
+});
+
+test("every province knows the first step of a shortest way home", { skip: !existsSync("OpenSamurai-data/RP.CAT") }, async () => {
+  const around = atlas("OpenSamurai-data", 42, "Omi"), far = "Satsuma", way: string[] = [];
+  await around.load("Ise");
+  assert.equal(around.at("Ise")!.homeward, "Omi");
+  for (let p = far; p !== "Omi"; p = around.at(p)!.homeward!) {
+    await around.load(p);
+    way.push(p);
+    assert.ok(around.at(p)!.exits!.some(e => e.province === around.at(p)!.homeward));
+    assert.ok(way.length < 20);
+  }
+  assert.ok(way.length > 3);
 });
 
 test("three players and the AI, whose household a fourth takes over; then a restart", () => {

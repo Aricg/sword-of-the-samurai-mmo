@@ -59,7 +59,7 @@ async function chosenCampaign(dir: string, load: () => FightGame, icons?: Uint8A
     const maps = dir !== "none" && existsSync(dir) ? await provinceMaps(dir, saved?.province ?? home, seed) : undefined;
     if (!maps && saved && Object.values(saved.characters).some(c => c.walk && c.died === undefined))
       throw new Error("This campaign has travellers on the map. Start it with the game's folder.");
-    const around = maps && atlas(dir, seed);
+    const around = maps && atlas(dir, seed, saved?.province ?? home);
     if (around && saved) for (const { walk, died } of Object.values(saved.characters)) if (walk?.province && died === undefined) await around.load(walk.province);
     return campaignRoom(store, () => createWorld(name, seed, home), load, undefined, icons, maps, around);
   } catch (why) {

@@ -80,10 +80,12 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   function choices() {
     const { own, households } = state!, mine = households.find(h => h.id === own!.household)!, home = mine.host === mine.id;
     const option = (order: Order) => own!.options.find(o => sameOrder(o.order, order));
-    const rows: { order: Order; label: string; detail: string }[] = [];
+    const rows: { order: Order | "return"; label: string; detail: string }[] = [];
     const mapped = own!.canWalk !== undefined;
     if (option({ action: "home" })) rows.push({ order: { action: "home" }, label: mapped ? mine.castle ? "Enter your castle" : "Enter your estate" : "Ride home", detail: "1 season" });
     if (!home) rows.push({ order: { action: "rest" }, label: "Wait here", detail: "" });
+    // (no order, only a walk: he is asked at his gate whether to go in)
+    if (mapped && !home && !option({ action: "home" })) rows.push({ order: "return", label: "Return home", detail: "walk to your own gate" });
     if (option({ action: "usurp" })) rows.push({ order: { action: "usurp" }, label: "Take Lord " + state!.lord.name + "’s place by force", detail: "all your men, and your life" });
     else if (home) for (const action of actions) {
       const o = option({ action });
@@ -129,9 +131,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     else rows.push(...visits);
     // A rival can leave while a challenge is still pending. The player can always withdraw it.
     if (own!.order && !option(own!.order)) rows.unshift({ order: own!.order, label: "Withdraw order", detail: "no longer possible" });
-    return rows.map(row => ({ ...row, open: !!option(row.order) || sameOrder(own!.order, row.order) }));
+    return rows.map(row => ({ ...row, open: row.order === "return" ? !!own!.canWalk : !!option(row.order) || sameOrder(own!.order, row.order) }));
   }
-  function choose(order: Order) {
+  function choose(order: Order | "return") {
+    if (order === "return") { if (connected) field.goHome(); return; }
     const own = state?.own;
     if (!own || !connected || (!sameOrder(own.order, order) && !own.options.some(o => sameOrder(o.order, order)))) return;
     field.cancel();
@@ -454,8 +457,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         small("away", "it is not your fight");
         if (called) el("rising").scrollIntoView({ block: "nearest" });
       }
-      const rows = state!.over ? [] : choices(), risky = rows.some(r => r.order.action === "challenge");
-      const revolt = rows.some(r => r.order.action === "usurp"), raid = rows.some(r => r.order.action === "raid"), murder = rows.some(r => r.order.action === "assassinate"), night = rows.some(r => r.order.action === "kidnap" || r.order.action === "rescue");
+      const rows = state!.over ? [] : choices(), deeds = rows.flatMap(r => r.order === "return" ? [] : r.order.action), risky = deeds.includes("challenge");
+      const revolt = deeds.includes("usurp"), raid = deeds.includes("raid"), murder = deeds.includes("assassinate"), night = deeds.includes("kidnap") || deeds.includes("rescue");
       el("risk").hidden = !(risky || revolt || raid || murder || night) || !!insulted || !!asked || !!bargain;
       el("risk").textContent = ((revolt ? "To take his place you must beat his army of " + lord.men + " men, find him in his castle and kill him in a duel. If any of it fails you die, and " + successor() + " takes over the house. " +
         "Each of the others can help you, help him or stay at home. If you win, the castle is yours" + (state!.tier === 1 ? ", and all the players rise with you. " : ". ") : "") + (risky ? "\nHe can ignore an insult or demand a duel. " + fate(stakes) : "") +
@@ -470,9 +473,9 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.value : "";
         el("actions").replaceChildren(...rows.map(({ order, label, detail, open }, i) => {
           const button = make("button", "", "", make("span", (i < 9 ? i + 1 : " ") + "  " + label), make("small", detail));
-          button.value = "target" in order ? order.action + " " + order.target : order.action;
+          button.value = order === "return" ? order : "target" in order ? order.action + " " + order.target : order.action;
           button.disabled = !open || !connected;
-          button.ariaPressed = String(sameOrder(own.order, order));
+          if (order !== "return") button.ariaPressed = String(sameOrder(own.order, order));
           button.onclick = () => choose(order);
           return button;
         }));

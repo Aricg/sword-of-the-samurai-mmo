@@ -47,7 +47,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   let map: ProvinceMap, art: ReturnType<typeof artwork>, state: CampaignView, mine: HouseholdView | undefined;
   let active = false, path: number[] = [], hover: number | undefined, pending = false;
   let tap: string | undefined;
-  let frame = 0, next = 0, notice = "", labels = "", timer = 0;
+  let frame = 0, next = 0, notice = "", labels = "", timer = 0, departure = 0, homing = false;
   const signs = new Map<HTMLButtonElement, { x: number; y: number; w: number; h: number }>();
   /** A holding's gate on the map: some samurai live below their lord's castle. */
   const gateOf = (household: string) => state.households.find(h => h.id === household)?.gate ?? state.lords.find(l => l.id === household)?.gate ?? household;
@@ -79,7 +79,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
         passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
     el("directions").textContent = !mine ? "Choose a household to take the road." : state.over ? "The reign has ended." :
       state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
-      notice || (path.length ? "Walking · Esc to stop" : exit ? "Space or a click here to travel to " + exit.province + " · Arrows to walk on" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
+      notice || (path.length ? (homing ? "Walking home" : "Walking") + " · Esc to stop" : exit ? "Space or a click here to travel to " + exit.province + " · Arrows to walk on" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
         company.length ? "Insult a rival or walk on." : "Arrows or WASD to walk · Click a gate, a yellow arrow or the ground");
   }
 
@@ -194,6 +194,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   }
 
   function stop() {
+    clearTimeout(departure);
+    homing = false;
     held.clear();
     tap = undefined;
     path = [];
@@ -226,13 +228,31 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     send({ type: "walk", from, to, round: state.planning });
   }
   function travel() {
-    clearTimeout(timer);
     if (!walking() || pending || !exitHere()) return;
+    const on = homing;
     stop();
+    homing = on;
     const wait = next - performance.now();
-    if (wait > 0) { timer = window.setTimeout(travel, Math.ceil(wait)); return; }
+    if (wait > 0) { departure = window.setTimeout(travel, Math.ceil(wait)); return; }
     pending = true;
     send({ type: "travel", from: here(), round: state.planning });
+  }
+  /** The next stretch of the way home: to the arrow of the province before it, over the border, or to his own gate. */
+  function onward() {
+    if (!homing || !walking() || pending || path.length) return;
+    const exit = map.exits?.find(e => e.province === map.homeward), gate = exit ? undefined : seatOf(map, gateOf(mine!.id));
+    if (exit && exitHere() === exit) return travel();
+    if (here() === gate) homing = false;
+    else {
+      path = (exit?.cells ?? [gate!]).map(cell => route(map, here(), cell)).filter(p => p.length).sort((a, b) => a.length - b.length)[0] ?? [];
+      if (!path.length) {
+        homing = false;
+        notice = "The way is blocked.";
+      }
+    }
+    caption();
+    draw();
+    step();
   }
   function go(to: number) {
     if (!walking()) return;
@@ -277,6 +297,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     e.preventDefault();
     if (e.repeat) return;
     canvas.focus({ preventScroll: true });
+    clearTimeout(departure);
+    homing = false;
     path = [];
     held.add(e.code);
     tap = e.code; // Remember a brief press while the preceding step is still playing.
@@ -346,6 +368,15 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       caption();
       draw();
       step();
+      onward();
+    },
+    /** Walks him to his own gate, from other provinces too. He stops for whatever would stop him on any walk. */
+    goHome() {
+      if (!walking()) return;
+      stop();
+      canvas.focus({ preventScroll: true });
+      homing = true;
+      onward();
     },
     colour(i: number) { return colours[i]; },
   };

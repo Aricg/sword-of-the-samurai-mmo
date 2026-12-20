@@ -34,11 +34,23 @@ function exitsOf(tiles: number[], picture: Uint8Array): Exit[] {
 
 /** The maps of the provinces around, each drawn when somebody first goes there. Nobody lives in them yet. */
 export type Atlas = { at(province: string): ProvinceMap | undefined; load(province: string): Promise<void> };
-export function atlas(dir: string, seed: number): Atlas {
-  const drawn = new Map<string, ProvinceMap>();
+export function atlas(dir: string, seed: number, home: string): Atlas {
+  const drawn = new Map<string, ProvinceMap>(), bare = new Map<string, Promise<ProvinceMap>>();
+  const draw = (province: string) => {
+    if (!bare.has(province)) bare.set(province, provinceMaps(dir, province, seed).then(maps => ({ ...maps[0], gates: [] })));
+    return bare.get(province)!;
+  };
+  /** Outward from home, so that only what lies nearer than the province is drawn for it. */
+  async function homeward(province: string) {
+    const from = new Map([[home, home]]);
+    for (const p of from.keys()) for (const { province: next } of (await draw(p)).exits!) {
+      if (next === province) return p;
+      if (!from.has(next)) from.set(next, p);
+    }
+  }
   return {
     at: province => drawn.get(province),
-    async load(province) { if (!drawn.has(province)) drawn.set(province, { ...(await provinceMaps(dir, province, seed))[0], gates: [] }); },
+    async load(province) { if (!drawn.has(province)) drawn.set(province, { ...await draw(province), homeward: await homeward(province) }); },
   };
 }
 

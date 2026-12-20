@@ -5,7 +5,9 @@ export type Gate = { x: number; y: number; cell: number; household: string };
 export type Exit = { province: string; cells: number[]; sign?: { x: number; y: number; w: number; h: number } };
 export type Roads = { tiles: number[]; gates: Gate[]; exits?: Exit[] };
 /** Sent on joining, on entering a province, and when another lord's castle is added. Indexed pixels, the VGA palette, and only the frames used on this page. */
-export type ProvinceMap = Roads & { type: "province"; picture: string; walkers: string; portraits: string; palette: string };
+export type ProvinceMap = Roads & { type: "province"; picture: string; walkers: string; portraits: string; palette: string;
+  /** Away from the campaign's province: the neighbour through which the way back is shortest. */
+  homeward?: string };
 
 export const col = (cell: number) => cell % 20;
 export const row = (cell: number) => Math.floor(cell / 20);

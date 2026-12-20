@@ -678,6 +678,10 @@ A second claim on a reserved castle must wait for the first chain to settle.
 - Nobody has an heir yet, and samurai who live through both reigns are 87, with little swordsmanship left.
   Families come next, with rescue and kidnapping (4A).
 - The daimyo is only news. Provinces, and what is beyond the first of the lords, are step 3.
+- **To fix later, for more than four players:** a promotion affects the whole province. All old lords leave, only
+  the best four households get castles, and players of other lords are moved under the new ones. It should affect only
+  the group whose lord fell: they move to a neighbouring province with four castles of its own, and everybody else
+  stays as he was. This needs several provinces in one campaign (step 1). Agreed with the user on 2026-12-20.
 
 1. Connect the 48 provinces and add more road encounters, service, intrigue, courtship, family, hostages and rescue.
    Track each action's availability, AI decision, costs and outcomes against

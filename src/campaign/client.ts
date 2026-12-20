@@ -149,8 +149,11 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     if (battle && field) {
       const commander = own?.part === "commander", live = field.live;
       const enemy = people.find(p => p.part === "commander" && p.side !== own?.side);
-      battle.finished = over || !commander;
-      view.finishedHelp = commander ? "" : "Your men fight in this army, under its commander.";
+      const leader = people.find(p => p.part === "commander" && p.side === own?.side);
+      // An ally orders the army's units beside its commander once the battle is under way.
+      battle.finished = over || !(commander || own?.part === "ally" && live);
+      view.finishedHelp = commander ? "" : own?.part === "ally" ? (leader ? called(leader) : "Its commander") + " deploys this army. You both order its units once the battle begins."
+        : "Your men fight in this army, under its commander.";
       el("phase").textContent = title;
       el("phase").className = el("command").dataset.army = color;
       el("rank").textContent = !over && !live ? "Deployment" : heading;

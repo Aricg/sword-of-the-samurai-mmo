@@ -190,7 +190,7 @@ export type Shown = { character: string } & ({ screen: Uint8Array } | { status: 
 export type Running = {
   plan: Plan;
   result: Promise<EncounterResult>;
-  /** A battle's commander's. */
+  /** A battle's commander's, or an ally's unit orders for his commander's army. */
   command(character: string, control: BattleControl): void;
   /** Controls for a character who fights; `guard`: the assignment they are meant for, from the guards' director. */
   input(character: string, held: number, tapped: number, guard?: number): void;
@@ -261,6 +261,11 @@ function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle"
     check(at >= 0, character + " does not command in this battle.");
     return at;
   };
+  /** The army he gives orders to: his own, or as an ally his commander's. */
+  const army = (character: string) => {
+    const p = request.participants.find(p => p.character === character);
+    return p?.part === "ally" ? planned.seats.findIndex(c => sideOf(request, c) === p.side) : role(character);
+  };
   const act = (what: () => void) => { void loaded.then(() => { if (!over) what(); }).catch(() => {}); };
   return {
     plan: planned,
@@ -276,7 +281,8 @@ function startBattle(request: EncounterRequest, planned: Plan & { mode: "battle"
     },
     hurry() { act(() => run(stepTime / hurried)); },
     command(character, control) {
-      const at = role(character);
+      const at = army(character);
+      check(at >= 0, character + " has no army in this battle.");
       act(() => {
         battle!.control(at, control);
         if (!battle!.live || paused) tell();

@@ -914,11 +914,11 @@ function partisan(war: War, household: string) {
 const concerns = (world: World, household: string, ...between: string[]) => between.some(h => peers(world, household).includes(h) || h === lordOf(world, household) ||
   (!!world.households[household].player && (!!world.households[h].player || lordOf(world, h) === household)));
 /**
- * Whether he could help one of them. Nobody can who had a fight of his own when it began. Of a murder only those know who are staying in the house, and against a player the night attack
+ * Whether he could help one of them. Nobody can who had a fight of his own when it began. Any player may join any raid, on either side. Of a murder only those know who are staying in the house, and against a player the night attack
  * (melee 0C) has one role for each side, which are taken.
  */
 const mayHelp = (world: World, { kind, aggressor, target, busy }: War, household: string) => household !== aggressor && household !== target && !busy?.includes(household) &&
-  (!byNight(kind) ? concerns(world, household, aggressor, target) : (!world.households[target].player && !!world.households[household].player &&
+  (!byNight(kind) ? concerns(world, household, aggressor, target) || (kind === "raid" && !!world.households[household].player) : (!world.households[target].player && !!world.households[household].player &&
     !head(world, household).walk && head(world, household).at === homeOf(world, target)));
 /** The players who have not said yet whom they help. */
 export const unasked = (world: World, war = warOf(world)) => war?.stage !== "choose" ? []
@@ -975,7 +975,8 @@ function nextStep(world: World, war: War, ai: (player: string) => boolean): Enco
   if (stage === "battle") {
     const armies = ([["assault", aggressor], ["defense", target]] as const).map(([stand, master]) => {
       const helpers = side(stand).sort(best("generalship")), [first] = helpers;
-      const commander = first && human(first) && !world.households[master].player ? first : master;
+      // (a player whom the AI stands in for gives the army to a player who is there)
+      const commander = first && human(first) && !human(master) ? first : master;
       // (the lord himself stays in his castle)
       const others = [master, ...helpers].filter(h => h !== commander && (kind !== "usurpation" || h !== target));
       return { commander, people: [taking(commander, stand, "commander"), ...others.map(h => taking(h, stand, "ally"))] };

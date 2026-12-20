@@ -99,6 +99,24 @@ test("a player who helps an AI's household leads its army, on either side", () =
   assert.ok(!warOf(alone) && alone.news.some(n => n.kind === "fought") && head(alone, "house-1").honor === 44);
 });
 
+test("any player may join a raid between the next lord's AI samurai, on either side, and leads its army", () => {
+  const world = createWorld("w", 21, "Omi");
+  for (const h of [...houses, "house-5"]) assert.ok(typeof claim(world, "P" + h.at(-1), h) !== "string");
+  const all = Object.keys(world.households).filter(h => h.startsWith("house-"));
+  for (const h of all) Object.assign(head(world, h), { honor: 60, troops: 60, swordsmanship: 60, generalship: 60, land: 60, temperament: 0 });
+  const round = (first: Order) => { for (const h of all) order(world, h, h === "house-6" ? first : { action: "rest" }); resolve(world); };
+  round({ action: "visit", target: "house-7" });
+  assert.ok(open(world, "house-6", { action: "raid", target: "house-7" }));
+  round({ action: "raid", target: "house-7" });
+  assert.deepEqual([warOf(world)?.aggressor, warOf(world)?.target], ["house-6", "house-7"]);
+  // (house-1 serves another lord, and nobody in the raid is a player)
+  assert.ok(unasked(world).includes("house-1"));
+  for (const h of unasked(world)) stand(world, h, h === "house-1" ? "defense" : "away");
+  const request = nextFight(world, nobody);
+  plan(request);
+  assert.deepEqual(parts(request).filter(([, side]) => side === "defense"), [["house-1", "defense", "commander", "human"], ["house-7", "defense", "ally", "ai"]]);
+});
+
 test("nobody at home, nobody to fight, and bad orders", () => {
   const { world } = raiding("house-1", "house-2");
   order(world, "house-2", { action: "visit", target: "house-3" });

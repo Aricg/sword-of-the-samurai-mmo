@@ -9,7 +9,7 @@ export type Controller = { by: "human"; player: string } | { by: "ai" };
  * What he does in this step: fights in person (of two enemies in a castle or a home, as its intruder or its owner,
  * or as the defender of a castle's lord, whom the intruder still has to reach),
  * or directs the guards from away, his own character in no danger. In a battle he commands his side's army, or is an
- * ally whose men are under that command.
+ * ally whose men are under that command, and who orders its units beside him.
  */
 export type Part = "fighter" | "intruder" | "owner" | "defender" | "guards" | "commander" | "ally";
 export type Participant = {
@@ -143,9 +143,11 @@ export class EncounterLedger {
     const count = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0, bits = (n: number) => count(n) && n < 64;
     if (!this.#open || !same(this.#open, input)) return false;
     const who = this.#open.participants.find(p => p.character === input.character);
-    if (who?.controller.by !== "human" || who.controller.player !== player || who.part === "ally") return false;
+    if (who?.controller.by !== "human" || who.controller.player !== player) return false;
     // (a battle's commander says when he is ready among his orders)
     const battle = this.#open.setup.kind === "battle";
+    // An ally gives his army's units their orders beside its commander: its formation, readiness and flight stay the commander's.
+    if (who.part === "ally" && !(battle && "battle" in input && validControl(input.battle) && input.battle.type === "command")) return false;
     if ("act" in input) {
       if (!(input.act === "cycle" ? who.part === "guards" : input.act === "ready" ? !battle : input.act === "pause" || input.act === "surrender")) return false;
     } else if (battle ? !("battle" in input) || !validControl(input.battle)

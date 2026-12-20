@@ -204,12 +204,12 @@ test("what no player has a hand in is decided at once, by dice", () => {
     Object.assign(head(world, "house-1"), { troops: 128, generalship: 120, swordsmanship: 120 });
     stand(world, "house-2", "assault");
     const away = (p: string) => p === ids["house-1"];
-    // (somebody who only lends his men does not make it a fight to be played, his own way into the castle does)
-    assert.deepEqual([unseen(world, nobody), unseen(world, away)], [false, true]);
+    // (a player who helps one who is away commands his army)
+    assert.deepEqual([unseen(world, nobody), unseen(world, away)], [false, false]);
     let steps = 0, stage = warOf(world)!.stage;
     while (warOf(world)) {
       stage = warOf(world)!.stage;
-      assert.equal(unseen(world, away), stage === "battle" || (stage === "duel" && warOf(world)!.leader === "house-1"));
+      assert.equal(unseen(world, away), stage === "duel" && warOf(world)!.leader === "house-1");
       decideUnseen(world);
       steps++;
     }

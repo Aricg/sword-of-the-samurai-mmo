@@ -168,7 +168,24 @@ test("a battle runs at its pace; each player is shown his own view, and one who 
   assert.deepEqual([result.winner, ...fates(result)], ["d", "surrendered", "survived"]);
 });
 
-test("the ledger takes a commander's orders, and nobody else's", () => {
+test("an ally sees his commander's army and orders its units beside him", async () => {
+  const views: any[] = [];
+  const chie = someone("chie", "a", human("p3"), { part: "ally" });
+  const running = start(undefined, ask({}, [aki(), bun(ai), chie]), { show: view => views.push(view) });
+  running.command("aki", { type: "ready" });
+  const limit = Date.now() + 10000;
+  while (!views.some(v => v.live && v.character === "chie") && Date.now() < limit) await new Promise(r => setTimeout(r, 20));
+  const last = (character: string) => views.filter(v => v.character === character).at(-1).frame;
+  const frame = last("chie");
+  const unit = frame.troops.find((u: any) => !u.enemy && u.men > 0);
+  assert.ok(unit, "his commander's troops");
+  running.command("chie", { type: "command", order: { kind: "move", units: [unit.index], point: { x: unit.x, y: unit.y - 400 } } });
+  while (!last("chie").orders.has(unit.index) && Date.now() < limit) await new Promise(r => setTimeout(r, 20));
+  assert.ok(last("aki").orders.has(unit.index), "the commander sees the ally's order");
+  running.stop();
+});
+
+test("the ledger takes a commander's orders, and his allies' unit orders, and nobody else's", () => {
   const ledger = new EncounterLedger();
   const asked = ask({}, [aki(), bun(ai), someone("chie", "a", human("p3"), { part: "ally" })]);
   const { world, action, encounter } = asked;
@@ -182,7 +199,10 @@ test("the ledger takes a commander's orders, and nobody else's", () => {
   assert.ok(!ledger.accepts("p1", { ...id, seq: 3, character: "aki", battle: { type: "command", order: { kind: "stop", units: [99] } } }));
   assert.ok(!ledger.accepts("p1", { ...id, seq: 3, attempt: 1, character: "aki", battle: order }), "another attempt's");
   assert.ok(!ledger.accepts("p1", { ...id, seq: 3, character: "bun", battle: order }), "the AI's");
-  assert.ok(!ledger.accepts("p3", { ...id, seq: 1, character: "chie", battle: order }), "an ally lends men, not orders");
+  assert.ok(ledger.accepts("p3", { ...id, seq: 1, character: "chie", battle: order }), "an ally orders the army's units");
+  for (const type of ["ready", "next", "mirror", "withdraw"] as const)
+    assert.ok(!ledger.accepts("p3", { ...id, seq: 2, character: "chie", battle: { type } }), "the commander's " + type);
+  assert.ok(!ledger.accepts("p3", { ...id, seq: 2, character: "chie", act: "surrender" }), "the commander's surrender");
 });
 
 test("battles that cannot be fought are refused", () => {

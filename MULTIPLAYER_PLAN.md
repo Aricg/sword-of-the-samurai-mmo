@@ -666,6 +666,9 @@ A second claim on a reserved castle must wait for the first chain to settle.
 
 ## 5. Full campaign
 
+**Waiting for a decision:** [what happens when somebody becomes lord](PROMOTION_DECISIONS.md).
+Settle it before building promotion.
+
 1. Connect the 48 provinces and add more road encounters, service, intrigue, courtship, family, hostages and rescue.
    Track each action's availability, AI decision, costs and outcomes against
    `OpenSamurai/docs/FINDINGS.md` §5.14 and seeded RP runs.

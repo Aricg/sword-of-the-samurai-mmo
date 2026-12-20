@@ -18,6 +18,7 @@ export interface OpenSamuraiModule {
   callMain(args: string[]): number;
   _skirmish_icons(): number;
   _campaign_map(province: number, firstPortrait: number): number;
+  _campaign_windows(rank: number): number;
   _skirmish_start(seed: number): void;
   _skirmish_deploy(red: number, redMirror: number, blue: number, blueMirror: number): void;
   _skirmish_step(): number;
@@ -49,6 +50,8 @@ export interface OpenSamuraiOptions {
   nextEvent(): number;
   /** Decoded ICONS.PIC before deployment. Copy the 320×200 RGBA view synchronously. */
   onBattleIcons(rgba: Uint8ClampedArray<ArrayBuffer>): void;
+  /** A window's picture on page 1 (0xff where it does not reach), and the palette it was loaded with. */
+  onWindowArt?(window: number, name: string, page: Uint8Array, palette: Uint8Array): void;
   onTravel?(tiles: Uint8Array, castles: Uint8Array, stamps: Uint8Array, picture: Uint8Array, full: Uint8Array, walkers: Uint8Array, portraits: Uint8Array, palette: Uint8Array): void;
   /** One rendered placement or battle step. Only orders may be written, synchronously. */
   onBattle(live: number, info: Int16Array, units: Int16Array, terrain: Int8Array,
@@ -69,6 +72,6 @@ export interface OpenSamuraiOptions {
 }
 
 export default function createOpenSamurai(options: OpenSamuraiOptions |
-  Pick<OpenSamuraiOptions, "noInitialRun"> & Partial<Pick<OpenSamuraiOptions, "onBattle" | "onBattleIcons" | "onTravel">> & {
+  Pick<OpenSamuraiOptions, "noInitialRun"> & Partial<Pick<OpenSamuraiOptions, "onBattle" | "onBattleIcons" | "onTravel" | "onWindowArt">> & {
     instantiateWasm(imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void): void;
   }): Promise<OpenSamuraiModule>;

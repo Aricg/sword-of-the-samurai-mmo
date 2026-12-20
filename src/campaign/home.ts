@@ -1,9 +1,9 @@
 // The campaign's page: the household a player decides for, his lord's other samurai and what is told of them.
 import "./home.css";
 import { joinEncounter } from "./client.ts";
-import { overworld } from "./overworld.ts";
+import { overworld, type Scene } from "./overworld.ts";
 import type { EncounterState } from "./protocol.ts";
-import { allocate, balanced, campaignFightPath, campaignPath, sameOrder, speeds, tasks, type Action, type Effort, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Kin, type News, type Order, type Person, type Skills, type Stand } from "./world.ts";
+import { allocate, balanced, campaignFightPath, campaignPath, foes, sameOrder, speeds, tasks, type Action, type Effort, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Kin, type News, type Order, type Person, type Skills, type Stand } from "./world.ts";
 
 const el = (id: string) => document.getElementById("campaign-" + id)!;
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = "", ...children: Node[]) {
@@ -397,6 +397,38 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         drill: "drilled the army.", give: "gave land to the peasants.", rents: "raised taxes.", rest: "did nothing." }[n.action];
     }
   }
+  /** RP's window for what this news means to him (see scripts/campaign/art.ts), if it has a picture. */
+  function windowOf(n: News, me: HouseholdView): number | undefined {
+    const first = n.household === me.id, second = "whom" in n && n.whom?.household === me.id;
+    switch (n.kind) {
+      case "met": return !first ? undefined : n.end === "won" ? 0x37 : n.end === "fell" ? 0x3d : undefined;
+      case "duelled": {
+        const fate = n.fates[first ? 0 : 1];
+        return !first && !second ? undefined : fate === "fell" ? 0x3d : n.won !== null && n.won === first ? 0x37 : undefined;
+      }
+      case "fought": return (first || second) && n.won !== null ? n.won === first ? 0x4b : 0x4c : undefined;
+      case "usurped": return first ? 0xcb : undefined;
+      case "wed": return first ? 0x9b : undefined;
+      case "born": return first ? n.son ? 0x9d : 0x9e : undefined;
+      case "bride": return me.married ? undefined : 0x9c;
+    }
+  }
+  // News is told once: what he could already read on joining, or before he took this household, is not shown again.
+  let heard: Set<string> | undefined, heardBy: string | undefined, latest: Scene | undefined;
+  /** Whom he meets on the road, or else the last thing that happened to him that RP has a picture for. */
+  function scene(): Scene | undefined {
+    const { own, news, households, planning } = state!, me = households.find(h => h.id === own?.household);
+    if (!me) return heardBy = latest = undefined;
+    const keys = news.map(n => JSON.stringify(n));
+    if (heardBy === me.id) for (const [i, n] of news.entries()) {
+      const window = heard!.has(keys[i]) ? undefined : windowOf(n, me);
+      if (window) latest = { key: keys[i], window, text: told(n) };
+    }
+    heard = new Set(keys);
+    heardBy = me.id;
+    const met = own!.met;
+    return met ? { key: "met " + planning + " " + met.foe + " " + (met.by ?? ""), window: 0xf1 + foes.indexOf(met.foe), text: meetings[met.foe][0] } : latest;
+  }
   const changes = (change: Partial<Skills>) =>
     skills.flatMap(([s]) => change[s] ? [skillNames[s] + " " + (change[s]! > 0 ? "+" : "−") + Math.abs(change[s]!)] : []).join(", ");
 
@@ -491,6 +523,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const { own, households, lord, lords, year, turn, turns, news, here, province } = state!, mine = households.find(h => h.id === own?.household);
     const location = (h: HouseholdView) => lords.find(l => l.id === h.host)?.seat ?? (      !page.classList.contains("mapped") ? h.at : households.find(other => other.id === h.host)!.name + " estate");
     page.hidden = !!bout;
+    field.show(scene());
     field.update(state!, connected && !bout);
     document.title = (mine ? family(mine) + " · " : "") + "OpenSamurai campaign";
     el("title").textContent = here + " Province";
@@ -677,6 +710,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (current !== socket) return;
       const reply: CampaignReply = JSON.parse(data);
       if (reply.type === "province") return field.load(reply);
+      if (reply.type === "art") return field.art(reply);
       if (reply.type === "error") return end(reply.message);
       if (reply.type === "welcome") return stored.set(keyOf(state!.world, name), secret = reply.credential);
       if (reply.type === "refused") {

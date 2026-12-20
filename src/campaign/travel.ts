@@ -8,6 +8,8 @@ export type Roads = { tiles: number[]; gates: Gate[]; exits?: Exit[] };
 export type ProvinceMap = Roads & { type: "province"; picture: string; walkers: string; portraits: string; palette: string;
   /** Away from the campaign's province: the neighbour through which the way back is shortest. */
   homeward?: string };
+/** RP's window pictures for the events the campaign shows, sent once on joining: by window number, each picture once, its indexed pixels, and RP's palette, which they share. */
+export type WindowArt = { type: "art"; windows: Record<number, string>; pictures: Record<string, { width: number; height: number; pixels: string }>; palette: string };
 
 export const col = (cell: number) => cell % 20;
 export const row = (cell: number) => Math.floor(cell / 20);

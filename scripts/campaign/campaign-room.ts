@@ -4,7 +4,7 @@ import { availableParallelism } from "node:os";
 import { WebSocket } from "ws";
 import type { EncounterResult } from "../../src/campaign/encounter.ts";
 import type { EncounterMessage } from "../../src/campaign/protocol.ts";
-import { duration, exitAt, route, seatOf, validCell, type ProvinceMap } from "../../src/campaign/travel.ts";
+import { duration, exitAt, route, seatOf, validCell, type ProvinceMap, type WindowArt } from "../../src/campaign/travel.ts";
 import { speeds, stands, tasks, terms, type Effort, type Affair, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
@@ -62,8 +62,8 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
   }
 }
 
-/** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. `maps`: the province with one lord's castle, with two and so on. `atlas`: those around it, without which nobody leaves. */
-export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, maps?: ProvinceMap[], atlas?: Atlas): CampaignRoom {
+/** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. `maps`: the province with one lord's castle, with two and so on. `atlas`: those around it, without which nobody leaves. `art`: RP's pictures, shown in place of the map. */
+export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, maps?: ProvinceMap[], atlas?: Atlas, art?: WindowArt): CampaignRoom {
   const saved = store.load();
   let world = saved ?? create();
   const fresh = !saved?.clock;
@@ -73,7 +73,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
   const map = maps?.at(-1);
   const roadsOf = (province: string) => province === world.province ? map : atlas?.at(province);
   // (`player`: undefined until he has a household)
-  const seats = new Map<WebSocket, { player?: string; map?: ProvinceMap }>();
+  const seats = new Map<WebSocket, { player?: string; map?: ProvinceMap; art?: true }>();
   /** Since when each player has been away, while anybody is here. */
   const away = new Map<string, number>();
   // Anchor for the saved elapsed time. Undefined while empty, paused or settling an affair.
@@ -116,6 +116,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       const state = view(world, player, here, covered, until === undefined ? null : Math.max(0, until - Date.now()), action => queued.has(action), map);
       const shown = state.here === state.province ? maps?.[state.lords.length - 1] : atlas?.at(state.here);
       if (shown && seat.map !== shown) send(socket, seat.map = shown);
+      if (art && !seat.art) send(socket, art), seat.art = true;
       send(socket, state);
     }
   }

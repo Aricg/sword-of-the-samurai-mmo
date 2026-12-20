@@ -2,7 +2,7 @@
 // Everything has an id of its own, so that a promotion, an heir or a new connection each changes one thing only.
 
 import type { Fate } from "./encounter.ts";
-import type { ProvinceMap } from "./travel.ts";
+import type { ProvinceMap, WindowArt } from "./travel.ts";
 
 export const campaignPath = "/campaign/1";
 /** Where its players fight, in the room of src/campaign/protocol.ts. */
@@ -421,6 +421,7 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   news: News[] };
 export type CampaignReply = CampaignView
   | ProvinceMap
+  | WindowArt
   | { type: "welcome"; credential: string }
   /** What he asked for was not done. He stays connected. */
   | { type: "refused"; message: string; forget?: boolean }

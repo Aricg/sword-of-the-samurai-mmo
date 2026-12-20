@@ -1,5 +1,5 @@
 // The host confirms each step. Only the path yet to walk, held keys and the animation between cells live here.
-import { canStep, col, duration, exitAt, ferry, gateAt, near, route, row, seatOf, terrain, type Gate, type ProvinceMap } from "./travel.ts";
+import { canStep, col, duration, exitAt, ferry, gateAt, near, route, row, seatOf, terrain, type Gate, type ProvinceMap, type WindowArt } from "./travel.ts";
 import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
 
 const colours = ["#ff7770", "#71dfff", "#ffd456", "#e9a3ff", "#8be36b", "#ff9d3c", "#7f9bff", "#ffffff",
@@ -13,10 +13,30 @@ const decode = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const center = (n: number) => ({ x: col(n)*16 + 8, y: row(n)*10 + 5 });
 type Point = { x: number; y: number };
 type Figure = Point & { cell: number; from: Point; since: number; time: number; direction: number };
+/** What has just happened to him, in RP's own picture for it (`window`), shown in place of the map until he looks away. `key`: which time it happened. */
+export type Scene = { key: string; window: number; text: string };
+const expand = (v: number) => v << 2 | v >> 4;
+
+/** RP's window pictures, each on a canvas of its own size. */
+function windowPictures({ windows, pictures, palette }: WindowArt) {
+  const colours = decode(palette), drawn = new Map<string, HTMLCanvasElement>();
+  for (const [name, { width, height, pixels }] of Object.entries(pictures)) {
+    const data = decode(pixels), canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d")!, image = ctx.createImageData(width, height);
+    for (let i = 0; i < width*height; i++) {
+      for (let k = 0; k < 3; k++) image.data[i*4+k] = expand(colours[data[i]*3+k]);
+      image.data[i*4+3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    drawn.set(name, canvas);
+  }
+  return new Map(Object.entries(windows).map(([window, name]) => [Number(window), drawn.get(name)!]));
+}
 
 function artwork(map: ProvinceMap) {
   const palette = decode(map.palette), walkers = decode(map.walkers), portraits = decode(map.portraits), pixels = decode(map.picture);
-  const expand = (v: number) => v << 2 | v >> 4;
   function picture(data: Uint8Array, start: number, width: number, height: number, sash?: string) {
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -50,6 +70,17 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   let tap: string | undefined;
   let frame = 0, next = 0, notice = "", labels = "", timer = 0, departure = 0, homing = false;
   const signs = new Map<HTMLButtonElement, { x: number; y: number; w: number; h: number }>();
+  let pictures = new Map<number, HTMLCanvasElement>(), scene: Scene | undefined;
+  const dismissed = new Set<string>();
+  const showing = () => scene && pictures.has(scene.window) && !dismissed.has(scene.key) ? scene : undefined;
+  /** He looks away from the picture, back at the map. */
+  function dismiss() {
+    if (!showing()) return false;
+    dismissed.add(scene!.key);
+    caption();
+    draw();
+    return true;
+  }
   /** A holding's gate on the map: some samurai live below their lord's castle. */
   const gateOf = (household: string) => state.households.find(h => h.id === household)?.gate ?? state.lords.find(l => l.id === household)?.gate ?? household;
   const cellOf = (h: HouseholdView) => h.cell ?? seatOf(map, gateOf(h.host));
@@ -70,6 +101,12 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   const nearby = () => mine?.cell === undefined ? [] : state.households.filter(h => h !== mine && h.cell !== undefined && near(h.cell, mine!.cell!));
   function caption() {
     if (!map || !state) return;
+    const shown = showing();
+    if (shown) {
+      el("location").textContent = shown.text;
+      el("directions").textContent = "Click the picture or press Esc to return to the map.";
+      return;
+    }
     const company = nearby(), exit = exitHere(), gate = mine && gateAt(map, here());
     const passing = hover === undefined ? [] : state.households.filter(h => h !== mine && h.cell === hover);
     const names = (people: HouseholdView[]) => people.map(h => h.name + " " + h.character).join(" and ");
@@ -140,6 +177,18 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   function paint(now: number) {
     frame = 0;
     if (!map || !state || document.getElementById("campaign")!.hidden) return;
+    const shown = showing();
+    el("gates").hidden = !!shown;
+    if (shown) {
+      // In the middle, in a frame like RP's windows. The large ones fill the screen.
+      const picture = pictures.get(shown.window)!, x = (320 - picture.width) >> 1, y = (200 - picture.height) >> 1;
+      ctx.fillStyle = "#17110b";
+      ctx.fillRect(0, 0, 320, 200);
+      ctx.fillStyle = "#c9b07a";
+      ctx.fillRect(x-2, y-2, picture.width+4, picture.height+4);
+      ctx.drawImage(picture, x, y);
+      return;
+    }
     ctx.drawImage(art.province, 0, 0);
     if (walking()) {
       for (const n of path) {
@@ -277,8 +326,15 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   }
   canvas.onpointermove = e => point(hit(e));
   canvas.onpointerleave = () => point();
-  canvas.onclick = e => go(hit(e));
+  canvas.onclick = e => { if (!dismiss()) go(hit(e)); };
   addEventListener("keydown", e => {
+    // (keys for the map only: the orders' numbers and buttons keep theirs)
+    if (showing() && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLButtonElement) &&
+      (Object.hasOwn(keys, e.code) || ["Escape", "Enter", "Space"].includes(e.code)) && !document.getElementById("campaign")!.hidden) {
+      e.preventDefault();
+      dismiss();
+      return;
+    }
     if (!map || !walking() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
     if (e.code === "Escape") return stop();
     if ((e.code === "Space" || e.code === "Enter") && exitHere() && !(e.target instanceof HTMLButtonElement)) {
@@ -321,6 +377,19 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       el("province").hidden = false;
     },
     cancel() { pending = undefined; stop(); },
+    art(data: WindowArt) {
+      pictures = windowPictures(data);
+      caption();
+      draw();
+    },
+    /** What to show in place of the map, unless he has already looked away from it. */
+    show(next?: Scene) {
+      if (next?.key === scene?.key) return;
+      scene = next;
+      if (showing()) stop();
+      caption();
+      draw();
+    },
     update(s: CampaignView, enabled: boolean) {
       if (!map) return;
       const last = state, previous = mine, before = nearby().map(h => h.id);

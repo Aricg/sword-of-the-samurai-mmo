@@ -12,6 +12,7 @@ import { campaignFightPath, campaignPath } from "../src/campaign/world.ts";
 import { playPath } from "../src/fight/protocol.ts";
 import { battleIcons } from "./battle-engine.ts";
 import { campaignRoom } from "./campaign/campaign-room.ts";
+import { windowArt } from "./campaign/art.ts";
 import { atlas, provinceMaps } from "./campaign/map.ts";
 import { provinces, type Province } from "./campaign/provinces.ts";
 import { encounterRoom } from "./campaign/room.ts";
@@ -61,7 +62,7 @@ async function chosenCampaign(dir: string, load: () => FightGame, icons?: Uint8A
       throw new Error("This campaign has travellers on the map. Start it with the game's folder.");
     const around = maps && atlas(dir, seed, saved?.province ?? home);
     if (around && saved) for (const { walk, died } of Object.values(saved.characters)) if (walk?.province && died === undefined) await around.load(walk.province);
-    return campaignRoom(store, () => createWorld(name, seed, home), load, undefined, icons, maps, around);
+    return campaignRoom(store, () => createWorld(name, seed, home), load, undefined, icons, maps, around, maps && await windowArt(dir));
   } catch (why) {
     store.close();
     throw why;

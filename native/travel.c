@@ -87,3 +87,50 @@ EMSCRIPTEN_KEEPALIVE int campaign_map(int province, int firstPortrait)
   rp_close_files();
   return 1;
 }
+
+// One window's art: the picture RP shows beside its text, as RP.CAT has it, on page 1 (0xff where the picture does not reach).
+EM_JS(void, window_art, (int window, const char *name, const u8 *page, const u8 *palette), {
+  Module.onWindowArt(window, UTF8ToString(name), HEAPU8.slice(page, page + 64000), HEAPU8.slice(palette, palette + 768));
+});
+
+// Every window of this rank (1-3) that has a picture of its own (WINDEF +2C, above the four portraits), from a fresh host instance.
+EMSCRIPTEN_KEEPALIVE int campaign_windows(int rank)
+{
+  static const GameHost game = { .gameDir = "/" };
+  static const RpHost host = { .gameDir = "/" };
+  ExeInfo info;
+  if (rank < 1 || rank > 3 || !game_setup(&game) || !exe_load("/RP.EXE", 0x27cc, &info)) return 0;
+  u8 *ds = far_ptr(0x41e2, 0);
+  memset(ds + 0x3a48, 0, 0x5518);
+  rp_attach(ds, 0x41e2, GAME_SHARED_SEG, &host);
+  rp_set_arena(0x51e3, 0x9fff);
+  g_sp = 0x9754;
+  *P16(0x8542) = GAME_SHARED_SEG;
+  *P16(0x8128) = rank;
+  *P8(0x874a) = 2;
+  f_1000_04c4();
+  u16 page = rp_drv(0, 1, 0, 0, 0, 0, 0, 0, 0);
+  if (!page) return 0;
+  rp_drv(23, 1, page, 0, 0, 0, 0, 0, 0);
+  rp_drv(4, 1, 0, 0, 0, 0, 0, 0, 0);
+  f_1eaa_0006(); // START.CAT: WINPIC, then this rank's WINDEF and WINMSG
+  u8 *sheet = far_ptr(page, 0);
+  int shown = 0;
+  f_290b_0466(0x2348); // RP.CAT
+  for (int window = 0; window < 0x200; window++) {
+    u16 off = *P16(0x8782 + 4*window), seg = *P16(0x8784 + 4*window);
+    if (!seg && !off) continue;
+    i16 picture = *(i16 *)far_ptr(seg, off + 0x2c);
+    if (picture <= 4) continue;
+    u16 noff = *P16(0x5c0e + 4*picture), nseg = *P16(0x5c10 + 4*picture);
+    if (!nseg && !noff) continue;
+    snprintf((char *)DSP(0x6ef6), 16, "%s.PIC", (const char *)far_ptr(nseg, noff));
+    memset(sheet, 0xff, 64000);
+    f_290b_02ae(0x6ef6, 1);
+    window_art(window, (const char *)DSP(0x6ef6), sheet, &asm_dac[0][0]);
+    shown++;
+  }
+  f_290b_0498();
+  rp_close_files();
+  return shown;
+}

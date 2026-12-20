@@ -4,12 +4,13 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { provinceMaps } from "../scripts/campaign/map.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { answer, claim, createWorld, nextDuel, offered, order, peers, position, resolve, view, walk } from "../scripts/campaign/world.ts";
-import { canStep, duration, ferry, gateAt, near, route, type Roads } from "../src/campaign/travel.ts";
+import { answer, claim, createWorld, nextDuel, offered, order, peers, position, release, resolve, travel, view, walk, whereabouts } from "../scripts/campaign/world.ts";
+import { canStep, duration, exitAt, ferry, gateAt, near, route, type Roads } from "../src/campaign/travel.ts";
+import type { World } from "../src/campaign/world.ts";
 
 const skip = !existsSync("OpenSamurai-data/RP.CAT") && "needs the game's files";
 test("all 48 maps have four reachable estates and up to four castles, including Izumi's island", { skip }, async () => {
-  const pictures = new Set<string>();
+  const pictures = new Set<string>(), ways = new Set<string>();
   for (const province of Object.keys(provinces)) {
     const maps = await provinceMaps("OpenSamurai-data", province, 42), map = maps[3];
     maps.forEach((m, i) => {
@@ -26,6 +27,17 @@ test("all 48 maps have four reachable estates and up to four castles, including 
     assert.equal(Buffer.from(map.portraits, "base64").length, 16*64*100);
     assert.equal(map.tiles.length, 400);
     pictures.add(map.picture);
+    assert.equal(new Set(map.exits!.map(e => JSON.stringify(e.sign))).size, map.exits!.length, province);
+    for (const exit of map.exits!) {
+      ways.add(province + " " + exit.province);
+      for (const cell of exit.cells) {
+        assert.equal(exitAt(map, cell), exit);
+        assert.ok(route(map, map.gates[0].cell, cell).length, province + " to " + exit.province);
+      }
+      // The name that is found belongs to the arrow.
+      const { x, y, w, h } = exit.sign!, cell = exit.cells[0], dx = cell%20*16 + 8, dy = Math.floor(cell/20)*10 + 5;
+      assert.ok(Math.hypot(Math.max(x-dx, 0, dx-x-w), Math.max(y-dy, 0, dy-y-h)) < 30, province + " " + exit.province);
+    }
     const crosses = (from: number, to: number) => route(map, from, to).some((cell, i, path) => !near(i ? path[i - 1] : from, cell));
     const island = new Set(map.gates.filter(g => crosses(map.gates[0].cell, g.cell)).map(g => g.household));
     assert.equal(island.has("lord"), province === "Izumi");
@@ -49,8 +61,11 @@ test("all 48 maps have four reachable estates and up to four castles, including 
     }
   }
   assert.equal(pictures.size, 48);
+  assert.equal(ways.size, 202);
+  for (const way of ways) assert.ok(ways.has(way.split(" ").reverse().join(" ")), way);
 });
 
+const head = (w: World, h: string) => w.characters[w.households[h].character];
 const a = "house-1", b = "house-2", rest = { action: "rest" } as const;
 function crossroads(): Roads {
   const tiles = Array<number>(400).fill(0x35);
@@ -121,4 +136,38 @@ test("rivals meet on adjacent cells, can refuse or duel outdoors, and can pass w
   resolve(w, map);
   assert.equal(position(w, map, a), 21);
   assert.equal(position(w, map, b), 23);
+});
+test("over the border and back: who is there sees and meets whom, and nobody reaches a gate from there", () => {
+  const w = createWorld("w", 2, "Omi"), home = crossroads(), abroad: Roads = { tiles: Array<number>(400).fill(0x35), gates: [] };
+  home.exits = [{ province: "Mino", cells: [23] }];
+  abroad.exits = [{ province: "Omi", cells: [100, 120] }];
+  abroad.tiles[101] = 0x66;
+  const p = claim(w, "Aki", a), q = claim(w, "Bun", b), challenge = { action: "challenge", target: b } as const;
+  assert.ok(typeof p !== "string" && typeof q !== "string");
+  const page = (player?: string) => view(w, player, () => true, () => false, null, undefined, home);
+  assert.ok(!travel(w, home, abroad, a, 21), "not from home");
+  assert.ok(walk(w, home, a, 21, 22) && walk(w, home, a, 22, 23) && !travel(w, home, abroad, a, 22));
+  assert.ok(travel(w, home, abroad, a, 23));
+  assert.deepEqual([whereabouts(w, a), position(w, abroad, a)], ["Mino", 100]);
+  assert.deepEqual([page(p.player).here, page(p.player).households[0].cell, page(q.player).here], ["Mino", 100, "Omi"]);
+  for (const { households } of [page(q.player), page()]) {
+    assert.deepEqual([households[0].cell, households[0].host], [undefined, ""]);
+    assert.ok(!JSON.stringify(households).includes("Mino"));
+  }
+  // An estate there is nobody's, though its terrain has the number of one at home.
+  assert.ok(walk(w, abroad, a, 100, 101));
+  assert.deepEqual(page(p.player).own!.options.map(o => o.order.action), ["rest"]);
+  // The same cell in two provinces is no meeting.
+  head(w, b).walk = { cell: 101 };
+  assert.ok(!offered(w, a, challenge, home) && page(p.player).households[1].cell === undefined);
+  head(w, b).walk = { cell: 101, province: "Mino" };
+  assert.ok(offered(w, a, challenge, home) && page(p.player).households[1].cell === 101);
+  for (const h of peers(w)) order(w, h, rest);
+  assert.ok(!travel(w, abroad, home, a, 101));
+  resolve(w, home);
+  assert.deepEqual([w.round, whereabouts(w, a)], [1, "Mino"]);
+  assert.ok(walk(w, abroad, a, 101, 100) && travel(w, abroad, home, a, 100));
+  assert.deepEqual(head(w, a).walk, { cell: 23 });
+  release(w, q.player);
+  assert.equal(position(w, home, b), 24, "the AI goes on from his estate");
 });

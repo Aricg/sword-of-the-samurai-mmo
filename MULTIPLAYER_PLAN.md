@@ -168,9 +168,10 @@ Repeat in reverse. Check that no previous assignment hides a legal choice.
 
 ## 4B. Expanded multiplayer
 
-[Walking one province, up to 16 households in it, and fights at once](HANDOFF.md#campaign) are done. Open:
+[Walking, travel to the provinces around, up to 16 households, and fights at once](HANDOFF.md#campaign) are done. Open:
 
-- [ ] Travel between provinces and other road events. (Currently, it says the way is blocked and it's not super clear from the arrows where one would need to stand to specifically travel to that province. In the main game, maybe one press space when we were standing on the arrow. So I think when you're standing on the arrow, it should change to travel to and then the province name. And space would move to that province.)
+- [ ] Road encounters: RP's bandits, monks and others on the way (`2706:0C0A`, FINDINGS §5.14), at home and in the provinces around. Until then there
+  is nothing to do in those but meet other players.
 - [ ] Measure melees at once ([figures so far](HANDOFF.md#campaign)).
 
 ## 5. Full campaign

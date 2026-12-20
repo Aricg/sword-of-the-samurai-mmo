@@ -364,12 +364,12 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     "Whoever flees or surrenders lives, and loses " + flight + " honor. The winner gains " + lesson + " swordsmanship, and a loser who lives loses as much.";
   let lastActions = "", lastOpen = "";
   function render() {
-    const { own, households, lord, lords, year, turn, turns, news, province } = state!, mine = households.find(h => h.id === own?.household);
+    const { own, households, lord, lords, year, turn, turns, news, here, province } = state!, mine = households.find(h => h.id === own?.household);
     const location = (h: HouseholdView) => lords.find(l => l.id === h.host)?.seat ?? (      !page.classList.contains("mapped") ? h.at : households.find(other => other.id === h.host)!.name + " estate");
     page.hidden = !!bout;
     field.update(state!, connected && !bout);
     document.title = (mine ? family(mine) + " · " : "") + "OpenSamurai campaign";
-    el("title").textContent = province + " Province";
+    el("title").textContent = here + " Province";
     el("date").textContent = "Year " + year + ", season " + turn + " of " + turns + (mine?.castle ? " · lord of " : " · under Lord " + lord.name + " of ") + lord.seat;
     el("status").textContent = status();
     el("elsewhere").textContent = state!.over ? "" : state!.elsewhere.map(a => "Meanwhile: " + progress(a)).join(" ");
@@ -378,7 +378,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     if (own && mine) {
       el("name").textContent = family(mine);
       el("about").textContent = mine.years + " years · " + (ranks[mine.rank - 1] ?? mine.rank + "th") + (mine.castle ? " among the lords · " : " in rank · ") +
-        (mine.cell !== undefined ? "on the road" : mine.host === mine.id ? "at home" : location(mine)) + (mine.castle ? " · your land and men count five times a samurai’s" : "");
+        (here !== province ? "in " + here + ", away from " + province : mine.cell !== undefined ? "on the road" : mine.host === mine.id ? "at home" : location(mine)) + (mine.castle ? " · your land and men count five times a samurai’s" : "");
       el("family").replaceChildren(...kin(own, !!mine.castle));
       el("hostages").replaceChildren(...held(own));
       // (what he should not miss while he looks at his orders)
@@ -391,7 +391,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         return [make("dt", label), bar, make("dd", String(own.skills[s]))];
       }));
       el("question").textContent = state!.over ? "The campaign is over" : own.order ? "You have decided" : state!.planning > state!.round ? "Next season" :
-        mine.cell !== undefined ? own.options.some(o => o.order.action === "challenge") ? "Meeting on the road" : "On the road" :
+        mine.cell !== undefined ? own.options.some(o => o.order.action === "challenge") ? "Meeting on the road" : here !== province ? "In " + here + " Province" : "On the road" :
         mine.host === mine.id ? mine.castle ? "At your castle" : "At your estate" : location(mine);
       const { insulted, stakes } = own, loss = insulted ? changes(insulted.refusal) || "nothing left to lose" : "";
       const fresh = insulted && el("insult").hidden;
@@ -503,7 +503,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       const item = make("li", "", h === mine ? "own" : "",
         make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over ? h.decided ? "decided" : "deciding" : ""),
         make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : h.covered ? ", away: the AI decides" : ", away")) + " · " +
-          (h.cell !== undefined ? "travelling" : h.host === h.id ? "at home" : "visiting " + place(location(h))) + " · " + h.years + " years" + (h.married ? ", married" : "") + (h.heir ? ", has an heir" : "")));
+          (h.cell !== undefined ? "travelling" : !h.host ? "in another province" : h.host === h.id ? "at home" : "visiting " + place(location(h))) + " · " + h.years + " years" + (h.married ? ", married" : "") + (h.heir ? ", has an heir" : "")));
       item.style.setProperty("--sash", field.colour(h.look));
       return item;
     })]));

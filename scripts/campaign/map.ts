@@ -1,9 +1,46 @@
 // Use the host's copy of RP to paint just this province. No catalog or executable is served.
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { ProvinceMap } from "../../src/campaign/travel.ts";
+import type { Exit, ProvinceMap } from "../../src/campaign/travel.ts";
 import { hostModule } from "../host-module.ts";
 import { provinces } from "./provinces.ts";
+
+/** RP's terrain has a number for each province, under the arrows that lead there. Their names are painted blue on white, each by its arrow. */
+function exitsOf(tiles: number[], picture: Uint8Array): Exit[] {
+  const signs: NonNullable<Exit["sign"]>[] = [], seen = new Set<number>();
+  for (let p = 0; p < picture.length; p++) {
+    if (picture[p] !== 15 || seen.has(p)) continue;
+    let left = 320, right = 0, top = 200, bottom = 0, ink = 0;
+    const patch = [p];
+    seen.add(p);
+    for (let n = patch.pop(); n !== undefined; n = patch.pop()) {
+      const x = n % 320, y = Math.floor(n / 320);
+      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      for (const next of [x > 0 ? n - 1 : -1, x < 319 ? n + 1 : -1, n - 320, n + 320])
+        if (picture[next] === 15 && !seen.has(next)) { seen.add(next); patch.push(next); }
+    }
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) ink += +(picture[y * 320 + x] === 1);
+    if (ink > 10 && right - left >= 10 && bottom - top >= 5) signs.push({ x: left, y: top, w: right - left + 1, h: bottom - top + 1 });
+  }
+  return Object.keys(provinces).flatMap((province, i) => {
+    // (down each column in turn, as RP looks for where a traveller arrives)
+    const cells = tiles.flatMap((tile, c) => tile === 0x36 + i ? [c] : []).sort((a, b) => a % 20 - b % 20 || a - b);
+    if (!cells.length) return [];
+    const x = cells[0] % 20 * 16 + 8, y = Math.floor(cells[0] / 20) * 10 + 5;
+    const away = (s: typeof signs[number]) => Math.hypot(Math.max(s.x - x, 0, x - s.x - s.w), Math.max(s.y - y, 0, y - s.y - s.h));
+    return [{ province, cells, sign: signs.sort((a, b) => away(a) - away(b))[0] }];
+  });
+}
+
+/** The maps of the provinces around, each drawn when somebody first goes there. Nobody lives in them yet. */
+export type Atlas = { at(province: string): ProvinceMap | undefined; load(province: string): Promise<void> };
+export function atlas(dir: string, seed: number): Atlas {
+  const drawn = new Map<string, ProvinceMap>();
+  return {
+    at: province => drawn.get(province),
+    async load(province) { if (!drawn.has(province)) drawn.set(province, { ...(await provinceMaps(dir, province, seed))[0], gates: [] }); },
+  };
+}
 
 /** The province with the castles of one to four lords, in that order: the first has the four estates, and the vassals of the others live below their castles. */
 export async function provinceMaps(dir: string, province: string, seed: number): Promise<ProvinceMap[]> {
@@ -33,7 +70,7 @@ export async function provinceMaps(dir: string, province: string, seed: number):
         const distance = (c: number) => Math.hypot(c % 20 * 16 + 8 - x, Math.floor(c / 20) * 10 + 5 - y);
         return { x, y, cell: cells.sort((a, b) => distance(a) - distance(b))[0], household: i < 4 ? "house-" + (i + 1) : i === 4 ? "lord" : "lord-" + (i - 3) };
       });
-      maps.push({ type: "province", tiles, gates, picture: encode(picture), ...kept });
+      maps.push({ type: "province", tiles, gates, exits: exitsOf(tiles, screen), picture: encode(picture), ...kept });
     }
   } });
   for (const name of ["MISC.EXE", "NSOUND.SAM", "MGRAPHIC.EXE", "FONTS.SAM", "START.CAT", "RP.CAT", "RP.EXE"]) {

@@ -1,8 +1,10 @@
 // RP's province is 320 × 200, divided into 20 × 20 cells. Here the cell number is y * 20 + x.
 /** `household`: whose it is. Below the castles of the neighbouring lords their samurai live too. */
 export type Gate = { x: number; y: number; cell: number; household: string };
-export type Roads = { tiles: number[]; gates: Gate[] };
-/** Sent on joining, and when another lord's castle is added. Indexed pixels, the VGA palette, and only the frames used on this page. */
+/** The way to a neighbouring province: the cells under its arrow, where RP's traveller comes out of it first, and its painted name. */
+export type Exit = { province: string; cells: number[]; sign?: { x: number; y: number; w: number; h: number } };
+export type Roads = { tiles: number[]; gates: Gate[]; exits?: Exit[] };
+/** Sent on joining, on entering a province, and when another lord's castle is added. Indexed pixels, the VGA palette, and only the frames used on this page. */
 export type ProvinceMap = Roads & { type: "province"; picture: string; walkers: string; portraits: string; palette: string };
 
 export const col = (cell: number) => cell % 20;
@@ -10,6 +12,7 @@ export const row = (cell: number) => Math.floor(cell / 20);
 export const validCell = (cell: number) => Number.isInteger(cell) && cell >= 0 && cell < 400;
 export const near = (a: number, b: number) => Math.abs(col(a) - col(b)) <= 1 && Math.abs(row(a) - row(b)) <= 1;
 export const gateAt = (roads: Roads, cell: number) => roads.gates[roads.tiles[cell] - 0x66];
+export const exitAt = (roads: Roads, cell: number) => roads.exits?.find(e => e.cells.includes(cell));
 export const seatOf = (roads: Roads, household: string) => roads.gates.find(g => g.household === household)!.cell;
 /** Izumi has two landings, each two cells high. */
 export function ferry({ tiles }: Roads, cell: number) {
@@ -28,6 +31,9 @@ export function terrain(tile: number) {
     case 0x32: return "Coast";
     case 0x33: return "River";
     case 0x34: return "High road";
+    // (in a province that is not the campaign's own nobody is at home to him)
+    case 0x66: case 0x67: case 0x68: case 0x69: return "A stranger’s estate";
+    case 0x6a: case 0x6b: case 0x6c: case 0x6d: return "A strange lord’s castle";
     case 0xff: return "Impassable";
     default: return "Open country";
   }

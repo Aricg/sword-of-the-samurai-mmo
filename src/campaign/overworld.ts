@@ -1,5 +1,5 @@
 // The host confirms each step. Only the path yet to walk, held keys and the animation between cells live here.
-import { canStep, col, duration, ferry, gateAt, near, route, row, seatOf, terrain, type Gate, type ProvinceMap } from "./travel.ts";
+import { canStep, col, duration, exitAt, ferry, gateAt, near, route, row, seatOf, terrain, type Gate, type ProvinceMap } from "./travel.ts";
 import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
 
 const colours = ["#ff7770", "#71dfff", "#ffd456", "#e9a3ff", "#8be36b", "#ff9d3c", "#7f9bff", "#ffffff",
@@ -54,30 +54,33 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   const cellOf = (h: HouseholdView) => h.cell ?? seatOf(map, gateOf(h.host));
   const here = () => cellOf(mine!);
   const walking = () => active && state.own?.canWalk && !document.getElementById("campaign")!.hidden;
+  /** Whose figure is on this map. Abroad that is only who is out on the road there too. */
+  const shown = () => state.households.filter(h => h.cell !== undefined || (h.host && state.here === state.province));
+  const exitHere = () => mine?.cell === undefined ? undefined : exitAt(map, mine.cell);
   const castleAt = (g: Gate) => state.lords.find(l => l.gate === g.household);
   const ownerOf = (g: Gate) => state.households.find(h => h.gate === g.household);
   /** Once the samurai have left for the castles nobody lives at the old estates. */
   const gateName = (g: Gate) => castleAt(g)?.seat ?? (ownerOf(g) ? ownerOf(g)!.name + " estate" : "Empty estate");
   const homeName = (h: HouseholdView) => state.lords.find(l => l.id === h.id)?.seat ?? h.name + " estate";
   const describe = (c: number) => {
-    const gate = gateAt(map, c);
-    return gate ? gateName(gate) : terrain(map.tiles[c]);
+    const gate = gateAt(map, c), exit = exitAt(map, c);
+    return gate ? gateName(gate) : exit ? "The way to " + exit.province : terrain(map.tiles[c]);
   };
   const nearby = () => mine?.cell === undefined ? [] : state.households.filter(h => h !== mine && h.cell !== undefined && near(h.cell, mine!.cell!));
   function caption() {
     if (!map || !state) return;
-    const company = nearby(), gate = mine && gateAt(map, here());
+    const company = nearby(), exit = exitHere(), gate = mine && gateAt(map, here());
     const passing = hover === undefined ? [] : state.households.filter(h => h !== mine && h.cell === hover);
     const names = (people: HouseholdView[]) => people.map(h => h.name + " " + h.character).join(" and ");
     const host = mine?.cell === undefined ? state.households.find(h => h.id === mine?.host) : undefined;
-    const place = host ? homeName(host) : gate ? (mine?.cell === undefined ? "" : "At the gate of ") + gateName(gate) : mine ? describe(here()) : state.province + " Province";
+    const place = host ? homeName(host) : gate ? (mine?.cell === undefined ? "" : "At the gate of ") + gateName(gate) : mine ? describe(here()) : state.here + " Province";
     el("location").textContent = (mine ? "You · " : "") + place +
       (company.length ? "   /   You meet " + names(company) : path.length ? "   →   " + describe(path.at(-1)!) :
         passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
     el("directions").textContent = !mine ? "Choose a household to take the road." : state.over ? "The reign has ended." :
       state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
-      notice || (path.length ? "Walking · Esc to stop" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
-        company.length ? "Insult a rival or walk on." : "Arrows or WASD to walk · Click a gate or the ground");
+      notice || (path.length ? "Walking · Esc to stop" : exit ? "Space or a click here to travel to " + exit.province + " · Arrows to walk on" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
+        company.length ? "Insult a rival or walk on." : "Arrows or WASD to walk · Click a gate, a yellow arrow or the ground");
   }
 
   // Keep the original stamps clear, including on maps with two estates only a few cells apart.
@@ -120,6 +123,14 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     }));
   }
 
+  function corners(p: Point, w: number, h: number, colour: string) {
+    ctx.fillStyle = colour;
+    const left = Math.round(p.x-w), right = Math.round(p.x+w), top = Math.round(p.y-h), bottom = Math.round(p.y+h);
+    for (const [x, dx] of [[left, 1], [right, -1]]) for (const [y, dy] of [[top, 1], [bottom, -1]]) {
+      ctx.fillRect(dx > 0 ? x : x-3, y, 4, 1);
+      ctx.fillRect(x, dy > 0 ? y : y-3, 1, 4);
+    }
+  }
   function draw() {
     if (!frame) frame = requestAnimationFrame(paint);
   }
@@ -137,12 +148,13 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       }
       const target = path.at(-1) ?? hover;
       if (target !== undefined) {
-        const p = gateAt(map, target) ?? center(target);
-        ctx.fillStyle = map.tiles[target] === 0xff ? "#aa0000" : "#17120d";
-        for (const x of [-1, 1]) for (const y of [-1, 1]) {
-          ctx.fillRect(p.x + x*10, p.y + y*8, -x*4, y);
-          ctx.fillRect(p.x + x*10, p.y + y*8, x, -y*4);
-        }
+        if (!exitAt(map, target)) corners(gateAt(map, target) ?? center(target), 10, 8, map.tiles[target] === 0xff ? "#aa0000" : "#17120d");
+      }
+      // The whole way out, which can be four cells wide: wherever he stands in it he can leave.
+      for (const exit of new Set([exitHere(), target === undefined ? undefined : exitAt(map, target)])) if (exit) {
+        const at = exit.cells.map(center), xs = at.map(p => p.x), ys = at.map(p => p.y);
+        const left = Math.min(...xs) - 8, right = Math.max(...xs) + 7, top = Math.min(...ys) - 5, bottom = Math.max(...ys) + 4;
+        corners({ x: (left+right)/2, y: (top+bottom)/2 }, (right-left)/2, (bottom-top)/2, exit === exitHere() ? "#aa0000" : "#17120d");
       }
     }
     const obscured = new Set<HTMLButtonElement>();
@@ -205,17 +217,28 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     }
     if (to === undefined || !canStep(map, from, to)) {
       stop();
-      notice = "The way is blocked.";
+      // (off the edge at an arrow: he is told how to go on)
+      if (!exitHere()) notice = "The way is blocked.";
       return caption();
     }
     pending = true;
     notice = "";
     send({ type: "walk", from, to, round: state.planning });
   }
+  function travel() {
+    clearTimeout(timer);
+    if (!walking() || pending || !exitHere()) return;
+    stop();
+    const wait = next - performance.now();
+    if (wait > 0) { timer = window.setTimeout(travel, Math.ceil(wait)); return; }
+    pending = true;
+    send({ type: "travel", from: here(), round: state.planning });
+  }
   function go(to: number) {
     if (!walking()) return;
     stop();
     canvas.focus({ preventScroll: true });
+    if (exitHere() && exitHere() === exitAt(map, to)) return travel();
     if (here() === to) return enter();
     path = route(map, here(), to);
     if (!path.length) notice = "The way is blocked.";
@@ -232,7 +255,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   function hit(e: MouseEvent) {
     const rect = canvas.getBoundingClientRect(), x = (e.clientX-rect.left)*320/rect.width, y = (e.clientY-rect.top)*200/rect.height;
     const gate = map.gates.find(g => Math.abs(g.x-x) <= 8 && Math.abs(g.y-y) <= 7);
-    return gate?.cell ?? Math.floor(y/10)*20 + Math.floor(x/16);
+    const exit = map.exits?.find(({ sign: s }) => s && x >= s.x-1 && x < s.x+s.w+1 && y >= s.y-1 && y < s.y+s.h+1);
+    return gate?.cell ?? exit?.cells[0] ?? Math.floor(y/10)*20 + Math.floor(x/16);
   }
   canvas.onpointermove = e => point(hit(e));
   canvas.onpointerleave = () => point();
@@ -240,6 +264,11 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   addEventListener("keydown", e => {
     if (!map || !walking() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
     if (e.code === "Escape") return stop();
+    if ((e.code === "Space" || e.code === "Enter") && exitHere() && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault(); // (the page must not scroll)
+      if (!e.repeat) travel();
+      return;
+    }
     if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
       if (!e.repeat && !pending) enter();
       return;
@@ -263,6 +292,12 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       art = artwork(data);
       labels = "";
       figures.clear();
+      held.clear();
+      tap = undefined;
+      path = [];
+      hover = undefined;
+      next = 0;
+      pending = false;
       document.getElementById("campaign")!.classList.add("mapped");
       el("province").hidden = false;
     },
@@ -274,11 +309,12 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       mine = s.households.find(h => h.id === s.own?.household);
       active = enabled;
       if (!walking() || last?.planning !== s.planning || previous?.id !== mine?.id) { pending = false; stop(); }
-      const now = performance.now();
-      for (const h of s.households) {
+      const now = performance.now(), seen = shown();
+      for (const id of figures.keys()) if (!seen.some(h => h.id === id)) figures.delete(id);
+      for (const h of seen) {
         const cell = cellOf(h), old = figures.get(h.id), moved = old && old.cell !== cell;
         // Two adjacent rows are closer than a figure is tall. Leave room to see both travellers.
-        const group = s.households.filter(o => cellOf(o) === cell ||
+        const group = seen.filter(o => cellOf(o) === cell ||
           (h.cell !== undefined && o.cell !== undefined && Math.abs(h.cell-o.cell) === 20));
         const g = gateAt(map, cell), p = g && (h.cell === undefined || g.cell === cell) ? { x:g.x, y:g.y+10 } : center(cell);
         // (at the edge of the map the whole group moves over)

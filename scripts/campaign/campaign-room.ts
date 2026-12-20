@@ -4,13 +4,14 @@ import { availableParallelism } from "node:os";
 import { WebSocket } from "ws";
 import type { EncounterResult } from "../../src/campaign/encounter.ts";
 import type { EncounterMessage } from "../../src/campaign/protocol.ts";
-import { duration, near, route, seatOf, validCell, type ProvinceMap } from "../../src/campaign/travel.ts";
+import { duration, exitAt, route, seatOf, validCell, type ProvinceMap } from "../../src/campaign/travel.ts";
 import { actions, stands, terms, type Affair, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
+import type { Atlas } from "./map.ts";
 import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, gateOf, householdOf, muster, nextFight, offered, order, peers, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view, walk, warOf } from "./world.ts";
+import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, gateOf, householdOf, meet, muster, nextFight, offered, order, peers, planning, playerWith, position, release, resolve, settle, stand, travel, unasked, unseen, view, walk, warOf, whereabouts } from "./world.ts";
 
 export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage> };
 export type Times = {
@@ -44,6 +45,7 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "claim": return text(m.name, 20) && /^[\p{L}\p{N}][\p{L}\p{N} '_-]*$/u.test(m.name as string) && text(m.household, 40);
     case "order": return Number.isSafeInteger(m.round) && (m.order === null || validOrder(m.order));
     case "walk": return Number.isSafeInteger(m.round) && validCell(m.from as number) && validCell(m.to as number);
+    case "travel": return Number.isSafeInteger(m.round) && validCell(m.from as number);
     case "answer": return Number.isSafeInteger(m.challenge) && typeof m.accept === "boolean";
     case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never) && (m.inPerson === undefined || typeof m.inPerson === "boolean");
     case "agree": return Number.isSafeInteger(m.bargain) && typeof m.accept === "boolean";
@@ -52,14 +54,15 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
   }
 }
 
-/** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. `maps`: the province with one lord's castle, with two and so on. */
-export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, maps?: ProvinceMap[]): CampaignRoom {
+/** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. `maps`: the province with one lord's castle, with two and so on. `atlas`: those around it, without which nobody leaves. */
+export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, maps?: ProvinceMap[], atlas?: Atlas): CampaignRoom {
   let world = store.load();
   if (!world) store.save(world = create());
   // (the one with all the castles serves every rule: nobody lives at those that have no lord yet)
   const map = maps?.at(-1);
+  const roadsOf = (province: string) => province === world!.province ? map : atlas?.at(province);
   // (`player`: undefined until he has a household)
-  const seats = new Map<WebSocket, { player?: string; lords?: number }>();
+  const seats = new Map<WebSocket, { player?: string; map?: ProvinceMap }>();
   /** Since when each player has been away, while anybody is here. */
   const away = new Map<string, number>();
   let decidedAt: number | undefined, closed = false, timer: ReturnType<typeof setTimeout> | undefined;
@@ -99,7 +102,8 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       const affair = concerning(world!, player && householdOf(world!, player)), since = affair && asked.get(affair.action);
       const until = affair ? since === undefined ? undefined : since + times.answer : decidedAt === undefined ? undefined : decidedAt + times.turn;
       const state = view(world!, player, here, covered, until === undefined ? null : Math.max(0, until - Date.now()), action => queued.has(action), map);
-      if (maps && seat.lords !== state.lords.length) send(socket, maps[(seat.lords = state.lords.length) - 1]);
+      const shown = state.here === state.province ? maps?.[state.lords.length - 1] : atlas?.at(state.here);
+      if (shown && seat.map !== shown) send(socket, seat.map = shown);
       send(socket, state);
     }
   }
@@ -123,8 +127,8 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       const c = world!.characters[world!.households[h].character], trip = c.walk;
       if (!trip?.to) { met.delete(h); continue; }
       const company = houses.filter(other => {
-        const p = world!.households[other].player, otherTrip = world!.characters[world!.households[other].character].walk;
-        return h !== other && p && here(p) && otherTrip && near(trip.cell, otherTrip.cell);
+        const p = world!.households[other].player;
+        return h !== other && p && here(p) && meet(world!, h, other);
       });
       if (!company.length) met.delete(h);
       else if (!met.has(h)) {
@@ -320,10 +324,22 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       send(socket, { type: "welcome", credential: claimed.credential });
     } else if (message.type === "walk") {
       if (!map || !player || message.round !== planning(world!)) return;
-      const household = householdOf(world!, player)!, now = Date.now();
+      const household = householdOf(world!, player)!, now = Date.now(), roads = roadsOf(whereabouts(world!, household));
       if (now < (nextStep.get(household) ?? 0)) return "Finish this step first.";
-      if (!commit(w => walk(w, map, household, message.from, message.to))) return "You cannot walk there now.";
-      nextStep.set(household, now + duration(map, message.from, message.to));
+      if (!roads || !commit(w => walk(w, roads, household, message.from, message.to))) return "You cannot walk there now.";
+      nextStep.set(household, now + duration(roads, message.from, message.to));
+    } else if (message.type === "travel") {
+      if (!player || message.round !== planning(world!)) return;
+      const household = householdOf(world!, player)!, roads = roadsOf(whereabouts(world!, household)), to = roads && exitAt(roads, message.from)?.province;
+      if (Date.now() < (nextStep.get(household) ?? 0)) return "Finish this step first.";
+      if (!to || !atlas || position(world!, roads, household) !== message.from) return "No road leads to another province from here.";
+      const beyond = roadsOf(to);
+      // (looked at again from the start once the map is there: much may have happened)
+      if (!beyond) return void atlas.load(to).then(() => handle(socket, message), why => {
+        console.error("The map of " + to + " could not be drawn.", why);
+        send(socket, { type: "refused", message: "The host could not draw the map of " + to + "." });
+      });
+      if (!commit(w => travel(w, roads, beyond, household, message.from))) return "You cannot travel now.";
     } else if (message.type === "order") {
       // (a late one for the round before is expected around its end)
       if (!player || message.round !== planning(world!)) return;
@@ -352,6 +368,17 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     advance();
   }
 
+  function handle(socket: WebSocket, message: CampaignMessage) {
+    if (closed || !seats.has(socket)) return;
+    let refused: string | void;
+    try { refused = receive(socket, message); }
+    catch (why) {
+      console.error("The campaign could not be saved.", why);
+      refused = "The host could not save the campaign, so nothing has changed. Try again.";
+    }
+    if (refused) send(socket, { type: "refused", message: refused });
+  }
+
   return {
     fights,
     valid: validCampaignMessage,
@@ -360,16 +387,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       seats.set(socket, {});
       publish();
       return {
-        receive(message) {
-          if (!seats.has(socket)) return;
-          let refused: string | void;
-          try { refused = receive(socket, message); }
-          catch (why) {
-            console.error("The campaign could not be saved.", why);
-            refused = "The host could not save the campaign, so nothing has changed. Try again.";
-          }
-          if (refused) send(socket, { type: "refused", message: refused });
-        },
+        receive(message) { handle(socket, message); },
         leave() {
           const gone = seats.get(socket);
           if (!seats.delete(socket)) return;

@@ -9,7 +9,7 @@ import { campaignRoom, validCampaignMessage, type CampaignRoom, type Times } fro
 import type { FightGame } from "../scripts/fight-engine.mjs";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
 import { createWorld } from "../scripts/campaign/world.ts";
-import { provinceMaps } from "../scripts/campaign/map.ts";
+import { atlas, provinceMaps, type Atlas } from "../scripts/campaign/map.ts";
 import type { ProvinceMap } from "../src/campaign/travel.ts";
 import type { CampaignMessage, CampaignReply, CampaignView, Order } from "../src/campaign/world.ts";
 
@@ -18,8 +18,8 @@ after(() => { for (const room of rooms) room.close(); });
 const dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
 const long = { turn: 60_000, answer: 60_000, grace: 60_000 };
 const noGame = (): never => { throw new Error("no game"); };
-function host(file: string, times: Times = long, wrap = (s: Store) => s, load: () => FightGame = noGame, maps?: ProvinceMap[]) {
-  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), load, times, undefined, maps);
+function host(file: string, times: Times = long, wrap = (s: Store) => s, load: () => FightGame = noGame, maps?: ProvinceMap[], around?: Atlas) {
+  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), load, times, undefined, maps, around);
   rooms.push(room);
   return room;
 }
@@ -80,6 +80,40 @@ test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead",
   assert.ok(back.now.own!.options.some(o => o.order.action === "challenge" && o.order.target === "house-3"));
   back.send({ type: "walk", round: 1, from: 289, to: 269 });
   assert.equal(back.now.households[1].host, "house-2");
+  again.close();
+});
+
+test("a player leaves the province, the host restarts, and he walks on there", { skip: !existsSync("OpenSamurai-data/RP.CAT") }, async () => {
+  const maps = await provinceMaps("OpenSamurai-data", "Omi", 42), way = maps[3].exits!.find(e => e.province === "Yamato")!;
+  // (his way to the border is not what this is about)
+  const beginning = (store: Store): Store => ({ ...store, load() {
+    const w = store.load() ?? createWorld("abroad", 42, "Omi");
+    w.characters[w.households["house-1"].character].walk ??= { cell: way.cells[0] };
+    return w;
+  } });
+  const around = atlas("OpenSamurai-data", 42), room = host("abroad", long, beginning, noGame, maps, around), a = enter(room), b = enter(room);
+  const key = a.claim("Aki", "house-1");
+  b.claim("Bun", "house-2");
+  b.send({ type: "travel", round: 0, from: way.cells[0] });
+  assert.match(b.last("refused")!.message, /No road/);
+  a.send({ type: "travel", round: 0, from: way.cells[0] });
+  a.send({ type: "travel", round: 0, from: way.cells[0] }); // (twice, before the map is there)
+  await pause(500);
+  const map = around.at("Yamato")!, back = map.exits!.find(e => e.province === "Omi")!;
+  assert.deepEqual([a.now.here, a.now.province, a.now.households[0].cell], ["Yamato", "Omi", back.cells[0]]);
+  assert.deepEqual(a.last("province"), JSON.parse(JSON.stringify(map)));
+  assert.ok(b.now.here === "Omi" && b.now.households[0].cell === undefined && !JSON.stringify(b.replies).includes('"here":"Yamato"'));
+  assert.equal(b.replies.filter(r => r.type === "province").length, 1);
+  room.close();
+
+  const there = atlas("OpenSamurai-data", 42);
+  await there.load("Yamato");
+  const again = host("abroad", long, undefined, noGame, maps, there), home = enter(again);
+  home.send({ type: "return", credential: key });
+  assert.equal(home.now.here, "Yamato");
+  home.send({ type: "travel", round: 0, from: back.cells[0] });
+  assert.deepEqual([home.now.here, home.now.households[0].cell], ["Omi", way.cells[0]]);
+  assert.deepEqual(home.last("province"), maps[0]);
   again.close();
 });
 

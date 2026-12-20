@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
 import { actions, advantages, terms, warSteps, type Abduction, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Terms, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
-import { canStep, gateAt, near, seatOf, terrain, type Roads } from "../../src/campaign/travel.ts";
+import { canStep, exitAt, gateAt, near, seatOf, terrain, type Roads } from "../../src/campaign/travel.ts";
 import { assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelLesson, enriched, favored, fertile, firstOfKin, flightCost, fromBelow, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
   reignLength, rollCharacter, score, shamed, takesBack, takesSide, taught, tempted, wedded, worth, type Ties } from "./rules.ts";
 
@@ -148,7 +148,8 @@ export function release(world: World, player: string): string | void {
   delete world.households[household].player;
   const c = head(world, household);
   if (c.walk) {
-    if (c.walk.gate === gateOf(world, household)) arrive(world, household, household);
+    // (the AI knows its way in its own province only)
+    if (c.walk.province || c.walk.gate === gateOf(world, household)) arrive(world, household, household);
     else c.walk.to = household;
   }
   delete world.orders[household];
@@ -191,17 +192,32 @@ export function position(world: World, roads: Roads, household: string) {
   const c = head(world, household);
   return c.walk?.cell ?? seatOf(roads, gateTo(world.holdings[c.at]));
 }
+/** The province he is in. */
+export const whereabouts = (world: World, household: string) => head(world, household).walk?.province ?? world.province;
+/** Whether two are close enough on the road to speak to each other. */
+export function meet(world: World, a: string, b: string) {
+  const one = head(world, a).walk, other = head(world, b).walk;
+  return !!one && !!other && one.province === other.province && near(one.cell, other.cell);
+}
 export function canWalk(world: World, household: string) {
   return !world.over && !world.orders[household] && !world.resolving?.left.includes(household) &&
     !world.affairs.some(a => reserved(world, a).includes(household));
 }
-/** Accept one adjacent step, never a client-supplied position or holding. */
+/** Accept one adjacent step, never a client-supplied position or holding. `roads`: of the province he is in. */
 export function walk(world: World, roads: Roads, household: string, from: number, cell: number, automatic = false) {
   if (!canWalk(world, household) || from !== position(world, roads, household) || !canStep(roads, from, cell)) return false;
   const c = head(world, household), to = automatic ? c.walk?.to : undefined, gate = gateAt(roads, cell)?.household;
-  if (to && cell === seatOf(roads, gateOf(world, to))) arrive(world, household, to);
+  if (c.walk?.province) c.walk = { cell, province: c.walk.province };
+  else if (to && cell === seatOf(roads, gateOf(world, to))) arrive(world, household, to);
   else if (!to && cell === seatOf(roads, gateTo(world.holdings[c.at]))) delete c.walk;
   else c.walk = { cell, gate, to };
+  return true;
+}
+/** From the arrow he stands on to the one that points back, as in RP (2706:0338). `beyond`: the roads of the province it leads to. */
+export function travel(world: World, roads: Roads, beyond: Roads, household: string, from: number) {
+  const here = whereabouts(world, household), province = exitAt(roads, from)?.province, cell = beyond.exits?.find(e => e.province === here)?.cells[0];
+  if (!canWalk(world, household) || from !== position(world, roads, household) || !province || cell === undefined) return false;
+  head(world, household).walk = { cell, ...province !== world.province && { province } };
   return true;
 }
 function arrive(world: World, household: string, to: string) {
@@ -228,8 +244,7 @@ export function open(world: World, household: string, order: Order): boolean {
     if (order.action === "home") return c.walk.gate === gateOf(world, household);
     if (order.action === "visit") return order.target !== household && (order.target === lord || rivals(world, household, order.target)) && c.walk.gate === gateOf(world, order.target);
     if (order.action !== "challenge" || !rivals(world, household, order.target)) return order.action === "rest";
-    const other = head(world, order.target).walk;
-    return !!other && near(c.walk.cell, other.cell);
+    return meet(world, household, order.target);
   }
   // (a lord who is a player rides out like the others, and is safe while he does)
   if (order.action === "usurp") return lord !== household && c.at === castle && head(world, lord).at === castle && !head(world, lord).walk;
@@ -1229,6 +1244,7 @@ export function view(world: World, player: string | undefined, here: (player: st
   /** What goes on from day to day among another lord's samurai is no news here. */
   const heard = (n: News) => !["acted", "visited", "returned", "ill", "worse", "bride", "wed", "born"].includes(n.kind) || n.household === own || ("daimyo" in n && n.daimyo && (n.kind !== "bride" || !own || isLord(world, own))) ||
     (officeOf(world, n.household) && (lordOf(world, n.household) === served || (own && peers(world, own).includes(n.household)))) || (n.kind === "visited" && n.to === own);
+  const where = own ? whereabouts(world, own) : world.province;
   const c = own ? head(world, own) : undefined, affair = concerning(world, own || undefined);
   const challenge = affair?.kind === "challenge" ? affair : undefined, war = affair && isWar(affair) ? affair : undefined, bargain = affair?.kind === "bargain" && affair.target === own ? affair : undefined;
   const fighting = own && affair && fights(affair, own) && !queued(affair.action);
@@ -1268,7 +1284,7 @@ export function view(world: World, player: string | undefined, here: (player: st
     return { by, what, land, relative: relative && kin(relative), change: change(c, relative && !threat ? moved(after, relative) : after) };
   };
   return {
-    type: "state", world: world.id, province: world.province, round: world.round, over: world.over, tier: world.tier, names: Object.fromEntries(Object.entries(world.households).map(([id, h]) => [id, h.name])), remaining, planning: planning(world),
+    type: "state", world: world.id, province: world.province, here: where, round: world.round, over: world.over, tier: world.tier, names: Object.fromEntries(Object.entries(world.households).map(([id, h]) => [id, h.name])), remaining, planning: planning(world),
     ...affair && told(affair), elsewhere: world.affairs.filter(a => a !== affair).map(told),
     year: Math.floor(world.round / roundsInYear) + 1, turn: world.round % roundsInYear + 1, turns: roundsInYear,
     lord: realm.find(l => l.id === served)!, lords: realm,
@@ -1276,8 +1292,8 @@ export function view(world: World, player: string | undefined, here: (player: st
     households: houses.map(id => {
       const h = world.households[id], his = head(world, id), p = h.player;
       return { id, name: h.name, character: his.name, years: Math.floor(his.age / 10), married: his.family.some(r => r.kind === "wife"), children: his.family.filter(r => r.kind !== "wife").length, heir: !!heirOf(his), estate: world.holdings[homeOf(world, id)].name, lord: lordOf(world, id), gate: gateOf(world, id), ...isLord(world, id) && { castle: true as const }, look: lookOf(id),
-        at: his.walk ? roads ? terrain(roads.tiles[his.walk.cell]) : "On the road" : world.holdings[his.at].name,
-        host: his.walk ? "" : world.holdings[his.at].household, cell: his.walk?.cell, rank: ranks[id],
+        at: his.walk ? whereabouts(world, id) !== where ? "Another province" : his.walk.province ?? (roads ? terrain(roads.tiles[his.walk.cell]) : "On the road") : world.holdings[his.at].name,
+        host: his.walk ? "" : world.holdings[his.at].household, cell: whereabouts(world, id) === where ? his.walk?.cell : undefined, rank: ranks[id],
         player: p && world.players[p].name, here: !!p && here(p), covered: !!p && covered(p), decided: !!world.orders[id],
         advantage: p ? undefined : h.advantage };
     }),

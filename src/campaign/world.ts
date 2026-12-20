@@ -43,7 +43,8 @@ export type Character = { name: string; household: string;
   temperament: number;
   /** The last holding entered. While walking he is outside it. Only the AI keeps a destination here. */
   at: string;
-  walk?: { cell: number; gate?: string; to?: string };
+  /** `province`: which one the cell is in, if it is not the campaign's own. */
+  walk?: { cell: number; gate?: string; to?: string; province?: string };
   /** What he has set out to do to somebody, if the AI decided it. */
   after?: Order;
   /** The round in which he fell, or left the house to his heir. */
@@ -269,6 +270,8 @@ export type CampaignMessage =
   | { type: "return"; credential: string }
   | { type: "claim"; name: string; household: string }
   | { type: "walk"; round: number; from: number; to: number }
+  /** By the arrow he stands on, to the province it points to. */
+  | { type: "travel"; round: number; from: number }
   /** For the round being planned. */
   | { type: "order"; round: number; order: Order | null }
   /** Whether he demands a duel for the insult. */
@@ -292,7 +295,7 @@ export type HouseholdView = { id: string; name: string; character: string; years
   look: number;
   /** Where he is, and whose estate it is. */
   at: string; host: string;
-  /** Only those outside a holding have a position on the road. */
+  /** Only those outside a holding have a position on the road. Of somebody in another province than this player neither it nor a host is told. */
   cell?: number;
   /** 1: first among his lord's samurai, or among the lords. */
   rank: number;
@@ -312,6 +315,8 @@ export type AffairView = {
   bargain?: Pick<Bargain, "action" | "target"> & Partial<Pick<Bargain, "aggressor" | "what">> };
 /** Its own challenge or war is the one he has a part in, or else the oldest. The others are `elsewhere`. */
 export type CampaignView = AffairView & { type: "state"; world: string; province: string;
+  /** The province this player is in, whose map he has. */
+  here: string;
   /** The player's own, or else the first. */
   lord: LordView; lords: LordView[];
   round: number; year: number; turn: number; turns: number; over: boolean; tier: 1 | 2;

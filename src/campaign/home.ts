@@ -463,7 +463,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     heard = new Set(keys);
     heardBy = me.id;
     const met = own!.met;
-    return met ? { key: "met " + planning + " " + met.foe + " " + (met.by ?? ""), window: 0xf1 + foes.indexOf(met.foe), text: meetings[met.foe][0] } : latest;
+    return met ? { key: "met " + planning + " " + met.foe + " " + (met.by ?? ""), window: 0xf1 + foes.indexOf(met.foe), text: meetings[met.foe][0], choice: true } : latest;
   }
   const changes = (change: Partial<Skills>) =>
     skills.flatMap(([s]) => change[s] ? [skillNames[s] + " " + (change[s]! > 0 ? "+" : "−") + Math.abs(change[s]!)] : []).join(", ");

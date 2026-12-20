@@ -14,7 +14,7 @@ const center = (n: number) => ({ x: col(n)*16 + 8, y: row(n)*10 + 5 });
 type Point = { x: number; y: number };
 type Figure = Point & { cell: number; from: Point; since: number; time: number; direction: number };
 /** What has just happened to him, in RP's own picture for it (`window`), shown in place of the map until he looks away. `key`: which time it happened. */
-export type Scene = { key: string; window: number; text: string };
+export type Scene = { key: string; window: number; text: string; choice?: boolean };
 const expand = (v: number) => v << 2 | v >> 4;
 
 /** RP's window pictures, each on a canvas of its own size. */
@@ -73,9 +73,10 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   let pictures = new Map<number, HTMLCanvasElement>(), scene: Scene | undefined;
   const dismissed = new Set<string>();
   const showing = () => scene && pictures.has(scene.window) && !dismissed.has(scene.key) ? scene : undefined;
-  /** He looks away from the picture, back at the map. */
+  /** He looks away from the picture, back at the map. Not from one that waits for his choice below it: that goes when he chooses. */
   function dismiss() {
     if (!showing()) return false;
+    if (scene!.choice) return true;
     dismissed.add(scene!.key);
     caption();
     draw();
@@ -104,7 +105,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     const shown = showing();
     if (shown) {
       el("location").textContent = shown.text;
-      el("directions").textContent = "Click the picture or press Esc to return to the map.";
+      el("directions").textContent = shown.choice ? "Choose below the picture." : "Click the picture or press Esc to return to the map.";
       return;
     }
     const company = nearby(), exit = exitHere(), gate = mine && gateAt(map, here());

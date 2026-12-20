@@ -43,6 +43,7 @@
 #campaign-messages time { color: #c5ad80; }
 #campaign-insult, #campaign-bargain, #campaign-rising, #campaign-met { border: 1px solid #f86851; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 8px; }
 #campaign-insult[hidden], #campaign-bargain[hidden], #campaign-rising[hidden], #campaign-met[hidden] { display: none; }
+#campaign-province #campaign-met { margin: 6px 0 0; }
 #campaign-insult button, #campaign-bargain button, #campaign-rising button, #campaign-met button { flex: 1 1 12em; display: grid; text-align: left; }
 #campaign-insult button small, #campaign-bargain button small, #campaign-rising button small, #campaign-met button small { text-align: left; }
 #campaign-tabs, #campaign-roster { display: flex; gap: 4px; margin-bottom: 10px; border-bottom: 1px solid #876432; }

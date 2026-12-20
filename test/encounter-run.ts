@@ -1,8 +1,8 @@
 // Campaign requests for test/encounter*.test.ts, and the native duel on a clock that never waits.
-import { duelResult, plan } from "../scripts/campaign/encounter.ts";
-import { runDuel } from "../scripts/fight-engine.mjs";
-import type { Controller, DuelEnd, EncounterRequest, Participant } from "../src/campaign/encounter.ts";
-import { game } from "./melee-run.ts";
+import { duelResult, meleeResult, plan } from "../scripts/campaign/encounter.ts";
+import { meleeEnd, runDuel } from "../scripts/fight-engine.mjs";
+import type { Controller, DuelEnd, EncounterRequest, MeleeStep, Participant } from "../src/campaign/encounter.ts";
+import { game, idle, melee, type Player } from "./melee-run.ts";
 
 export const human = (player: string): Controller => ({ by: "human", player }), ai: Controller = { by: "ai" };
 export const someone = (character: string, side: string, controller: Controller, more: Partial<Participant> = {}): Participant =>
@@ -40,4 +40,12 @@ export async function fight(asked: EncounterRequest, input: (character: string, 
   });
   await Promise.race([run, stopped]);
   return { planned, seen, end, result: end && duelResult(asked, planned, end) };
+}
+
+/** The same for a melee, its AIs included: `players` are whoever is not one. */
+export async function playMelee(people: Participant[], setup: MeleeStep, { seed = 1, seconds = 150, players = [idle, idle] as [Player, Player], swap = false } = {}) {
+  const asked: EncounterRequest = request(people, setup, { seed }), planned = plan(asked, swap);
+  if (planned.mode !== "melee") throw new Error("not a melee");
+  const { states, end } = await melee(planned.setup, ...players, seconds);
+  return { planned, states, result: end && meleeResult(asked, planned, meleeEnd(end)) };
 }

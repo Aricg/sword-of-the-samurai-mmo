@@ -13,10 +13,10 @@ export type DuelSetup = { background?: number; wounded?: number; seed?: number; 
 /**
  * mission and play: src/fight/protocol.ts's places and Play; level: 0 to 3; alone: two enemies without guards or
  * bandits; blue: role 0 wears blue; nativeGuards: the defender directs nobody; wounded: 1 the samurai in
- * role 0 starts with a wound, 2 the one in role 1.
+ * role 0 starts with a wound, 2 the one in role 1; ai: by role, the seed of a samurai played by the AI.
  */
 export type MeleeSetup = { mission?: number; play?: number; level?: number; alone?: boolean; blue?: boolean; seed?: number;
-  nativeGuards?: boolean; wounded?: number };
+  nativeGuards?: boolean; wounded?: number; ai?: (number | undefined)[] };
 export function loadFights(gameDir: string): FightGame;
 export function runDuel(game: FightGame, setup: DuelSetup, host: {
   clock: FightClock;
@@ -30,6 +30,6 @@ export function runMelee(game: FightGame, setup: MeleeSetup, host: {
   cycle(): boolean;
   step(state: Int16Array): void;
   end(results: Int16Array): void;
-  frame(pixels: Uint8Array, palette: Uint8Array, melee: MeleeMap): void;
+  frame?(pixels: Uint8Array, palette: Uint8Array, melee: MeleeMap): void;
 }): Promise<void>;
 export function meleeEnd(results: ArrayLike<number> & Iterable<number>): MeleeEnd;

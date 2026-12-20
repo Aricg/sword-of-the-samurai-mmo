@@ -14,6 +14,7 @@
 #include "asm2c.h"
 #include "cheats.h"
 #include "dsimage.h"
+#include "melee_ai.h"
 #include "melee_versus.h"
 #include "meleeexe.h"
 #include "shared.h"
@@ -22,6 +23,8 @@
 bool melee_versus, melee_versus_native, melee_versus_alone, melee_versus_blue;
 int melee_versus_play = PLAY_TOGETHER, melee_versus_mission = 0x1A, melee_versus_level = 1;
 int melee_versus_wounded;
+int melee_versus_ai;
+uint32_t melee_versus_ai_seed[2];
 
 enum { LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, STRIKE = 16, ROWS = 98, COLUMNS = 77, CELLS = 154 };
 enum { SECOND = 1 };  // the second samurai's slot
@@ -50,6 +53,15 @@ EM_JS(void, web_melee_frame, (const uint8_t *pixels, const uint8_t *palette, int
     { floor, scroll: 0, paused: !!paused, actors, views: [first, second],
       seen: seen ? [HEAPU8.slice(seen, seen + 154), HEAPU8.slice(seen + 154, seen + 308)] : null });
 });
+
+// Whether anybody looks at the screens: without them a test runs faster.
+EM_JS(int, web_melee_watched, (void), { return !!Module.onMeleeFrame; });
+static bool watched(void)
+{
+  static int is = -1;
+  if (is < 0) is = web_melee_watched();
+  return is;
+}
 
 static uint8_t *ds(void) { return far_ptr(MELEE_DS, 0); }
 static uint16_t word(int at) { return *(uint16_t *)(ds() + at); }
@@ -302,6 +314,11 @@ static void draw_samurai(int e)
 {
   enum { SIZE = 56, BEFORE = 24 };
   static uint8_t before[SIZE][SIZE];
+  if (!watched())
+  {
+    call(0x929C, arg(0), e);
+    return;
+  }
   int left = word(0x72D8 + 2 * e) - BEFORE, top = word(0x730C + 2 * e) - BEFORE;
   uint32_t start = page(2);
   for (int y = 0; y < SIZE; y++)
@@ -671,6 +688,42 @@ static int guards_fn(uint32_t addr)
 
 // ---- both
 
+// A role's buttons, from its player or its AI (native/melee_ai.c), who is told what that player's screen shows. Only
+// called on the role's own turn, when he is entity 0.
+static int controls(int role, int strike)
+{
+  if (!(melee_versus_ai >> role & 1)) return web_melee_controls(role, strike);
+  const uint8_t *d = ds();
+  bool against = enemies(), hide = against && castle() && role != (intrusion() ? 1 : 0);
+  bool mine = against && master() == role;  // the guards
+  MeleeAiView v = { .role = role, .ticks = ticks, .seen = hide ? seen[role][d[0x3558] % 3] : NULL,
+                    .mission = !against, .intruder = hide };
+  uint8_t mission = d[0x3450];
+  for (int e = 1; e < 7; e++)
+  {
+    bool other = second && e == SECOND;
+    if (!d[0xAE6B + e] || !d[0x734C + e] || d[0x9E18 + e] >= 2 || (!other && d[0x734C + e] == 4)) continue;
+    if (!melee_visible(d, e) || (hide && !v.seen[d[0xAE64 + e]])) continue;
+    int y = word(0x730C + 2 * e) - view_of(0);
+    if (y < 0 || y >= 200) continue;
+    if (other ? !against : mine) v.friends |= (uint8_t)(1 << e);
+    // (not the one the mission is about: hunting(), below)
+    else if (other || !(e == 6 && (mission == 6 || d[0x34CA + mission] || d[0x351E + mission]))) v.foes |= (uint8_t)(1 << e);
+  }
+  // Two allies: a human leads, or one of two AIs: whoever is in front, where they cannot pass each other.
+  static int leads;
+  if (melee_versus_ai != 3) leads = melee_versus_ai & 1;
+  else if (role == leads && melee_ai_behind(role)) leads = 1 - leads;
+  if (second && !against && role != leads) v.follow = SECOND;
+  if (strike) return melee_ai_strike(&v) ? STRIKE : 0;
+  if (seated && role == 1)  // the lord sits until he hears the alarm or sees the intruder come, or tires of it
+  {
+    bool near = v.foes >> SECOND & 1 && distance(0, SECOND) < 30;
+    if (!d[0x3434] && !near && ticks < 20 * 60) return 0;
+  }
+  return melee_ai_move(&v);
+}
+
 static void report(void)
 {
   enum { HEAD = 16, EACH = 8 };
@@ -705,7 +758,7 @@ void melee_versus_frame(void)
 {
   static uint8_t map[320 * 400], known[2][CELLS];
   const uint8_t *d = ds();
-  if (!ticks || d[0x8B32]) return;
+  if (!ticks || d[0x8B32] || !watched()) return;
   uint32_t start = page(2);
   for (int y = 0; y < 400; y++)
     for (int x = 0; x < 320; x++) map[y * 320 + x] = vga.attr[pixel(start, x, y) & vga.attr[0x12] & 15] & 0x3F;
@@ -750,6 +803,7 @@ void melee_versus_setup(void)
   shared_set_w(0x6A, 0x40);
   shared_set_w(0x28, 0);
   shared_set_w(0x2E, 1);
+  for (int role = 0; role < 2; role++) melee_ai_start(role, melee_versus_ai_seed[role]);
 }
 
 int melee_versus_fn(uint32_t addr)
@@ -764,7 +818,7 @@ int melee_versus_fn(uint32_t addr)
   {
   case 0x10009F8A:  // the samurai's direction is read
   {
-    int c = web_melee_controls(role_at(0), 0);
+    int c = controls(role_at(0), 0);
     if (c && seated && exchanged) stand_up();
     d[0x398C] = (uint8_t)(c & RIGHT ? 127 : c & LEFT ? -127 : 0);
     d[0x398D] = (uint8_t)(c & DOWN ? 127 : c & UP ? -127 : 0);
@@ -772,7 +826,7 @@ int melee_versus_fn(uint32_t addr)
   }
   case 0x10009F4E:  // and his button
     d[0x398E] = 0;
-    d[0x398F] = web_melee_controls(role_at(0), 1) != 0;
+    d[0x398F] = controls(role_at(0), 1) != 0;
     if (d[0x398F] && seated && exchanged) stand_up();
     break;
   case 0x10003BB8:  // once a pass

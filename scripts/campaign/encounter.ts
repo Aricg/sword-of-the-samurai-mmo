@@ -66,17 +66,17 @@ export function plan(request: EncounterRequest, swap = false): Plan {
   const guards = participants.filter(p => p.part === "guards"), samurai = participants.filter(p => p.part !== "guards");
   check(samurai.length && samurai.length <= 2 && guards.length <= 1 && participants.length <= 2,
     "A melee takes one or two samurai, or one against whoever directs the guards.");
-  check(samurai.every(p => by(p) === "human"), "An AI cannot play a samurai in a melee yet.");
   const common = { mission: setup.mission, level: setup.difficulty, seed };
+  const ai = (...seated: Participant[]) => seated.map(p => by(p) === "ai" ? characterSeed(seed, p.character) : undefined);
   const wounds = (a: Participant, b?: Participant) => +!!a.wounded | +!!b?.wounded << 1;
   if (samurai.length === 1) {
     check(!guards.length || guards[0].side !== samurai[0].side, "The guards' director is the samurai's enemy.");
     return { mode: "melee", seats: [samurai[0].character, guards[0]?.character ?? null],
-      setup: { ...common, wounded: wounds(samurai[0]), play: Play.Guards, nativeGuards: !guards.length || by(guards[0]) === "ai" } };
+      setup: { ...common, ai: ai(samurai[0]), wounded: wounds(samurai[0]), play: Play.Guards, nativeGuards: !guards.length || by(guards[0]) === "ai" } };
   }
   if (samurai[0].side === samurai[1].side) {
     const [a, b] = swap ? [samurai[1], samurai[0]] : samurai;
-    return { mode: "melee", seats: [a.character, b.character], setup: { ...common, wounded: wounds(a, b), play: Play.Together } };
+    return { mode: "melee", seats: [a.character, b.character], setup: { ...common, ai: ai(a, b), wounded: wounds(a, b), play: Play.Together } };
   }
   let seated = swap ? [samurai[1], samurai[0]] : samurai;
   if (place.ground !== "open") {
@@ -86,7 +86,7 @@ export function plan(request: EncounterRequest, swap = false): Plan {
     check(seated.every(Boolean), "Two enemies here are its intruder and its owner.");
   }
   return { mode: "melee", seats: [seated[0].character, seated[1].character],
-    setup: { ...common, wounded: wounds(seated[0], seated[1]), play: Play.Against, alone: !!setup.alone } };
+    setup: { ...common, ai: ai(seated[0], seated[1]), wounded: wounds(seated[0], seated[1]), play: Play.Against, alone: !!setup.alone } };
 }
 
 function record(request: EncounterRequest, winner: string | null, of: (p: Participant) => Pick<EncounterResult["participants"][0], "fate" | "wounds">): EncounterResult {
@@ -111,7 +111,8 @@ export function meleeResult(request: EncounterRequest, { seats, setup }: Plan & 
   const samurai = seats.filter((c, role) => c && !(setup.play === Play.Guards && role)) as string[];
   const fell = (c: string) => samurai.includes(c) && end.wounds[seats.indexOf(c)] >= 2;
   const standing = samurai.filter(c => !fell(c));
-  const winner = against ? end.loser < 0 ? null : sideOf(request, seats[1 - end.loser])
+  // (two enemies can fell each other at once: a draw, as in a duel)
+  const winner = against ? end.loser < 0 || !standing.length ? null : sideOf(request, seats[1 - end.loser])
     : done && standing.length ? sideOf(request, seats[0])
     : setup.play === Play.Guards ? sideOf(request, seats[1]) : null;
   const result = record(request, winner, p => {

@@ -109,7 +109,7 @@ test("requests the programs cannot play are refused", () => {
   const melee = { kind: "melee", mission: 5, difficulty: 1 } as const;
   for (const bad of [
     request([two[0]], setup), request([two[0], { ...two[1], side: "a" }], setup), request([two[0], two[0]], setup),
-    request(two, melee), request([{ ...two[0], controller: ai }], melee), request([...two, someone("chie", "a", ai)], melee),
+    request(two, melee), request([...two, someone("chie", "a", ai)], melee),
     request([two[0]], { ...melee, mission: 99 }),
   ]) assert.throws(() => plan(bad));
 });

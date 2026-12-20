@@ -16,7 +16,7 @@ export const idle: Player = () => 0;
 
 /** Plays `seconds`, or to the end, after which the samurai walks out or stands until it is over. */
 export async function melee(setup: MeleeSetup, samurai: Player, defender: Player, seconds: number, cycle: Player = idle,
-    frame: (map: MeleeMap, pixels: Uint8Array) => void = () => {}) {
+    frame?: (map: MeleeMap, pixels: Uint8Array) => void) {
   let now = 0, start = 0, stop: () => void;
   const states: Melee[] = [];
   let end: number[] | undefined;
@@ -46,7 +46,7 @@ export async function melee(setup: MeleeSetup, samurai: Player, defender: Player
         }) });
     },
     end(results) { end = [...results]; },
-    frame(pixels, _palette, map) { frame(map, pixels); },
+    ...frame && { frame: (pixels: Uint8Array, _palette: Uint8Array, map: MeleeMap) => { frame(map, pixels); } },
   });
   await Promise.race([run, stopped]);
   return { states, end };

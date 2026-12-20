@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { meleeResult, plan } from "../scripts/campaign/encounter.ts";
 import { meleeEnd } from "../scripts/fight-engine.mjs";
 import type { EncounterRequest, MeleeStep, Participant } from "../src/campaign/encounter.ts";
-import { ai, human, request, someone } from "./encounter-run.ts";
+import { ai, fight, human, request, someone } from "./encounter-run.ts";
 import { down, gamblers, gap, hunter, idle, melee, skip, strike, toward, type Melee, type Player } from "./melee-run.ts";
 
 const samurai = (m: Melee, role: number) => m.actors[m.slots[role]];
@@ -119,4 +119,24 @@ test("a samurai enters a melee with the wound he brought, whatever his seat", { 
   const left = await play([hurt(someone("aki", "a", p1, { part: "intruder" }), true), someone("bun", "a", p2, { part: "intruder" })],
     { kind: "melee", mission: 5, difficulty: 1 }, [() => down, idle]);
   assert.deepEqual(fates(left.result), { aki: ["withdrew", 1], bun: ["withdrew", 0] });
+});
+
+test("the lord of a real castle asks for a duel, which the wounded one enters wounded in either seat", { skip }, async () => {
+  const pair = ["aki", "bun"].map(who => someone(who, "attack", ai, { part: "intruder" }));
+  const { raw, result } = await play(pair, { kind: "melee", mission: 5, difficulty: 0, lord: "shogen" }, [idle, idle], { seed: 8 });
+  assert.ok(raw.duel && !raw.won, "the program asked for it");
+  assert.equal(result.winner, "attack");
+  assert.deepEqual(result.duel, { challengers: ["aki", "bun"], opponent: "shogen" });
+  assert.deepEqual(fates(result), { aki: ["survived", 1], bun: ["survived", 0] });
+
+  // the campaign chooses one of the challengers, and hands on what he came out of the melee with
+  for (const who of result.duel.challengers) {
+    const wounds = result.participants.find(p => p.character === who)!.wounds;
+    const next = request([someone(who, "attack", p1, { wounded: wounds > 0 }), someone(result.duel.opponent!, "defense", ai)],
+      { kind: "duel", background: 2, fighters: { [who]: { swordsmanship: 64 }, shogen: { swordsmanship: 100 } } }, { step: 1 });
+    const runs = await Promise.all([false, true].map(swap => fight(next, undefined, { swap })));
+    for (const { planned, seen } of runs) assert.deepEqual(seen[0].wounds, planned.seats.map(c => c === who ? wounds : 0));
+    assert.ok(runs[0].result, "never ended");
+    assert.deepEqual(runs[0].result, runs[1].result);
+  }
 });

@@ -67,8 +67,20 @@ The host side of the campaign's fights (milestone 3A). There is no UI or room fo
 - Both generalships count as given and difficulty changes nothing (native types 4, 5, 8 and 9). Losses are shared between the households in proportion to their troops. Men who left the field are not lost. RP's own conversion (`23BB:00BA`) divides the losses by the army scale a second time instead of multiplying them back, so it is not used.
 - The native ranks stop after their opening routes, and most battles without a player never ended. An attacking AI now presses on after 64 steps without a loss (`attacks` in `src/battle/enemy.ts`, off in single player). A battle in which nobody falls for 1200 steps, over three minutes, ends undecided.
 - With two commanders both sides strike at once on meeting. The original gives red the first blow, which won red about 60% of even battles. This also applies to the LAN skirmishes.
-- Not yet: an AI samurai in a melee, a room for requests. A frame's `setup` still has both generalships and sizes: hide the enemy's before a room sends it.
+- Not yet: a room for requests. A frame's `setup` still has both generalships and sizes: hide the enemy's before a room sends it.
 - `test/encounter*.test.ts` run scripted requests.
+
+#### The AI's samurai
+
+`native/melee_ai.c` presses a samurai's buttons in either role (`/SAMURAI0=seed`, `/SAMURAI1=seed`, or `ai` in `MeleeSetup`). `controls()` in `native/melee_versus.c` asks it instead of the player and tells it only what that player's screen shows: the cells he knows and who is in sight. Each has his own random stream, seeded by character.
+
+- He finds his way over the floor's tiles, doors included, and never through cells he does not know. He goes to the nearest unknown room, but takes the stairs up first once he has found them.
+- He shoots when lined up at a distance, steps in to strike and backs off until he can strike again. He holds back when his ally is in the line.
+- On a mission he goes to the lord or the object, or clears the place, then leaves. Within a few steps of the lord, the stairs or the door he no longer stops to fight.
+- He gives a castle mission up after 90 seconds without anything new, or six minutes in all. Two enemies in the open cannot leave.
+- With a person he follows, and leaves the stairs and the door to him. Of two AIs one leads. They change over when the other stands in the way, because a corridor is too narrow to pass.
+- Without `onMeleeFrame` the program skips painting the screens, which makes tests faster.
+- `test/melee-ai.test.ts` covers missions, `test/melee-ai-rivals.test.ts` two enemies.
 
 ### Controls and rules
 

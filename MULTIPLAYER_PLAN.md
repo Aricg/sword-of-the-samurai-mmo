@@ -1,7 +1,8 @@
 # Multiplayer plan for OpenSamurai Browser
 
 **Start here:** [what to do next in 3A](#continue-here). Last finished work:
-entering a melee wounded. Next is step 2.
+an AI samurai for melees, and a real castle that asks for its duel. Next is
+step 4, a room for real clients.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
 number of rival careers**. Each player runs a household, makes private
@@ -125,16 +126,15 @@ Suggested order:
    melees too (`/WOUNDED=`: bit 0 for role 0, bit 1 for role 1's samurai). It
    is set once, after the second samurai is placed, and an owner's old wound
    no longer makes him stand up. Tested in each seat and all three ways to play.
-2. **See a real mission 5 ask for its duel**, then run that duel from the
-   result, with the wound in the right seat. Today's test starts from a
-   made-up melee ending. Use one samurai or two allies: the opposing mode
-   skips the lord's meeting.
-3. **Give an AI a samurai in a melee.** `plan()` refuses this too. It must
-   pursue the objective, fight, take stairs and leave, in either role, using
-   only what its character can see. The tests' scripted players (`brawler`,
-   `wanderer`) are a starting point for its controls, not an AI. Read
-   [MELEE_AI_HANDOFF.md](MELEE_AI_HANDOFF.md) first. Start in the open, then
-   castles. Make sure every AI-only melee ends.
+2. ✅ **See a real mission 5 ask for its duel.** Two AI allies fight their way
+   up to the lord, one of them is wounded, and the program asks for the duel.
+   Either of them can then fight it in either seat, with his own wounds
+   (`test/encounter-melee.test.ts`, seed 8).
+3. ✅ **Give an AI a samurai in a melee.** [melee_ai.c](native/melee_ai.c)
+   plays either role: alone, with an ally, against a rival or against the
+   guards (not yet tried with a person directing them).
+   [How it works](HANDOFF.md#the-ais-samurai). AI-only melees ended in all
+   ten places.
 4. **Build a room that plays a request with real clients**, beside the rooms
    in [play-server.ts](scripts/play-server.ts). Keep the standalone rooms
    unchanged. It needs:
@@ -160,13 +160,16 @@ Suggested order:
   the first blow. Solo play keeps it. The last 110 battles between AIs went
   58 to red, 50 to blue and 2 undecided, at ranks 1 and 2 only.
 
-**Last checks.** After step 1: the native build, `tsc` and the duel request,
-melee request, melee and guard tests passed. The battle tests, standalone duel
-tests and smoke tests were not run again. At `dcdcc3e`: the native build, `test-field`, `npm run build` and the
-skirmish, battle and fight smoke tests passed. Every unit test passed, but the
-two new battle test files ran separately after a fix: the full `npm test` has
-not been repeated in one go. The solo smoke test was not run, and nothing has
-been played between two computers.
+- The AI samurai has one strength, whatever his character's swordsmanship.
+  In the few castle fights between two AIs without guards, the owner won
+  most: he sees the whole floor, the intruder only where he has been.
+- Two enemies in a melee who fell each other at once now draw, as in a duel.
+  The standalone rooms still name a winner.
+
+**Last checks.** After steps 2 and 3: the native build, `tsc`, every unit test
+file (run separately, not as one `npm test`), `vite build` and the fight smoke
+test passed. The battle and skirmish smoke tests and the solo smoke test were
+not run. Nothing has been played between two computers.
 
 ### Separate the mission from who plays it
 
@@ -231,13 +234,10 @@ Using those two flags alone could kill the winner's character.
   **Departure from solo RP:** an AI's skill is its character's own
   swordsmanship. `DUEL.EXE` compares it with the player's, adds the
   difficulty and puts any weaker opponent at top skill.
-- [ ] See a real mission 5 ask for its duel. The wounded handoff is tested
-  with a made-up melee ending and a native duel. *Step 2 above. Entering a
-  melee wounded is done.*
-- [ ] Test AI control from either side. *Done for duels and battles, where
-  the [army general](src/battle/enemy.ts) leads either army and presses an
-  attack.* Preserve native guard behavior. A samurai in a melee needs separate
-  logic to pursue the objective or withdraw: step 3 above. Keep unsupported takeovers resumable as described in 3B.
+- [x] See a real mission 5 ask for its duel, and hand the wound on to it.
+- [x] Test AI control from either side. *In battles the [army general](src/battle/enemy.ts) leads either army and presses an
+  attack.* Preserve native guard behavior. A samurai in a melee has an AI
+  of his own, which pursues the objective or withdraws. Keep unsupported takeovers resumable as described in 3B.
 
 **Acceptance.** Run each adapter with swapped assignments, human opponents,
 allies where supported, and AI roles. Include a fallen ally whose partner
@@ -245,8 +245,8 @@ finishes, a dead guard whose controller survives, asymmetric armies and a
 wounded intruder entering a duel in either seat. Swap colors while holding
 roles and inputs fixed and verify the same characters receive the same
 results. Reject duplicate results and stale input from a previous step.
-Start with serial encounters. *Still to show: swapped colors, the wounded
-intruder from a real melee, an AI samurai in a melee, and real clients.*
+Start with serial encounters. *Still to show: swapped colors and real
+clients.*
 
 ## 3B. Campaign foundation
 

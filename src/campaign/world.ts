@@ -14,10 +14,11 @@ export type Action = typeof actions[number];
 /**
  * What he does with his round: an action on his own estate, a ride to a household's estate or to the lord's castle, the way
  * home, an insult to a household's head, who is in the same place, that only a duel can answer, a raid on him at his own
- * estate or his murder in the night there, or before the castle an attempt to take the lord's place by force, or to win the
+ * estate or his murder in the night there, the kidnapping of one of his
+ * family from it or the rescue of one's own, for which he need not be at home, or before the castle an attempt to take the lord's place by force, or to win the
  * hand of a bride he has announced. Whoever has a grown heir can leave the house to him.
  */
-export type Order = { action: Action | "home" | "usurp" | "court" | "retire" } | { action: "visit" | "challenge" | "raid" | "assassinate"; target: string };
+export type Order = { action: Action | "home" | "usurp" | "court" | "retire" } | { action: "visit" | "challenge" | "raid" | "assassinate" | "kidnap" | "rescue"; target: string };
 export const sameOrder = (a?: Order | null, b?: Order | null) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** What a family is known for. */
 export const advantages = ["swordsmanship", "generalship", "honor", "land"] as const;
@@ -26,7 +27,9 @@ export type Advantage = typeof advantages[number];
 /** One of a family, its head not counted. RP has children count from their tenth year on, `age` in tenths of a year like his. */
 export type Relative = { name: string; kind: "wife" | "son" | "daughter"; age: number;
   /** The first son takes over the house. */
-  heir?: true };
+  heir?: true;
+  /** The household that keeps this one as a hostage. */
+  held?: string };
 /** The living head of a household, his skills from 1 to 128. */
 export type Character = { name: string; household: string;
   /** In tenths of a year, as RP counts. */
@@ -48,7 +51,9 @@ export type Household = { name: string; character: string; advantage?: Advantage
   /** Who decides for it. Nobody: the AI, and anyone may take it over. */
   player?: string;
   /** The households whose heads the AI has tried to murder for it: it tries once with each. */
-  plotted?: string[] };
+  plotted?: string[];
+  /** And those it has tried to kidnap somebody from. */
+  schemed?: string[] };
 export type Holding = { name: string; kind: "castle" | "estate"; province: string; household: string;
   /** The gate on the map by which it is entered: a name that stays the same whoever lives there. */
   gate: string };
@@ -70,6 +75,10 @@ export type Bride = {
 export type Tie = {
   /** What `to` owes `from`, and how the lord favours `from` over `to`. */
   from: string; to: string; debt: number; favor: number };
+/** What somebody breaks into a house for, if not for its master's life. */
+export type Abduction = "kidnap" | "rescue";
+/** One of a family, as he is told of. */
+export type Kin = Pick<Relative, "name" | "kind" | "heir">;
 /** Somebody as he was called at the time. */
 export type Person = { household: string; name: string };
 export type News = { round: number; household: string;
@@ -83,8 +92,8 @@ export type News = { round: number; household: string;
   /** He rode to another's estate, or back to his own. */
   | { kind: "visited"; to: string }
   | { kind: "returned" }
-  /** Whom he meant to insult, raid or murder was not there. */
-  | { kind: "missed"; whom: Person; raid?: boolean; murder?: boolean }
+  /** Whom he meant to insult, raid or murder was not there, or nobody whom he could take or bring home. */
+  | { kind: "missed"; whom: Person; raid?: boolean; murder?: boolean; night?: Abduction }
   /** He ignored an insult. */
   | { kind: "refused"; whom: Person }
   | { kind: "duelled"; whom: Person; won: boolean | null; fates: [own: Fate, other: Fate] }
@@ -103,10 +112,17 @@ export type News = { round: number; household: string;
   | { kind: "stormed"; stage: WarStep; won: boolean; fell: Person[] }
   /** He was found dead, and nobody knows who did it, except whoever is told so himself. */
   | { kind: "murdered"; by?: Person }
-  /** Who was cut down in his house by night, having come to murder him. */
-  | { kind: "foiled"; by: Person[] }
-  /** He went to murder `whom`, who lives, or lived through it himself. Nobody else knows. */
-  | { kind: "crept"; whom: Person; victim?: boolean }
+  /** Who was cut down in his house by night, having come to murder him, or for a hostage. */
+  | { kind: "foiled"; by: Person[]; night?: Abduction }
+  /** He went to murder `whom`, who lives, or lived through it himself. Or he went for a hostage and left without one. Nobody else knows. */
+  | { kind: "crept"; whom: Person; victim?: boolean; night?: Abduction }
+  /** Somebody of his family was taken from his house, or is at home again from that of `from`. `whose`: told to the other one, who has or had the hostage. */
+  | { kind: "kidnapped"; relative: Kin; by: Person; whose?: Person }
+  | { kind: "freed"; relative: Kin; from: Person; how: "rescued" | "won" | "sent"; whose?: Person }
+  /** He was caught in the house of `whom` by night, and bought his freedom with land. Or (`victim`) `whom` was caught in his. */
+  | { kind: "ransomed"; whom: Person; land: number; night: Abduction; victim?: true }
+  /** Whoever held them had them killed because he attacked him. */
+  | { kind: "avenged"; relatives: Kin[]; by: Person }
   /** He paid for it with his life. */
   | { kind: "executed" }
   /** The host could not hold the fight, for the castle or with `whom`, and everybody went home. */
@@ -157,10 +173,11 @@ export type WarStep = typeof warSteps[number];
 /**
  * An attack on somebody, in the middle of a round: the others choose whom to help, then it is fought step by step. A usurpation is
  * for the lord's place, and has all the steps. A raid on one of his samurai is a battle and no more. A murder has no battle, and
- * no duel if he dies in his sleep. It is a secret, kept from all who are not there.
+ * no duel if he dies in his sleep. It is a secret, kept from all who are not there. So are a kidnapping and a rescue, which are a way into the same house for one
+ * of the family kept there, with a duel only if its master wakes.
  */
 export type War = {
-  kind: "usurpation" | "raid" | "murder";
+  kind: "usurpation" | "raid" | "murder" | Abduction;
   /** Counted with the challenges. */
   action: number;
   aggressor: string;
@@ -181,6 +198,10 @@ export type War = {
   wounded: string[];
   /** Households that nobody asks for help: those with a fight of their own when it began, strangers to both, or for a murder all that were not in the house. */
   busy?: string[];
+  /** The master of the house is not at home: whoever breaks in does not meet him, and a player directs his guards. */
+  absent?: true;
+  /** The raided man held somebody of the raider's family. */
+  wronged?: true;
   /** Who led the attacker's and the defender's army in the attempt under way: households, or the lord's. */
   commanders?: [string, string];
   /** The households with a player in the attempt under way. */
@@ -277,7 +298,11 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   victor?: string;
   households: HouseholdView[];
   /** Whoever has a household. */
-  own?: { household: string; skills: Skills; order?: Order; family: Relative[];
+  own?: { household: string; skills: Skills; order?: Order;
+    /** With the honor each brings him at home. */
+    family: (Relative & { honor: number })[];
+    /** Those of other families who are in his hands, and what each counts for his rank. */
+    hostages: (Kin & { household: string; worth: number })[];
     /** A bride he could ask for if he is rich enough and goes to the castle. `rounds`: how long she is to be had. */
     bride?: { honor: number; dowry: number; rounds: number };
     canWalk?: boolean;
@@ -285,7 +310,7 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     options: { order: Order; change: Partial<Skills>; refusal?: number }[];
     /** He has been insulted, and this is what ignoring it does to him. */
     insulted?: { by: string; refusal: Partial<Skills> };
-    /** He is asked whom he helps: the men it takes, what defending brings him, what a failed assault on the lord or a murder costs, and what he is owed for his men. */
+    /** He is asked whom he helps: the men it takes, what defending brings him, what a failed assault on the lord, a murder or being caught at a kidnapping costs, and what he is owed for his men. */
     asked?: { men: number; reward: number; shame: number; owed: number };
     /** He has a part in the fight under way: which one it is. */
     fight?: string;

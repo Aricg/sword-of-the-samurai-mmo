@@ -45,7 +45,17 @@
 #campaign-insult[hidden], #campaign-rising[hidden] { display: none; }
 #campaign-insult button, #campaign-rising button { flex: 1 1 12em; display: grid; text-align: left; }
 #campaign-insult button small, #campaign-rising button small { text-align: left; }
-#campaign-risk { margin-top: 8px; font-size: .92em; }
+#campaign-tabs { display: flex; gap: 4px; margin-bottom: 10px; border-bottom: 1px solid #876432; }
+#campaign #campaign-tabs button { padding: 4px 12px; border-bottom: 0; color: #d7c6aa; }
+#campaign #campaign-tabs button[aria-selected=true] { background: #644128; color: #fff4cf; }
+#campaign :is(#campaign-family, #campaign-hostages) h3 { font-size: 1em; margin: 10px 0 2px; color: #ffe56c; }
+#campaign :is(#campaign-family, #campaign-hostages) h3:first-child { margin-top: 0; }
+#campaign :is(#campaign-family, #campaign-hostages) ul { margin: 0; padding: 0; list-style: none; }
+#campaign :is(#campaign-family, #campaign-hostages) li { padding: 5px 0; display: grid; }
+#campaign :is(#campaign-family, #campaign-hostages) li + li { border-top: 1px solid #624623; }
+#campaign :is(#campaign-family, #campaign-hostages) small { color: #d7c6aa; }
+#campaign :is(#campaign-family, #campaign-hostages) li.held small { color: #ff8970; }
+#campaign-risk { white-space: pre-line; margin-top: 8px; font-size: .92em; }
 #campaign [role=alert] { color: #ff8970; margin-top: 6px; }
 #campaign [role=alert]:empty { display: none; }
 @media (max-width: 760px) {
@@ -114,7 +124,7 @@
 }
 #campaign.mapped h2 { color: var(--paper); font-size: 16px; }
 #campaign.mapped #campaign-name { font-size: 18px; margin-bottom: 0; }
-#campaign-about, #campaign-family { font-size: .88em; }
+#campaign-about { font-size: .88em; }
 #campaign-skills { font-size: .92em; line-height: 1.2; }
 #campaign-skills i { border-right: 1px solid #6a4928; }
 #campaign-company > div {
@@ -154,10 +164,10 @@
 #campaign-gates button.obscured { opacity: .25; }
 #campaign-gates button.obscured:hover { opacity: 1; }
 #campaign-actions button small { overflow-wrap: anywhere; }
-#campaign-actions button:is([value^="raid "], [value^="challenge "], [value^="assassinate "], [value=usurp], [value=court], [value=retire]) {
+#campaign-actions button:is([value^="raid "], [value^="challenge "], [value^="assassinate "], [value^="kidnap "], [value^="rescue "], [value=usurp], [value=court], [value=retire]) {
   grid-template-columns: 1fr;
 }
-#campaign-actions button:is([value^="raid "], [value^="challenge "], [value^="assassinate "], [value=usurp], [value=court], [value=retire]) small {
+#campaign-actions button:is([value^="raid "], [value^="challenge "], [value^="assassinate "], [value^="kidnap "], [value^="rescue "], [value=usurp], [value=court], [value=retire]) small {
   padding-left: 3ch; text-align: left;
 }
 #campaign-households .lord { display: block; color: #d7c6aa; font-size: .88em; padding-top: 10px; }

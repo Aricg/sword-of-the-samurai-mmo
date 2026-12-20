@@ -8,8 +8,11 @@ export type Rival = Standing & {
   /** -1 cautious, 0, 1 aggressive. */
   temperament: number;
 };
-/** Between two rivals by index: `claims[a][b]` what b owes a, his hostages included, `favor[a][b]` how a is favoured over b. */
-export type Ties = { claims: number[][]; favor: number[][] };
+/**
+ * Between two rivals by index: `claims[a][b]` what b owes a, `favor[a][b]` how a is favoured over b, and `hostages[a][b]` what those of b's
+ * family who are in a's hands count for a (DS:7D28). `houses`: whose `Relative.held` each index is.
+ */
+export type Ties = { claims: number[][]; favor: number[][]; hostages?: number[][]; houses?: readonly string[] };
 
 /** Microsoft C's rand(), as every program of the game draws it. */
 export function msRandom(seed: number): (n: number) => number {
@@ -22,8 +25,10 @@ export function msRandom(seed: number): (n: number) => number {
 const clamp = (v: number, low = 1, high = 128) => Math.max(low, Math.min(high, v));
 const div = (a: number, b: number) => Math.trunc(a / b);
 
-/** The honour of having a family (DS:0502), which is not lost with his own. */
-const kinHonor = (c: Standing) => (c.family ?? []).reduce((sum, r) => sum + (r.heir ? 8 : r.kind === "wife" ? 4 : 2), 0);
+export const worth = (r: Relative) => r.heir ? 8 : r.kind === "wife" ? 4 : 2;
+/** The honour of having a family (DS:0502), which is not lost with his own. Whoever is held by another does not count. */
+const kinHonor = (c: Standing) => (c.family ?? []).reduce((sum, r) => sum + (r.held ? 0 : worth(r)), 0);
+export const ownHonor = (c: Standing) => c.honor - kinHonor(c);
 /** Changes his own honour (1568:0434). */
 function withHonor<T extends Standing>(c: T, change: number): T {
   const kin = kinHonor(c);
@@ -77,7 +82,7 @@ export function score(c: Standing): number {
 }
 /** 133F:0AF2: each one's rank, 1 the first, and how far his lead over the others goes, which the AI is after. */
 export function assess(all: readonly Standing[], reign: number, ties?: Ties): { rank: number; lead: number }[] {
-  const scores = all.map(score), claims = (a: number, b: number) => ties?.claims[a][b] ?? 0;
+  const scores = all.map(score), claims = (a: number, b: number) => (ties?.claims[a][b] ?? 0) + (ties?.hostages?.[a][b] ?? 0);
   const worth = scores.map((own, i) => {
     let owed = 0, owes = 0;
     scores.forEach((other, j) => {
@@ -107,15 +112,19 @@ export const reignLength = 24;
  * Its fourth table (DS:0368) is for the first action it looks at only, the bold deed, which is not played here yet.
  */
 const likings: [Action | Deed, temperament: number, base: number, honor: number][] = [
-  ["recruit", 0, 24, 1], ["raid", 15, -16, -3], ["challenge", 15, -16, -3], ["kenjutsu", -15, 24, 1], ["give", -15, 8, 0], ["rents", 0, 16, 1], ["assassinate", 15, -10, -3], ["drill", -15, 24, 1],
+  ["recruit", 0, 24, 1], ["raid", 15, -16, -3], ["challenge", 15, -16, -3], ["kenjutsu", -15, 24, 1], ["kidnap", 15, -16, -3], ["rescue", 15, 24, 1], ["give", -15, 8, 0], ["rents", 0, 16, 1], ["assassinate", 15, -10, -3], ["drill", -15, 24, 1],
 ];
-type Deed = "raid" | "challenge" | "assassinate";
+const deeds = ["raid", "challenge", "assassinate", "kidnap", "rescue"] as const;
+type Deed = typeof deeds[number];
+const isDeed = (action: Action | Deed): action is Deed => deeds.includes(action as Deed);
 export type Decision = { action: Action } | { action: Deed; target: number };
 /**
  * What the usual AI does (106A:01A8): whatever would put him furthest ahead, coloured by who he is. `born`: the province's
  * values, which whoever succeeds a dead man is thought to have. Without them he does nothing to anybody. `spared`: whom he does not think of murdering.
+ * `kept`: nor of kidnapping their relatives. `away`: who is not at home, where his family is easier to come by.
  */
-export function decide(all: readonly Rival[], who: number, reign: number, ties?: Ties, born?: ProvinceValues, spared: readonly number[] = []): Decision {
+export function decide(all: readonly Rival[], who: number, reign: number, ties?: Ties, born?: ProvinceValues, spared: readonly number[] = [],
+    { kept = [], away = [] }: { kept?: readonly number[]; away?: readonly boolean[] } = {}): Decision {
   let best = -30000, choice: Decision = { action: "rest" };
   const weigh = (decision: Decision, after: readonly Rival[], owed: Ties | undefined, [, temperament, base, honor]: typeof likings[number]) => {
     const { lead } = assess(after, reign, owed)[who];
@@ -125,10 +134,12 @@ export function decide(all: readonly Rival[], who: number, reign: number, ties?:
   };
   for (const row of likings) {
     const [action] = row;
-    if (action === "raid" || action === "challenge" || action === "assassinate") {
+    if (isDeed(action)) {
       if (born) all.forEach((_, target) => {
-        if (target !== who && !(action === "assassinate" && spared.includes(target))) weigh({ action, target }, ...action === "raid" ? foreseeRaid(all, who, target, ties) : action === "challenge" ? foreseeChallenge(all, who, target, born, ties)
-          : foreseeMurder(all, who, target, born, ties), row);
+        if (target === who || (action === "assassinate" && spared.includes(target)) || (action === "kidnap" && kept.includes(target))) return;
+        const foreseen = action === "raid" ? foreseeRaid(all, who, target, ties) : action === "challenge" ? foreseeChallenge(all, who, target, born, ties)
+          : action === "assassinate" ? foreseeMurder(all, who, target, born, ties) : foreseeNight(action, all, who, target, ties, away[target]);
+        if (foreseen) weigh({ action, target }, ...foreseen, row);
       });
       continue;
     }
@@ -139,11 +150,11 @@ export function decide(all: readonly Rival[], who: number, reign: number, ties?:
 }
 export const heirOf = (c: Standing) => c.family?.find(r => r.heir);
 /** What somebody's heir has of his skills, honour, land and men, more the older he is (133F:1456). A family of his own is still to come. RP counts
- * the honour of his father's family twice (177D:2C28, meant for hostages who come home). Kept. */
+ * the honour of his father's family once more (177D:2C28, meant for hostages, who come home then, but done for all). Kept. */
 export function inherit<T extends Standing>(c: T): T {
   const years = div(heirOf(c)!.age, 10), part = years < 15 ? 64 : years < 21 ? 77 : years < 31 ? 90 : years < 51 ? 102 : years < 71 ? 115 : 128;
   const of = (v: number) => clamp(v * part >> 7);
-  return { ...c, honor: of(c.honor + kinHonor(c)), troops: of(c.troops), swordsmanship: of(c.swordsmanship), generalship: of(c.generalship), land: of(c.land), family: [] };
+  return { ...c, honor: of(c.honor + c.family!.reduce((sum, r) => sum + worth(r), 0)), troops: of(c.troops), swordsmanship: of(c.swordsmanship), generalship: of(c.generalship), land: of(c.land), family: [] };
 }
 /**
  * What is left of somebody who may die, `risk` of 128 (133F:1456). `born`: what his successor is thought to bring. RP's rivals
@@ -166,7 +177,71 @@ export function foreseeChallenge(all: readonly Rival[], challenger: number, targ
   claims[target][challenger] = claims[challenger][target] = 0;
   return [after, { ...ties, claims }];
 }
-/** A raid as its raider imagines it (177D:3132): each costs the other half as many men as he has himself. */
+/** The one of a family who is taken, or brought home, first: the heir, then the wife (177D:236C, 177D:2B28). `from`: who holds him, or nobody. */
+export const firstOfKin = (c: Standing, from?: string) => {
+  const there = (c.family ?? []).filter(r => r.held === from);
+  return there.find(r => r.heir) ?? there.find(r => r.kind === "wife") ?? there[0];
+};
+/** He is in somebody's hands, and the honour of having him is gone until he is back. Or (`by` left out) he is. */
+export function moved<T extends Standing>(c: T, who: Relative, by?: string): T {
+  const { held, ...free } = who, family = c.family!.map(r => r === who ? by === undefined ? free : { ...free, held: by } : r);
+  return { ...c, family, honor: c.honor - kinHonor(c) + kinHonor({ ...c, family }) };
+}
+/** What a hostage counts for whoever holds him, as if it were a debt. When one goes home RP takes it off what the family is owed instead of the
+ * captor (177D:2C28), takes 12 for a child it had counted as 6, and gives the honour of whoever has the same place in the captor's family. Not kept:
+ * so the AI thinks better of a rescue than RP's rivals do. */
+export const hostageWorth = (r: Relative) => r.heir ? 12 : 6;
+/**
+ * The captor kills them all for an attack on him (177D:39F6). As in RP their honour is lost once more (it may fall below 1), and the first of the sons left is the heir.
+ */
+export function avenged<T extends Standing>(c: T, by: string): T {
+  const family = c.family!.filter(r => r.held !== by), lost = c.family!.filter(r => r.held === by).reduce((sum, r) => sum + worth(r), 0);
+  const next = family.some(r => r.heir) ? undefined : family.find(r => r.kind === "son");
+  return { ...c, honor: c.honor - lost, family: family.map(r => r === next ? { ...r, heir: true } : r) };
+}
+/** Whom a swordsman has to beat in a house whose master is away. (32 in RP if the master took his men along, which nobody does here.) */
+export const guarded = 48;
+/**
+ * A kidnapping (177D:2242) or a rescue (177D:29A0) as whoever goes in imagines it: it succeeds, and costs him as much of the price of failing as he is the
+ * worse swordsman. Nothing if there is nobody to take or bring home. (RP has its rivals overrate the player by 32. Left out, as for a murder.)
+ */
+export function foreseeNight(what: "kidnap" | "rescue", all: readonly Rival[], who: number, target: number, ties?: Ties, away = false): [Rival[], Ties] | undefined {
+  const c = all[who], t = all[target], houses = ties?.houses, after = [...all], kidnap = what === "kidnap";
+  const relative = kidnap ? firstOfKin(t) : houses && firstOfKin(c, houses[target]);
+  if (!relative || !houses) return undefined;
+  const other = away ? guarded : t.swordsmanship, sum = c.swordsmanship + other, price = div((kidnap ? 16 : 24) * other, sum);
+  const copy = (m?: number[][]) => m ? m.map(row => [...row]) : all.map(() => all.map(() => 0)), claims = copy(ties.claims), hostages = copy(ties.hostages);
+  const poorer = { ...c, land: clamp(c.land - price) }, richer = { ...t, land: clamp(t.land + price) };
+  if (kidnap) {
+    after[target] = moved(richer, relative, houses[who]);
+    after[who] = shamed(poorer, div((ownHonor(c) >> 1) * other, sum));
+    hostages[who][target] += hostageWorth(relative);
+    // (RP has the family owe him for it, as if he had mistaken who pays whom. Kept here only, where it decides what the AI does.)
+    const owed = claims[who][target] - claims[target][who] + price;
+    [claims[who][target], claims[target][who]] = [Math.max(0, owed), Math.max(0, -owed)];
+  } else {
+    after[target] = richer;
+    after[who] = moved(poorer, relative);
+    hostages[target][who] = Math.max(0, hostages[target][who] - hostageWorth(relative));
+  }
+  return [after, { ...ties, claims, hostages }];
+}
+/** The land whoever is caught at either pays to the master of the house (from 12 or 20 up to 8 more), or half of his own if it is less. */
+export const ransom = (c: Standing, rescue: boolean, random: (n: number) => number) => {
+  const price = random(9) + (rescue ? 20 : 12);
+  return c.land > price ? price : c.land >> 1;
+};
+/** Whoever the land he gives away no longer feeds deserts. */
+export const paid = <T extends Standing>(c: T, price: number): T => {
+  const land = clamp(c.land - price);
+  return { ...c, land, troops: Math.min(c.troops, land) };
+};
+export const enriched = <T extends Standing>(c: T, land: number): T => ({ ...c, land: clamp(c.land + land) });
+/** What a kidnapper who runs away loses, and one who is caught, who also owes the family this much. (In RP the family owes it to him.) */
+export const kidnapShame = (c: Standing, caught: boolean) => ownHonor(c) >> (caught ? 1 : 2);
+export const kidnapDebt = 16;
+
+/** A raid as its raider imagines it (177D:3132): each costs the other half as many men as he has himself, and those of his family whom the other holds their lives. */
 export function foreseeRaid(all: readonly Rival[], raider: number, target: number, ties?: Ties): [Rival[], Ties | undefined] {
   const after = [...all], debt = ties?.claims[target][raider] ?? 0;
   after[target] = bereft(all[target], all[raider].troops >> 1);
@@ -174,7 +249,13 @@ export function foreseeRaid(all: readonly Rival[], raider: number, target: numbe
   if (!ties) return [after, ties];
   const claims = ties.claims.map(row => [...row]);
   claims[target][raider] = claims[raider][target] = 0;
-  return [after, { ...ties, claims }];
+  const { hostages, houses } = ties;
+  if (!hostages || !houses) return [after, { ...ties, claims }];
+  if (after[raider].family) after[raider] = avenged(after[raider], houses[target]);
+  // (RP adds half of what they were worth if the other is the stronger, where it seems to mean to take it off. Kept.)
+  const [own, other] = [after[raider], after[target]].map(c => c.troops * c.generalship), held = hostages.map(row => [...row]);
+  held[target][raider] = own >= other ? 0 : clamp(held[target][raider] + (held[target][raider] >> 1), 0);
+  return [after, { ...ties, claims, hostages: held }];
 }
 /**
  * A murder as the murderer imagines it (1B28:0DC2): it may kill the other, and cost half of his own honour. He gives no thought to his
@@ -183,14 +264,18 @@ export function foreseeRaid(all: readonly Rival[], raider: number, target: numbe
 export function foreseeMurder(all: readonly Rival[], murderer: number, target: number, born: ProvinceValues, ties?: Ties): [Rival[], Ties | undefined] {
   const c = all[murderer], t = all[target], after = [...all];
   after[target] = atRisk(t, div(c.swordsmanship * 128, c.swordsmanship + t.swordsmanship), born);
-  after[murderer] = shamed(c, c.honor - kinHonor(c) >> 1);
+  after[murderer] = shamed(c, ownHonor(c) >> 1);
   return [after, ties];
 }
 /** What a murder costs whoever gets away with it: RP's rivals pay this (119E:148E), its player nothing. */
 export const murderShame = 16;
-/** What attacking a neighbour costs, and what it does to whoever owes him `debt`: RP counts that twice, unlike in a challenge. */
+/**
+ * What attacking a neighbour costs, and what it does to whoever owes him `debt`: RP counts that twice, unlike in a challenge. `justified`: the other held somebody
+ * of his family, and has next to no honour.
+ */
 const raidShame = 16;
-export const raided = <T extends Standing>(c: T, debt: number): T => shamed(shamed(c, 4 * debt), raidShame);
+export const raided = <T extends Standing>(c: T, debt: number, justified = false): T => shamed(shamed(c, 4 * debt), justified ? 0 : raidShame);
+export const dishonored = 32;
 export const shamed = <T extends Standing>(c: T, loss: number): T => withHonor(c, -loss);
 /** What ignoring an insult costs: more from an honourable man. */
 export const refusalCost = (challenger: Standing) => clamp(challenger.honor, 32);
@@ -248,8 +333,8 @@ export function wedded<T extends Standing>(c: T, father: { honor: number; dowry:
   const own = c.honor - kinHonor(c), raised = withHonor(c, div(father.honor - own, 2)), land = clamp(c.land - father.dowry);
   return { ...raised, honor: raised.honor + 4, land, troops: Math.min(c.troops, land), family: [...c.family ?? [], wife] };
 }
-/** Whether a child can come (23F7:050A): the last one has to be out of its first year. */
-export const fertile = ({ family = [] }: Standing) => family.length < 4 && family.some(r => r.kind === "wife" && r.age < 510) && !family.some(r => div(r.age, 10) === 10);
+/** Whether a child can come, not while the wife is a hostage (23F7:050A): the last one has to be out of its first year. */
+export const fertile = ({ family = [] }: Standing) => family.length < 4 && family.some(r => r.kind === "wife" && r.age < 510 && !r.held) && !family.some(r => div(r.age, 10) === 10);
 export const blessed = <T extends Standing>(c: T, child: Relative): T & { family: Relative[] } =>
   ({ ...c, honor: c.honor + (child.heir ? 8 : 2), family: [...c.family ?? [], child] });
 /** Of 128, how likely one of the AI's asks for a bride when somebody else does (119E:16FE), and how likely he gets her when nobody has (23F7:0C24). */

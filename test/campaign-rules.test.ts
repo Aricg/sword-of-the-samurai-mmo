@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import type { Relative } from "../src/campaign/world.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeRaid, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing } from "../scripts/campaign/rules.ts";
+import { battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, ransom, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -77,7 +77,7 @@ test("scores, ranks and leads are RP's, debts and favour included", { skip }, ()
   }));
 });
 
-const challenge = 0x87, raid = 0x86, murder = 0x91, deeds = { challenge, raid, assassinate: murder };
+const challenge = 0x87, raid = 0x86, murder = 0x91, kidnap = 0x89, rescue = 0x8a, deeds = { challenge, raid, assassinate: murder, kidnap, rescue };
 /** Only the actions played here: the others are made as unattractive as they can be. */
 function narrowed() {
   const rows = Array.from({ length: 24 }, (_, i) => i);
@@ -189,9 +189,102 @@ const withFamily = (): Rival => {
   return { ...c, honor: c.honor + bonus, family };
 };
 const home = (all: Rival[]) => all.flatMap((c, i) => [working, master].map(block => `w ${block + i * size + 0x18} ` + Array.from({ length: 4 }, (_, k) => {
-  const r = c.family?.[k], word = r ? (r.age * 0x2000 + (r.heir ? 0x400 : r.kind === "wife" ? 0x1800 : r.kind === "daughter" ? 0x800 : 0) + i * 0x80 + k + 1) : 0;
+  const r = c.family?.[k], word = r ? (r.age * 0x2000 + (r.heir ? 0x400 : r.kind === "wife" ? 0x1800 : r.kind === "daughter" ? 0x800 : 0) + (r.held ? +r.held : i) * 0x80 + k + 1) : 0;
   return (word & 0xffff) + " " + (word >>> 16);
 }).join(" ")));
+
+/** Some of the families in each other's hands. (As RP counts them, but for children, whom it takes for heirs when they go home.) */
+const scattered = (all: Rival[], spared = -1) => {
+  const houses = all.map((_, i) => String(i)), hostages = Array.from({ length: 4 }, () => Array(6).fill(0) as number[]);
+  const held = all.map((c, i) => [...c.family ?? []].reduce((now, r) => {
+    const by = random(4);
+    if (by === i || i === spared || random(2)) return now;
+    hostages[by][i] += hostageWorth(r);
+    return moved(now, r, houses[by]);
+  }, c));
+  // (only one of two owes the other)
+  const claims = matrix(24);
+  for (let a = 0; a < 4; a++) for (let b = 0; b < a; b++) if (random(2)) claims[a][b] = 0; else claims[b][a] = 0;
+  return { all: held, ties: { claims, favor: matrix(24), hostages, houses } as Ties };
+};
+const taken = ({ hostages }: Ties) => [working, master].flatMap(block => hostages!.map((row, i) => `w ${block + i * size + 0x40} ${row.join(" ")}`));
+/** Whether the honour RP gives him for his relative's return, which it looks up in the captor's family, is the right one. */
+const honest = (c: Rival, captor: Rival | undefined, held: string) => {
+  const r = firstOfKin(c, held), slot = r && captor?.family?.[c.family!.indexOf(r)], of = (r?: Relative) => r?.heir ? 8 : r?.kind === "wife" ? 4 : 2;
+  return !r || of(r) === of(slot);
+};
+const only = (c: Rival, held?: string) => c.family!.filter(r => r.held === held).length;
+
+test("kidnappings and rescues are foreseen as RP's rivals foresee them, and raids on captors", { skip }, () => {
+  const seen = { kidnap: 0, rescue: 0, raid: 0 };
+  for (const what of ["kidnap", "rescue", "raid"] as const) {
+    // (character 0 is their player, whom they overrate)
+    const cases = Array.from({ length: 900 }, (_, i) => ({ ...scattered([withFamily(), withFamily(), withFamily(), withFamily()]), c: i % 4, t: 1 + i % 3, away: i % 5 === 0 }))
+      .filter(({ all, c, t }) => c !== t && (what !== "rescue" || honest(all[c], all[t], String(t))));
+    const answers = ask(cases.flatMap(({ all, c, t, ties, away }) => [...roster(all, 3, ties), ...home(all), ...taken(ties), ...away ? [working, master].map(b => `w ${b + t * size + 0x28} 5 1 0`) : [],
+      "w 0x380 0", `c 0x1b280000 ${c} ${deeds[what]} ${t}`, ...[c, t].flatMap(i => [`r ${working + i * size + 0xe} 5`, `r ${working + i * size + 0x34} 4`, `r ${working + i * size + 0x40} 4`])]));
+    cases.forEach(({ all, c, t, ties, away }, n) => {
+      const foreseen = what === "raid" ? foreseeRaid(all, c, t, ties) : foreseeNight(what, all, c, t, ties, away), theirs = answers.slice(7 * n + 1, 7 * n + 7);
+      if (!foreseen) return assert.deepEqual(theirs[0], [1, 1, 1, 1, 1], "nothing to be had there");
+      seen[what]++;
+      const [after, owed] = foreseen, mine = [c, t].flatMap(i => [numbers(after[i]), owed!.claims[i].slice(0, 4), owed!.hostages![i].slice(0, 4)]);
+      // (RP takes a hostage who goes home off the wrong side's count)
+      if (what === "rescue") {
+        assert.equal(owed!.hostages![t][c], ties.hostages![t][c] - hostageWorth(firstOfKin(all[c], String(t))!));
+        for (const row of [2, 5]) theirs[row] = mine[row];
+      }
+      assert.deepEqual(mine, theirs, what + JSON.stringify([all[c], all[t]]));
+    });
+  }
+  assert.ok(seen.kidnap > 300 && seen.rescue > 50 && seen.raid > 300, JSON.stringify(seen));
+});
+
+// (whoever decides has his own family at home: rescues are thought of differently here, see hostageWorth())
+test("the AI kidnaps whom RP's rivals do", { skip }, () => {
+  const heirless = (c: Rival): Rival => c.family!.some(r => r.heir) ? heirless(withFamily()) : c;
+  const cases = Array.from({ length: 1200 }, (_, i) => ({ ...((who: number) => ({ who, ...scattered([{ ...person(), family: [] }, ...[0, 1, 2].map(() => heirless(withFamily()))], who) }))(between(1, 3)), reign: between(0, reignLength - 1), province: i % 48 }))
+    .filter(({ all, who }) => all[who].land < 128);
+  const tables = [...narrowed(), "w 0x604 " + Array(6).fill(murder).join(" ")];
+  const answers = ask(cases.flatMap(({ all, who, reign, province, ties }) => [...roster(all, reign, ties), ...home(all), ...taken(ties), ...born(province), ...tables, `c 0x106a01a8 ${who}`,
+    `r ${master + who * size + 0xe} 5`, `r ${master + who * size + 0x2e} 1`, `r ${master + who * size + 4} 1`]));
+  const chosen = new Map<string, number>();
+  let hopeless = 0;
+  cases.forEach(({ all, who, reign, province, ties }, i) => {
+    const decision = decide(all, who, reign, ties, values(province), [0]), [left, [code], [target]] = answers.slice(4 * i + 1);
+    if (code === 18 && left.join() === numbers(all[who]).join() && ++hopeless) return;
+    chosen.set(decision.action, (chosen.get(decision.action) ?? 0) + 1);
+    if ("target" in decision) assert.deepEqual([deeds[decision.action], decision.target], [code, target], JSON.stringify(all));
+    else assert.deepEqual(numbers(perform(all[who], decision.action)!), left, decision.action + " " + JSON.stringify(all[who]));
+  });
+  assert.ok(hopeless < 10 && chosen.get("kidnap")! > 5, hopeless + " hopeless, " + JSON.stringify([...chosen]));
+});
+
+test("a kidnapping or rescue among rivals ends as RP's dice have it", { skip }, () => {
+  for (const what of ["kidnap", "rescue"] as const) {
+    const cases = Array.from({ length: 900 }, (_, i) => ({ ...scattered([withFamily(), withFamily(), withFamily(), withFamily()]), c: 1 + i % 3, t: 1 + (i + 1) % 3, seed: between(0, 32767), away: i % 4 === 0 }))
+      .filter(({ all, c, t }) => what === "kidnap" ? only(all[t]) : only(all[c], String(t)) && honest(all[c], all[t], String(t)));
+    const answers = ask(cases.flatMap(({ all, c, t, ties, seed, away }) => [...roster(all, 3, ties), ...home(all), ...taken(ties), ...away ? [`w ${working + t * size + 0x28} 5 1 0`] : [], "w 0x380 1", `w 0x34fc ${seed} 0`,
+      `c ${what === "kidnap" ? "0x177d1b68" : "0x177d24e8"} ${c} ${t}`, `r ${working + c * size + 0xe} 5`, `r ${working + t * size + 0xe} 5`, `r ${working + t * size + 0x34} 4`]));
+    let won = 0;
+    cases.forEach(({ all, c, t, ties, seed, away }, i) => {
+      const [, ...theirs] = answers.slice(4 * i, 4 * i + 4), roll = msRandom(seed), owed = ties.claims[t][c];
+      let [own, other] = [all[c], all[t]], debt = owed;
+      if (challengerWins(own, away ? { ...other, swordsmanship: guarded } : other, roll)) {
+        won++;
+        if (what === "kidnap") other = moved(other, firstOfKin(other)!, String(c));
+        else own = moved(own, firstOfKin(own, String(t))!);
+      } else {
+        const land = ransom(own, what === "rescue", roll);
+        [own, other] = [paid(own, land), enriched(other, land)];
+        // (what the family owed him is forgotten, and then RP has it owe him: here he is the one who owes)
+        if (what === "kidnap") [own, debt] = [shamed(own, kidnapShame(own, true)), Math.max(0, owed - kidnapDebt)];
+      }
+      assert.deepEqual([numbers(own), numbers(other)], theirs.slice(0, 2), JSON.stringify([all[c], all[t]]));
+      assert.equal(debt, theirs[2][c]);
+    });
+    assert.ok(won > cases.length / 5 && won < cases.length * 4 / 5, won + " of " + cases.length);
+  }
+});
 
 test("honour with a family, and what an heir has of his father", { skip }, () => {
   const cases = Array.from({ length: 400 }, () => ({ all: [withFamily(), person(), person(), person()], loss: between(-40, 40) }));
@@ -232,13 +325,14 @@ test("a wedding costs and brings what it does in RP, and children come as there"
 test("the AI counts on heirs as RP's rivals do", { skip }, () => {
   // What they expect of an heir depends on the family RP rolls for him, so whole decisions are compared without heirs, and then what is foreseen but for his honour.
   const heirless = (): Rival => { for (;;) { const c = withFamily(); if (!c.family!.some(r => r.heir)) return c; } };
-  const cases = Array.from({ length: 800 }, (_, i) => ({ all: [heirless(), heirless(), heirless(), heirless()], who: between(1, 3), reign: between(0, reignLength - 1), province: i % 48 })).filter(({ all, who }) => all[who].land < 128);
+  const none = Array.from({ length: 4 }, () => [0, 0, 0, 0]), nothing: Ties = { claims: none, favor: none, houses: ["0", "1", "2", "3"] };
+  const cases = Array.from({ length: 800 }, (_, i) => ({ all: [{ ...person(), family: [] }, heirless(), heirless(), heirless()], who: between(1, 3), reign: between(0, reignLength - 1), province: i % 48 })).filter(({ all, who }) => all[who].land < 128);
   const tables = [...narrowed(), "w 0x604 " + Array(6).fill(murder).join(" ")];
   const answers = ask(cases.flatMap(({ all, who, reign, province }) => [...roster(all, reign), ...home(all), ...born(province), ...tables, `c 0x106a01a8 ${who}`,
     `r ${master + who * size + 0xe} 5`, `r ${master + who * size + 0x2e} 1`, `r ${master + who * size + 4} 1`]));
   let hopeless = 0;
   cases.forEach(({ all, who, reign, province }, i) => {
-    const decision = decide(all, who, reign, undefined, values(province), [0]), [left, [code], [target]] = answers.slice(4 * i + 1);
+    const decision = decide(all, who, reign, nothing, values(province), [0]), [left, [code], [target]] = answers.slice(4 * i + 1);
     // (narrowed() makes resting worth nothing, which is still more than anything a hopeless man can do)
     if (code === 18 && left.join() === numbers(all[who]).join() && ++hopeless) return;
     if ("target" in decision) assert.deepEqual([deeds[decision.action], decision.target], [code, target], JSON.stringify(all));

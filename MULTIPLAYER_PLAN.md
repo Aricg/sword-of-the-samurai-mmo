@@ -4,7 +4,7 @@
 [what is done and what comes next](#continue-here-for-4a). Players and AI can now
 [walk the starting province](#walking-the-starting-province), visit estates
 and meet on the road. [Controls and play instructions](HANDOFF.md#campaign).
-Players can [become lords](#5-full-campaign) and [found families](#families) too. The next thing to build is [kidnapping and rescue](#next-kidnapping-and-rescue). Families, promotion, murders, raids and the fight for the lord's castle have been tested with scripts
+Players can [become lords](#5-full-campaign) and [found families](#families) too. [Kidnapping and rescue](#done-kidnapping-and-rescue) are done, and what is next stands at their end. Families, promotion, murders, raids and the fight for the lord's castle have been tested with scripts
 and in Chrome, but people have not played them yet. Do that first: the
 timers and the pace are guesses. Up to 16 players now fit
 in one province, and [their fights run at once](#run-independent-encounters-together). Step 5 of [3A](#continue-here) needs two computers.
@@ -41,7 +41,7 @@ of more than four, are [phase two](#phase-two-not-now), which nobody should star
 | [3A. Encounter integration](#3a-encounter-integration) ✅ but for two computers | The host can run all three games from a campaign request | Scripted fights return individual results and a wounded fighter can enter a duel |
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, province map, road meetings, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
-| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, kidnapping and rescue next | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
+| [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, kidnapping and rescue ✅ | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
 | [4B. Expanded multiplayer](#4b-expanded-multiplayer) **under way**: neighbouring lords ✅, fights at once ✅ | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) **under way**: players become lords ✅, families and heirs ✅ | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
@@ -453,10 +453,10 @@ Still to show: people playing it.*
 (`endRaid()`). The AI's choice of it, what it expects and what it costs are compared
 with RP (`177D:3132`). Departures from solo RP and findings:
 
-- The others choose sides. RP has no helpers in a raid: `177D:39F6` frees the
-  raider's kidnapped family, which comes with families in milestone 5.
+- The others choose sides. RP has no helpers in a raid: `177D:39F6` has the
+  raider's kidnapped family killed ([hostages](#done-kidnapping-and-rescue)).
 - RP lets the estate of somebody who is away be raided, for half the raider's honor
-  and no battle. Here that is not offered until there are hostages to free.
+  and no battle. Here that is not offered: it frees no hostages either.
 - RP counts a debt to the victim twice, four times its amount in honor. Kept.
 - The AI starts about 14 raids in a campaign without players (144 simulated), and
   now only a challenge in every fifth campaign. Each raid asks every player for a
@@ -497,7 +497,7 @@ The defender chooses it with his side (`War.inPerson`). Decisions and findings:
 
 **Next in 4A.**
 
-- [Kidnapping and rescue](#next-kidnapping-and-rescue), now that there are families. What else
+- [Kidnapping and rescue](#done-kidnapping-and-rescue) are done. What else
   remains of 4A is below and in the open boxes of [its section](#4a-campaign-warfare).
 - Whether an attack on the lord can be won is not known. He has 122 men, and a young
   samurai about 30. Play it before changing any number.
@@ -698,20 +698,35 @@ inheritance and what the AI expects of people with families are compared with RP
 - An AI who becomes lord while nobody plays the lords loses his family from sight, since he is given what all of RP's lords have.
 - The AI never retires. RP's rivals can, but it never brings them forward.
 
-### Next: kidnapping and rescue
+### Done: kidnapping and rescue
 
-It finishes 4A's missions. What RP does, read from its code and not yet compared:
+[How it plays](HANDOFF.md#campaign). It finishes 4A's missions. Both are a `War` by their `kind`, secret like a murder (`settleAbduction()`), and a relative's
+`held` names the household that keeps him. What the AI expects, whom it kidnaps and its dice are compared with RP (`177D:1B68`, `177D:24E8`, `177D:39F6`).
 
-- **Who can be taken.** Anybody of a family who is at home. Each relative needs a field for the house that holds him (`RP`: bits 7 to 9).
-  His own house loses his part of its honor until he is back, and whoever holds him counts 6 for him like a debt, or 12 for an heir (`177D:2C28`, record `+40`).
-- **Kidnapping** (action 0x89, `177D:1B68`) is **mission 8** in the victim's house, not 2 to 4 as this plan said before. If the master is met there, a duel follows as in a murder.
-  Success moves one relative and 18 of the lord's favor. Whoever runs away loses a quarter of his honor. Whoever is caught and let go pays 12 to 20 land to the victim,
-  loses half his honor and owes 16. The AI first asks a player for land instead (window 0x60). Between rivals it is one roll of swordsmanship, against 48 if the master is away.
-- **Rescue** (0x8A, `177D:24E8`) is **mission 7** at the captor's. Running away costs 32 honor, being caught 20 to 28 land. If an AI comes to rescue somebody from a player who is at home, the player defends his house in **mission 0x0D**.
-- **A raid** on the captor's estate frees the hostages too (`177D:39F6`), and that is when raiding the estate of somebody who is away makes sense.
-- When a captor or a victim dies, his successor takes over: `177D:2A8E` sends the hostages he held home if he has an heir.
-- **Try first:** whether `melee_versus.c` and the AI's samurai can play missions 7, 8 and 0x0D. Only 1, 5, 0x0C and the open ones have been played.
-- **Multiplayer:** helpers and secrecy can follow the murder (`War.kind`, `settleMurder()`).
+What RP does, where this plan was wrong before:
+
+- **A raid on the captor does not free hostages. He has them killed** (`177D:39F6`). Only RP's player, as a captor, does not. If the captor raids and is beaten, his hostages go home (`177D:2A8E`).
+- The AI comes to a player's house for a relative in mission 0x0D, whether to kidnap or to rescue. Missions 7, 8 and 0x0D all play with the AI's samurai.
+- A kidnapper who kills the master in a duel carries nobody off.
+
+Departures:
+
+- Whoever falls in a fight that is played dies, as everywhere here, and whoever surrenders is let go for land. RP's rivals only ever pay, and so do they here when nobody plays it.
+- A player who beats another player in a raid gets his family back from him.
+- A player who is away directs the guards at home (mission 8 or 7).
+- The AI tries it once with each household (`Household.schemed`), as RP's rivals do with its player.
+- A kidnapper who is caught owes the victim 16. RP books that the wrong way round, and so do its rivals' expectations, which are kept.
+- RP takes a rescued hostage off the wrong side's count and gives honor by the captor's family. Not kept, so the AI values a rescue more than RP's rivals do. That is the one part of its choice not compared.
+- Whoever becomes lord, or stops being a rival otherwise, gets his family back and sends his hostages home.
+- In 12 campaigns with a passive player the AI took 30 hostages and 25 came home.
+
+Open:
+
+- The AI demands land first (window 0x60), as it does before a murder, and a visitor can ask for a hostage for land or praise (`119E:0206`).
+- Raiding the estate of somebody who is away. It would free nobody.
+- Brides carried off on the way (mission 0x19).
+
+**Next:** people should play it. After that the open threats and bargains above, or the rest of milestone 5.
 
 ### The rest
 

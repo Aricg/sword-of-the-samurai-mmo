@@ -57,7 +57,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     visit.leave();
   }, { signal });
   for (const [id, action] of [["fight-ready", enter], ["fight-pause", enter], ["fight-back", enter],
-    ["fight-resign", () => { if (confirm("Surrender? " + (state?.id.encounter === "murder" && me()?.side === "assault" ? "You are caught then, and pay for it with your life." : "This step ends, and it counts."))) send({ act: "surrender" }); }]] as const)
+    ["fight-resign", () => { if (confirm("Surrender? " + (state?.id.encounter === "murder" && me()?.side === "assault" ? "You are caught then, and pay for it with your life." : (state?.id.encounter === "kidnap" || state?.id.encounter === "rescue") && me()?.side === "assault" ? "You are caught then, and have to buy your freedom with land." : "This step ends, and it counts."))) send({ act: "surrender" }); }]] as const)
     el(id).onclick = () => {
       el(id).blur();
       action();

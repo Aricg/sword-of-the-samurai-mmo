@@ -102,7 +102,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
   function account({ participants, forces, guards }: EncounterResult) {
     // (of an earlier step perhaps, with people who have no part in this one)
     const who = (p: EncounterResult["participants"][0]) => p.character === state!.character ? "You" : p.name ?? called(p);
-    const owner = (household: string) => participants.filter(p => p.household === household).map(who)[0] ?? (household === "lord" ? "the lord" : household);
+    const owner = (household: string) => participants.filter(p => p.household === household).map(who)[0] ?? (/^lord(-|$)/.test(household) ? "the lord" : household);
     return participants.map((p, i) => (i ? who(p).replace("You", "you") : who(p)) + " " + p.fate).join(", ") + "." +
       (guards?.felled ? " " + guards.felled + " guards felled." : "") +
       (forces ? " Men lost: " + forces.map(f => f.lost + " of " + f.troops + " (" + owner(f.owner) + ")").join(", ") + "." : "");

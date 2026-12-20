@@ -1,7 +1,8 @@
 // RP's province is 320 × 200, divided into 20 × 20 cells. Here the cell number is y * 20 + x.
+/** `household`: whose it is. Below the castles of the neighbouring lords their samurai live too. */
 export type Gate = { x: number; y: number; cell: number; household: string };
 export type Roads = { tiles: number[]; gates: Gate[] };
-/** Sent once on joining. Indexed pixels, the VGA palette, and only the frames used on this page. */
+/** Sent on joining, and when another lord's castle is added. Indexed pixels, the VGA palette, and only the frames used on this page. */
 export type ProvinceMap = Roads & { type: "province"; picture: string; walkers: string; portraits: string; palette: string };
 
 export const col = (cell: number) => cell % 20;

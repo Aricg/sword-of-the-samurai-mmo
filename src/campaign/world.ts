@@ -41,7 +41,9 @@ export type Household = { name: string; character: string; advantage?: Advantage
   player?: string;
   /** The households whose heads the AI has tried to murder for it: it tries once with each. */
   plotted?: string[] };
-export type Holding = { name: string; kind: "castle" | "estate"; province: string; household: string };
+export type Holding = { name: string; kind: "castle" | "estate"; province: string; household: string;
+  /** Where it is entered from the road, if that is not a gate of its own: below the castle of the household named. */
+  gate?: string };
 export type Office = { title: "lord" | "samurai"; clan: string; holder: string; seat: string;
   /** The office it serves. */
   under?: string };
@@ -121,7 +123,7 @@ export type War = {
   /** Counted with the challenges. */
   action: number;
   aggressor: string;
-  /** `lord`, or the household raided or to lose its head. */
+  /** The lord's household (`lord`, `lord-2` and so on), or the one raided or to lose its head. */
   target: string;
   /** Who takes the castle if it falls, or does the murder: the aggressor, or the ally who went on without him. */
   leader: string;
@@ -136,9 +138,9 @@ export type War = {
   lent: Record<string, number>;
   /** The households of the assault whose heads were wounded on the way. */
   wounded: string[];
-  /** Households with a fight of their own when it began, or for a murder all that were not in the house: nobody asks them for help. */
+  /** Households that nobody asks for help: those with a fight of their own when it began, strangers to both, or for a murder all that were not in the house. */
   busy?: string[];
-  /** Who led the attacker's and the defender's army in the attempt under way: households, or `lord`. */
+  /** Who led the attacker's and the defender's army in the attempt under way: households, or the lord's. */
   commanders?: [string, string];
   /** The households with a player in the attempt under way. */
   cast: string[] };
@@ -148,11 +150,11 @@ export type Affair = Challenge | War;
 export type Settled = { action: number; step: number; round: number; attempt: number; winner: string | null;
   people: { character: string; fate: Fate; wounds: number }[] };
 export type World = {
-  version: 6; id: string; seed: number; province: string;
+  version: 7; id: string; seed: number; province: string;
   /** Rounds resolved, in each of which every household acts once. */
   round: number;
   over: boolean;
-  /** The household that took the lord's castle, which ended his reign. */
+  /** The household that took its lord's castle, which ended the campaign. */
   victor?: string;
   clans: Record<string, { name: string }>;
   households: Record<string, Household>;
@@ -190,12 +192,15 @@ export type CampaignMessage =
   | { type: "leave" };
 
 export type Skills = Pick<Character, "honor" | "troops" | "swordsmanship" | "generalship" | "land">;
+export type LordView = { id: string; name: string; seat: string; men: number };
 export type HouseholdView = { id: string; name: string; character: string; years: number; estate: string;
+  /** The household of the lord he serves, and the gate of his estate. */
+  lord: string; gate: string;
   /** Where he is, and whose estate it is. */
   at: string; host: string;
   /** Only those outside a holding have a position on the road. */
   cell?: number;
-  /** 1: first among the lord's samurai. */
+  /** 1: first among his lord's samurai. */
   rank: number;
   /** Nobody: the AI. `here`: connected. `covered`: away for so long that the AI decides for now. */
   player?: string; here: boolean; covered: boolean;
@@ -210,7 +215,9 @@ export type AffairView = {
   /** Without an `aggressor`: somebody is at his house by night, and this player does not know who. */
   war?: Pick<War, "action" | "kind" | "target" | "stage"> & Partial<Pick<War, "aggressor" | "leader">> & { stands: Record<string, Stand>; queued?: true } };
 /** Its own challenge or war is the one he has a part in, or else the oldest. The others are `elsewhere`. */
-export type CampaignView = AffairView & { type: "state"; world: string; province: string; lord: { name: string; seat: string; men: number };
+export type CampaignView = AffairView & { type: "state"; world: string; province: string;
+  /** The player's own, or else the first. */
+  lord: LordView; lords: LordView[];
   round: number; year: number; turn: number; turns: number; over: boolean;
   /** The round that orders are for: the next one while this one waits for a challenge or a war. */
   planning: number;

@@ -2,7 +2,8 @@
 import { canStep, col, duration, ferry, gateAt, near, route, row, seatOf, terrain, type Gate, type ProvinceMap } from "./travel.ts";
 import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
 
-const colours = ["#ff7770", "#71dfff", "#ffd456", "#e9a3ff"];
+const colours = ["#ff7770", "#71dfff", "#ffd456", "#e9a3ff", "#8be36b", "#ff9d3c", "#7f9bff", "#ffffff",
+  "#c9b07a", "#ff5fb0", "#3fd6b0", "#c5f04a", "#b7a0a0", "#d06a3a", "#a56bff", "#5fa8c8"];
 const keys: Record<string, [number, number]> = {
   ArrowUp: [0,-1], KeyW: [0,-1], ArrowRight: [1,0], KeyD: [1,0],
   ArrowDown: [0,1], KeyS: [0,1], ArrowLeft: [-1,0], KeyA: [-1,0],
@@ -48,10 +49,12 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   let tap: string | undefined;
   let frame = 0, next = 0, notice = "", labels = "", timer = 0;
   const signs = new Map<HTMLButtonElement, { x: number; y: number; w: number; h: number }>();
-  const cellOf = (h: HouseholdView) => h.cell ?? seatOf(map, h.host);
+  /** A holding's gate on the map: some samurai live below their lord's castle. */
+  const gateOf = (household: string) => state.households.find(h => h.id === household)?.gate ?? household;
+  const cellOf = (h: HouseholdView) => h.cell ?? seatOf(map, gateOf(h.host));
   const here = () => cellOf(mine!);
   const walking = () => active && state.own?.canWalk && !document.getElementById("campaign")!.hidden;
-  const gateName = (g: Gate) => g.household === "lord" ? state.lord.seat : state.households.find(h => h.id === g.household)!.name + " estate";
+  const gateName = (g: Gate) => state.lords.find(l => l.id === g.household)?.seat ?? state.households.find(h => h.id === g.household)!.name + " estate";
   const describe = (c: number) => {
     const gate = gateAt(map, c);
     return gate ? gateName(gate) : terrain(map.tiles[c]);
@@ -62,7 +65,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     const company = nearby(), gate = mine && gateAt(map, here());
     const passing = hover === undefined ? [] : state.households.filter(h => h !== mine && h.cell === hover);
     const names = (people: HouseholdView[]) => people.map(h => h.name + " " + h.character).join(" and ");
-    const place = gate ? (mine?.cell === undefined ? "" : "At the gate of ") + gateName(gate) : mine ? describe(here()) : state.province + " Province";
+    const host = mine?.cell === undefined ? state.households.find(h => h.id === mine?.host) : undefined;
+    const place = host ? host.name + " estate" : gate ? (mine?.cell === undefined ? "" : "At the gate of ") + gateName(gate) : mine ? describe(here()) : state.province + " Province";
     el("location").textContent = (mine ? "You · " : "") + place +
       (company.length ? "   /   You meet " + names(company) : path.length ? "   →   " + describe(path.at(-1)!) :
         passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
@@ -74,16 +78,16 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
 
   // Keep the original stamps clear, including on maps with two estates only a few cells apart.
   function signposts() {
-    const key = JSON.stringify([state.own?.household, state.households.map(h => h.name), state.province]);
+    const key = JSON.stringify([state.own?.household, state.households.map(h => h.name), state.province, state.lord.id, map.gates.length]);
     if (labels === key) return;
     labels = key;
     signs.clear();
     const used = map.gates.map(g => ({ x: g.x - 8, y: g.y - 7, w: 17, h: 24 }));
-    el("gates").replaceChildren(...map.gates.map((g, i) => {
-      const button = document.createElement("button"), lord = g.household === "lord";
+    el("gates").replaceChildren(...map.gates.map(g => {
+      const button = document.createElement("button"), i = state.households.findIndex(h => h.id === g.household), lord = state.lords.find(l => l.id === g.household);
       button.type = "button";
       button.value = g.household;
-      button.textContent = lord ? "Castle" : state.households[i].name;
+      button.textContent = lord ? lord.id === state.lord.id ? "Castle" : lord.seat.replace(/ Castle$/, "") + " C." : state.households[i].name;
       button.setAttribute("aria-label", "Walk to " + gateName(g));
       button.style.setProperty("--sash", colours[i] ?? "#ffefba");
       const w = 11 + button.textContent.length*4.5, h = 10;
@@ -139,7 +143,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     }
     const obscured = new Set<HTMLButtonElement>();
     for (const h of [...state.households].sort((a, b) => +(a === mine) - +(b === mine))) {
-      const i = state.households.indexOf(h), f = figures.get(h.id)!;
+      const i = state.households.indexOf(h), f = figures.get(h.id);
+      if (!f) continue; // (a new map has just come, and the state that goes with it comes next)
       const t = f.time ? Math.min(1, Math.max(0,(now - f.since)/f.time)) : 1;
       const x = Math.round(f.from.x + (f.x-f.from.x)*t), y = Math.round(f.from.y + (f.y-f.from.y)*t);
       const pose = t < 1 ? stride[Math.floor(Math.max(0,now-f.since)/68) % 6] : 0;
@@ -272,7 +277,9 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
         const group = s.households.filter(o => cellOf(o) === cell ||
           (h.cell !== undefined && o.cell !== undefined && Math.abs(h.cell-o.cell) === 20));
         const g = gateAt(map, cell), p = g && (h.cell === undefined || g.cell === cell) ? { x:g.x, y:g.y+10 } : center(cell);
-        p.x = Math.max(8, Math.min(311, p.x + (group.indexOf(h) - (group.length-1)/2)*11));
+        // (at the edge of the map the whole group moves over)
+        const wide = (group.length-1)/2 * 11;
+        p.x = Math.max(8 + wide, Math.min(311 - wide, p.x)) + group.indexOf(h)*11 - wide;
         p.y = Math.max(7, Math.min(190, p.y));
         if (old && !moved && old.x === p.x && old.y === p.y) continue;
         const time = moved && canStep(map, old.cell, cell) ? duration(map, old.cell, cell) : 0;

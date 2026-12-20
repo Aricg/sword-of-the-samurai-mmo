@@ -9,7 +9,7 @@ import { campaignRoom, validCampaignMessage, type CampaignRoom, type Times } fro
 import type { FightGame } from "../scripts/fight-engine.mjs";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
 import { createWorld } from "../scripts/campaign/world.ts";
-import { provinceMap } from "../scripts/campaign/map.ts";
+import { provinceMaps } from "../scripts/campaign/map.ts";
 import type { ProvinceMap } from "../src/campaign/travel.ts";
 import type { CampaignMessage, CampaignReply, CampaignView, Order } from "../src/campaign/world.ts";
 
@@ -18,8 +18,8 @@ after(() => { for (const room of rooms) room.close(); });
 const dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
 const long = { turn: 60_000, answer: 60_000, grace: 60_000 };
 const noGame = (): never => { throw new Error("no game"); };
-function host(file: string, times: Times = long, wrap = (s: Store) => s, load: () => FightGame = noGame, map?: ProvinceMap) {
-  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), load, times, undefined, map);
+function host(file: string, times: Times = long, wrap = (s: Store) => s, load: () => FightGame = noGame, maps?: ProvinceMap[]) {
+  const room = campaignRoom(wrap(openStore(join(dir, file + ".json"))), () => createWorld(file, 42, "Omi"), load, times, undefined, maps);
   rooms.push(room);
   return room;
 }
@@ -48,12 +48,12 @@ function enter(room: CampaignRoom) {
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead", { skip: !existsSync("OpenSamurai-data/RP.CAT") }, async () => {
-  const map = await provinceMap("OpenSamurai-data", "Omi", 42);
-  const start = () => host("road", long, undefined, noGame, map);
+  const maps = await provinceMaps("OpenSamurai-data", "Omi", 42);
+  const start = () => host("road", long, undefined, noGame, maps);
   const room = start(), a = enter(room), b = enter(room), watching = enter(room);
   const key = b.claim("Bun", "house-2");
   a.claim("Aki", "house-1");
-  assert.deepEqual(a.last("province"), map);
+  assert.deepEqual(a.last("province"), maps[0]);
   b.decide({ action: "visit", target: "house-1" });
   assert.equal(b.now.own!.order, undefined);
   b.send({ type: "walk", round: 0, from: 269, to: 325 });

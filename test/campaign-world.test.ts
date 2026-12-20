@@ -138,7 +138,7 @@ test("the save: whole or not at all, and never over a file it cannot read", () =
   assert.equal(store.load()!.id, "one");
   store.save(world);
   assert.deepEqual(readdirSync(dir).sort(), ["one.json", "one.json.lock"]);
-  for (const bad of ["{\"version\":2,", "{\"version\":7}", "null"]) {
+  for (const bad of ["{\"version\":2,", "{\"version\":8}", "null"]) {
     writeFileSync(file, bad);
     assert.throws(() => store.load(), /left as it is/);
     assert.equal(readFileSync(file, "utf8"), bad);

@@ -6,7 +6,8 @@
 and meet on the road. [Controls and play instructions](HANDOFF.md#campaign).
 Murders, raids and the fight for the lord's castle have been tested with scripts
 and in Chrome, but people have not played them yet. Do that first: the
-timers and the pace are guesses. Step 5 of [3A](#continue-here) needs two computers.
+timers and the pace are guesses. Up to 16 players now fit
+in one province, and [their fights run at once](#run-independent-encounters-together). Step 5 of [3A](#continue-here) needs two computers.
 
 **Goal.** Bring the three playable LAN games into **one campaign with any
 number of rival careers**. Each player runs a household, makes private
@@ -38,7 +39,7 @@ as the adapters improve.
 | [3B. Campaign foundation](#3b-campaign-foundation) ✅ playable, no fights | Four samurai households, one lord and one calendar | Late join, disconnect, save and restart preserve every household |
 | [3C. First playable campaign](#3c-first-playable-campaign) ✅ playable | Training, province map, road meetings, challenges, refusal and duels | A challenge changes the right careers exactly once across a restart |
 | [4A. Campaign warfare](#4a-campaign-warfare) **under way**: usurpation ✅ with a defender in person ✅, raids ✅, assassination ✅, rescue waits for families | Raids, army battles and linked missions | Test allied and opposing roles and complete a battle → melee → duel sequence |
-| [4B. Expanded multiplayer](#4b-expanded-multiplayer) | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
+| [4B. Expanded multiplayer](#4b-expanded-multiplayer) **under way**: neighbouring lords ✅, fights at once ✅ | Nearby rivals beyond the starting estates and simultaneous encounters | Players five and nine can compete locally and unrelated fights resolve independently |
 | [5. Full campaign](#5-full-campaign) | All provinces, ranks, succession and the Shogun ending | One career can advance, inherit or end while the others continue |
 
 ### Keep standalone play available
@@ -587,8 +588,8 @@ Repeat in reverse. Check that no previous assignment hides a legal choice.
 estates and castles in each of the 48 starting provinces, including Izumi's
 ferry. `test/campaign-room.test.ts` covers a saved journey and intercepting
 an AI. `test/campaign-smoke.ts --lan` plays a road meeting in Chrome.
-Each save still covers one province under one lord. Travel between provinces,
-additional households and other road events remain open.
+Each save still covers one province. Travel between provinces and other road
+events remain open.
 
 ### Place each arrival close enough to matter
 
@@ -598,6 +599,23 @@ Multiple tiles can represent one holding. RP also filters destinations by
 rank and home province (`261B:0136`, `261B:02CC`). For example, `0x6A` is the
 lord's castle at the starting rank. The multiplayer world needs its own
 registry of holdings, legal routes and current occupants.
+
+**Done: up to 16 households in one province.** [How it plays](HANDOFF.md#campaign).
+The codes `0x6B–0x6D` are three more castles, which RP shows one rank later.
+Each gets a lord with four samurai, who live below it. This is the overflow rule
+of step 5, applied from the fifth player on. Decisions and what is open:
+
+- A lord comes only when somebody claims one of his samurai and no AI household is left, so
+  campaigns of up to four players are as before. The newcomer sees the four choices first.
+- Newcomers begin at 15 with the same kind of rolls as the first four, even late in a reign. Their
+  local rivals do too, but the older houses are ahead of them. Let play show whether that matters.
+- The AI compares itself with its own lord's samurai only, in fours as in RP, so nothing has to be
+  split into groups. It never rides out against other lords' men.
+- Insults and raids move the lord's favor only between men of the same lord.
+- If any lord loses his place, the campaign ends for all. Playing on needs the ranks of milestone 5.
+- A seventeenth player can only watch. More need the next province.
+
+The steps as planned:
 
 1. Extend the seeded world with neighboring rivals and holdings. Let the
    usual AI run every unclaimed position.
@@ -627,16 +645,16 @@ the four estate codes nor the number of map tiles defines a player cap.
 
 ### Run independent encounters together
 
-- [ ] When the roster outgrows the native tables, evaluate eligible targets in
+- [x] (Not needed while each lord has four samurai.) When the roster outgrows the native tables, evaluate eligible targets in
   groups and rank the choices once per actor. Compare with the local AI
   traces and check that no rival disappears at a group boundary.
-- [ ] (Written. `test/campaign-affairs.test.ts`, which covers fights at once, their rooms, a restart and a full
-  host, has not been run yet. Results are applied as they finish, not in turn order, because fights under way share nobody.
+- [x] (Tested in `test/campaign-affairs.test.ts`: fights at once, their rooms, a restart and a full host. Results are applied as they finish, not in turn order, because fights under way share nobody.
   Whoever has a fight of his own when a raid begins is not asked for help.)
   Use a bounded worker pool and route by encounter ID. Run disjoint fights
   concurrently. Serialize overlapping claims, including a shared ally,
   garrison or objective. Commit in turn order regardless of finish order.
-- [ ] Measure memory, input latency, bandwidth and simultaneous fight capacity
+- [ ] (Duels and battles done, up to 8 at once: [figures](HANDOFF.md#campaign). Melees and the delay over
+  a real network are open.) Measure memory, input latency, bandwidth and simultaneous fight capacity
   on the host. Queue excess fights visibly and keep the rest of the world
   available for planning.
 
@@ -644,6 +662,7 @@ the four estate codes nor the number of map tiles defines a player cap.
 battle. Reverse the finish order, drop a player, then recover from a save.
 Verify private views, inputs, timers and results stay with their encounters.
 A second claim on a reserved castle must wait for the first chain to settle.
+*Shown in `test/campaign-affairs.test.ts`, without browsers. Still to show: people playing it.*
 
 ## 5. Full campaign
 

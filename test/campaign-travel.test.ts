@@ -2,21 +2,33 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
-import { provinceMap } from "../scripts/campaign/map.ts";
+import { provinceMaps } from "../scripts/campaign/map.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
 import { answer, claim, createWorld, nextDuel, offered, order, peers, position, resolve, view, walk } from "../scripts/campaign/world.ts";
 import { canStep, duration, ferry, gateAt, near, route, type Roads } from "../src/campaign/travel.ts";
 
 const skip = !existsSync("OpenSamurai-data/RP.CAT") && "needs the game's files";
-test("all 48 rank-one maps have four reachable estates and a castle, including Izumi's island", { skip }, async () => {
+test("all 48 maps have four reachable estates and up to four castles, including Izumi's island", { skip }, async () => {
   const pictures = new Set<string>();
   for (const province of Object.keys(provinces)) {
-    const map = await provinceMap("OpenSamurai-data", province, 42);
+    const maps = await provinceMaps("OpenSamurai-data", province, 42), map = maps[3];
+    maps.forEach((m, i) => {
+      assert.deepEqual(m.gates, map.gates.slice(0, 5 + i), province);
+      assert.ok(!m.tiles.some(t => t > 0x6a + i && t <= 0x6d), province);
+      // Each castle is painted where its gate is, and nothing else has changed.
+      if (!i) return;
+      const before = Buffer.from(maps[i - 1].picture, "base64"), { x, y } = m.gates[4 + i];
+      const painted = [...Buffer.from(m.picture, "base64").entries()].filter(([p, c]) => c !== before[p]).map(([p]) => p);
+      assert.ok(painted.length > 30 && painted.every(p => Math.abs(p % 320 - x) <= 12 && Math.abs(Math.floor(p / 320) - y) <= 12), province + " " + i + " " + painted.length);
+    });
     assert.equal(Buffer.from(map.picture, "base64").length, 320*200);
     assert.equal(Buffer.from(map.walkers, "base64").length, 32*18*14);
-    assert.equal(Buffer.from(map.portraits, "base64").length, 4*64*100);
+    assert.equal(Buffer.from(map.portraits, "base64").length, 16*64*100);
     assert.equal(map.tiles.length, 400);
     pictures.add(map.picture);
+    const crosses = (from: number, to: number) => route(map, from, to).some((cell, i, path) => !near(i ? path[i - 1] : from, cell));
+    const island = new Set(map.gates.filter(g => crosses(map.gates[0].cell, g.cell)).map(g => g.household));
+    assert.equal(island.has("lord"), province === "Izumi");
     for (const gate of map.gates) {
       const center = Math.floor(gate.x/16) + 20*Math.floor(gate.y/10);
       assert.equal(gateAt(map, center), gate, province);
@@ -32,7 +44,7 @@ test("all 48 rank-one maps have four reachable estates and a castle, including I
           }
           from = to;
         }
-        assert.equal(crossed, province === "Izumi" && [gate, start].some(g => g.household === "lord"));
+        assert.equal(crossed, island.has(gate.household) !== island.has(start.household));
       }
     }
   }

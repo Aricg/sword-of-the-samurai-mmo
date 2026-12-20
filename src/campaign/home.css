@@ -160,3 +160,7 @@
 #campaign-actions button:is([value^="raid "], [value^="challenge "], [value^="assassinate "], [value=usurp]) small {
   padding-left: 3ch; text-align: left;
 }
+#campaign-households .lord { display: block; color: #d7c6aa; font-size: .88em; padding-top: 10px; }
+#campaign.mapped #campaign-households:has(.lord) { max-height: 24em; overflow: auto; }
+#campaign-open button { grid-template-columns: 1fr; }
+#campaign-open button small { text-align: left; }

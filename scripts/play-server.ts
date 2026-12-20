@@ -12,7 +12,7 @@ import { campaignFightPath, campaignPath } from "../src/campaign/world.ts";
 import { playPath } from "../src/fight/protocol.ts";
 import { battleIcons } from "./battle-engine.ts";
 import { campaignRoom } from "./campaign/campaign-room.ts";
-import { provinceMap } from "./campaign/map.ts";
+import { provinceMaps } from "./campaign/map.ts";
 import { provinces, type Province } from "./campaign/provinces.ts";
 import { encounterRoom } from "./campaign/room.ts";
 import { campaignFile, openStore } from "./campaign/save.ts";
@@ -56,10 +56,10 @@ async function chosenCampaign(dir: string, load: () => FightGame, icons?: Uint8A
       throw new Error("The campaign " + name + " has begun in " + saved.province + " with seed " + saved.seed + ". Leave out --province and --seed to go on with it, or choose another name.");
     const seed = saved?.seed ?? (number ? Number(number) : randomInt(1e9));
     const home = province ?? names[seed % names.length];
-    const map = dir !== "none" && existsSync(dir) ? await provinceMap(dir, saved?.province ?? home, seed) : undefined;
-    if (!map && saved && Object.values(saved.characters).some(c => c.walk && c.died === undefined))
+    const maps = dir !== "none" && existsSync(dir) ? await provinceMaps(dir, saved?.province ?? home, seed) : undefined;
+    if (!maps && saved && Object.values(saved.characters).some(c => c.walk && c.died === undefined))
       throw new Error("This campaign has travellers on the map. Start it with the game's folder.");
-    return campaignRoom(store, () => createWorld(name, seed, home), load, undefined, icons, map);
+    return campaignRoom(store, () => createWorld(name, seed, home), load, undefined, icons, maps);
   } catch (why) {
     store.close();
     throw why;

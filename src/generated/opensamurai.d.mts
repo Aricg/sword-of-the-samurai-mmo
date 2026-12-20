@@ -49,7 +49,7 @@ export interface OpenSamuraiOptions {
   nextEvent(): number;
   /** Decoded ICONS.PIC before deployment. Copy the 320×200 RGBA view synchronously. */
   onBattleIcons(rgba: Uint8ClampedArray<ArrayBuffer>): void;
-  onTravel?(tiles: Uint8Array, stamps: Uint8Array, picture: Uint8Array, walkers: Uint8Array, portraits: Uint8Array, palette: Uint8Array): void;
+  onTravel?(tiles: Uint8Array, castles: Uint8Array, stamps: Uint8Array, picture: Uint8Array, full: Uint8Array, walkers: Uint8Array, portraits: Uint8Array, palette: Uint8Array): void;
   /** One rendered placement or battle step. Only orders may be written, synchronously. */
   onBattle(live: number, info: Int16Array, units: Int16Array, terrain: Int8Array,
     visible: Uint8Array, orders: Int16Array, figures: Int16Array, blueFigures: Int16Array): void;

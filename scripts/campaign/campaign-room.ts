@@ -10,7 +10,7 @@ import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
 import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { affairOf, answer, awaited, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, householdOf, muster, nextFight, offered, order, peers, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view, walk, warOf } from "./world.ts";
+import { affairOf, answer, awaited, callOff, challengeOf, claim, concerning, decideUnseen, due, fights as takesPart, gateOf, householdOf, muster, nextFight, offered, order, peers, planning, playerWith, release, resolve, settle, stand, unasked, unseen, view, walk, warOf } from "./world.ts";
 
 export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage> };
 export type Times = {
@@ -51,12 +51,14 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
   }
 }
 
-/** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. */
-export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, map?: ProvinceMap): CampaignRoom {
+/** `create`: the world of a campaign that has no file yet. `load`: the game's files, which its duels and melees need. `icons`: its battles'. `maps`: the province with one lord's castle, with two and so on. */
+export function campaignRoom(store: Store, create: () => World, load: () => FightGame, times = usual, icons?: Uint8Array, maps?: ProvinceMap[]): CampaignRoom {
   let world = store.load();
   if (!world) store.save(world = create());
+  // (the one with all the castles serves every rule: nobody lives at those that have no lord yet)
+  const map = maps?.at(-1);
   // (`player`: undefined until he has a household)
-  const seats = new Map<WebSocket, { player?: string }>();
+  const seats = new Map<WebSocket, { player?: string; lords?: number }>();
   /** Since when each player has been away, while anybody is here. */
   const away = new Map<string, number>();
   let decidedAt: number | undefined, closed = false, timer: ReturnType<typeof setTimeout> | undefined;
@@ -91,10 +93,13 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
 
   const send = (socket: WebSocket, reply: CampaignReply) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(reply)); };
   function publish() {
-    for (const [socket, { player }] of seats) {
+    for (const [socket, seat] of seats) {
+      const { player } = seat;
       const affair = concerning(world!, player && householdOf(world!, player)), since = affair && asked.get(affair.action);
       const until = affair ? since === undefined ? undefined : since + times.answer : decidedAt === undefined ? undefined : decidedAt + times.turn;
-      send(socket, view(world!, player, here, covered, until === undefined ? null : Math.max(0, until - Date.now()), action => queued.has(action), map));
+      const state = view(world!, player, here, covered, until === undefined ? null : Math.max(0, until - Date.now()), action => queued.has(action), map);
+      if (maps && seat.lords !== state.lords.length) send(socket, maps[(seat.lords = state.lords.length) - 1]);
+      send(socket, state);
     }
   }
   /** Changes a copy of the world, which takes its place once it is saved. A host that cannot save stays where it was. */
@@ -131,7 +136,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       })) continue;
       let when = nextStep.get(h) ?? now;
       if (when <= now) {
-        const cell = route(roads, trip.cell, seatOf(roads, trip.to))[0];
+        const cell = route(roads, trip.cell, seatOf(roads, gateOf(world!, trip.to)))[0];
         if (cell === undefined) continue;
         if (!commit(w => walk(w, roads, h, trip.cell, cell, true))) continue;
         when = now + duration(roads, trip.cell, cell);
@@ -349,7 +354,6 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     join(socket, input) {
       if (input.type !== "join") return "Join the campaign first.";
       seats.set(socket, {});
-      if (map) send(socket, map);
       publish();
       return {
         receive(message) {

@@ -7,18 +7,18 @@ import { after, test } from "node:test";
 import { WebSocket } from "ws";
 import { campaignRoom, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
 import { openStore } from "../scripts/campaign/save.ts";
-import { answer, challengeOf, claim, createWorld, due, nextFight, order, resolve, settle, stand, unasked, view, warOf } from "../scripts/campaign/world.ts";
+import { answer, challengeOf, claim, createWorld, due, nextFight, order, peers, resolve, settle, stand, unasked, view, warOf } from "../scripts/campaign/world.ts";
 import type { Seat } from "../scripts/play-server.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
 import type { EncounterState } from "../src/campaign/protocol.ts";
 import type { CampaignView, Order, World } from "../src/campaign/world.ts";
 import { game, skip } from "./melee-run.ts";
 
-const houses = ["house-1", "house-2", "house-3", "house-4"];
+const four = ["house-1", "house-2", "house-3", "house-4"];
 const head = (w: World, h: string) => w.characters[w.households[h].character];
 const nobody = () => false;
-/** Four players. They ride as `rides` says, and in the round after that (which begins with house-2) do what `deeds` says. */
-function begun(rides: Record<string, string>, deeds: Record<string, Order>, between = (_: World) => {}) {
+/** Four players, or more. They ride as `rides` says, and in the round after that (which begins with house-2) do what `deeds` says. */
+function begun(rides: Record<string, string>, deeds: Record<string, Order>, between = (_: World) => {}, houses = four) {
   const world = createWorld("w", 21, "Omi"), ids: Record<string, string> = {}, keys: string[] = [];
   for (const h of houses) {
     const c = claim(world, "P" + h.at(-1), h);
@@ -27,10 +27,10 @@ function begun(rides: Record<string, string>, deeds: Record<string, Order>, betw
     keys.push(c.credential);
   }
   for (const h of houses) Object.assign(head(world, h), { honor: 60, troops: 60, swordsmanship: 60, generalship: 60, land: 60, temperament: 0 });
-  for (const h of houses) order(world, h, rides[h] ? { action: "visit", target: rides[h] } : { action: "rest" });
+  for (const h of peers(world)) order(world, h, rides[h] ? { action: "visit", target: rides[h] } : { action: "rest" });
   resolve(world);
   between(world);
-  for (const h of houses) order(world, h, deeds[h] ?? { action: "rest" });
+  for (const h of peers(world)) order(world, h, deeds[h] ?? { action: "rest" });
   resolve(world);
   return { world, ids, keys };
 }
@@ -115,10 +115,10 @@ test("a guest who was outside when a murder began does not learn of it by walkin
 
 test("nothing goes on beside the fight for the castle", () => {
   const world = createWorld("w", 21, "Omi");
-  for (const h of houses) claim(world, "P" + h.at(-1), h);
-  for (const h of houses) order(world, h, h === "house-2" ? { action: "visit", target: "lord" } : { action: "rest" });
+  for (const h of four) claim(world, "P" + h.at(-1), h);
+  for (const h of four) order(world, h, h === "house-2" ? { action: "visit", target: "lord" } : { action: "rest" });
   resolve(world);
-  for (const h of houses) order(world, h, h === "house-2" ? { action: "usurp" } : { action: "rest" });
+  for (const h of four) order(world, h, h === "house-2" ? { action: "usurp" } : { action: "rest" });
   resolve(world);
   for (const h of ["house-1", "house-3", "house-4"]) stand(world, h, "away");
   assert.deepEqual([warOf(world)!.stage, world.resolving!.left, due(world)], ["battle", ["house-3", "house-4", "house-1"], false]);
@@ -147,7 +147,7 @@ function connection(join: (socket: WebSocket) => Seat<any> | string) {
     } };
   seat = join(socket as unknown as WebSocket);
   assert.ok(typeof seat !== "string", seat as string);
-  return { seat, socket, last: () => messages.filter(m => m.type === "state").at(-1), leave: () => socket.close() };
+  return { seat, socket, live: () => messages.some(m => m.type === "battle" && m.live), last: () => messages.filter(m => m.type === "state").at(-1), leave: () => socket.close() };
 }
 function enter(room: CampaignRoom, credential: string) {
   const { seat, last, leave } = connection(s => room.join(s, { type: "join" }));
@@ -155,16 +155,16 @@ function enter(room: CampaignRoom, credential: string) {
   return { leave, get now() { return last() as CampaignView; } };
 }
 function fighter(room: CampaignRoom, credential: string) {
-  const { seat, last, leave, socket } = connection(s => room.fights.join(s, { type: "join", credential }));
+  const { seat, last, live, leave, socket } = connection(s => room.fights.join(s, { type: "join", credential }));
   let { seq } = last();
-  return { leave, socket, get now() { return last() as EncounterState; },
-    send(act: string) {
+  return { leave, socket, live, get now() { return last() as EncounterState; },
+    send(act: string | { battle: object }) {
       const { id, character } = last();
-      seat.receive({ type: "input", ...id, character, seq: ++seq, act });
+      seat.receive({ type: "input", ...id, character, seq: ++seq, ...typeof act === "string" ? { act } : act });
     } };
 }
-async function until(met: () => unknown, what: string) {
-  const limit = Date.now() + 15000;
+async function until(met: () => unknown, what: string, most = 15000) {
+  const limit = Date.now() + most;
   while (!met()) {
     assert.ok(Date.now() < limit, "timed out: " + what);
     await new Promise(r => setTimeout(r, 10));
@@ -209,3 +209,45 @@ test("a host with room for one fight holds the next one afterwards", { skip, tim
   assert.deepEqual([a.now.id.action, a.now.phase], ["2", "gathering"]);
   assert.equal(c.now.phase, "over", "they can still read how theirs ended");
 });
+
+test("two duels beside a battle, with six players", { skip, concurrency: 2 }, async t => void await Promise.all(["the battle first", "the battle last"].map(order => t.test(order, { timeout: 60000 }, async () => {
+  const six = [...four, "house-5", "house-6"];
+  const { world, keys } = begun({ "house-1": "house-2", "house-3": "house-4", "house-5": "house-6" },
+    { "house-1": insult("house-2"), "house-3": { action: "raid", target: "house-4" }, "house-5": insult("house-6") }, undefined, six);
+  // (whoever comes first may be asked about the raid, and chooses to stay out of it)
+  for (let i = 0; i < 9 && world.affairs.length < 3; i++) {
+    for (const h of unasked(world)) stand(world, h, "away");
+    resolve(world);
+  }
+  assert.deepEqual(world.affairs.map(a => [a.kind, a.target]).sort(), [["challenge", "house-2"], ["challenge", "house-6"], ["raid", "house-4"]]);
+  for (const a of [...world.affairs]) if (a.kind === "challenge") answer(world, true, a.action);
+  const file = "six " + order;
+  let room = host(file, world), pages = keys.map(k => enter(room, k)), all = keys.map(k => fighter(room, k));
+  const battle = (type: string) => ({ battle: { type } }), kinds = () => all.map(f => f.now.kind);
+  assert.deepEqual(kinds(), ["duel", "duel", "battle", "battle", "duel", "duel"]);
+  for (const f of all) assert.equal(f.now.people.filter(p => p.player).length, 2, "each sees his own fight only");
+  const begin = async () => {
+    for (const [i, f] of all.entries()) f.send(i === 2 || i === 3 ? battle("ready") : "ready");
+    await until(() => all.every(f => f.now.phase === "fight") && all[2].live(), "all three");
+  };
+  await begin();
+  // One player drops out: only his own fight waits. Then the host goes down with all of them under way.
+  all[4].leave();
+  assert.deepEqual(all.map(f => f.now.paused).slice(0, 4).concat(all[5].now.paused), [false, false, false, false, true]);
+  for (const p of [...pages, ...all.filter((_, i) => i !== 4)]) p.leave();
+  room.close();
+  room = host(file, world);
+  pages = keys.map(k => enter(room, k));
+  all = keys.map(k => fighter(room, k));
+  assert.deepEqual([kinds(), all.map(f => f.now.id.attempt)], [["duel", "duel", "battle", "battle", "duel", "duel"], [1, 1, 1, 1, 1, 1]]);
+  await begin();
+  const ends = [() => all[2].send(battle("withdraw")), () => all[0].send("surrender"), () => all[5].send("surrender")];
+  for (const [n, end] of (order === "the battle first" ? ends : ends.reverse()).entries()) {
+    assert.equal(pages[0].now.round, 1);
+    end();
+    if (n < 2) await until(() => pages.filter(p => p.now.own!.fight).length === 4 - 2 * n, "the end of one", 45000);
+  }
+  await until(() => pages.every(p => p.now.round === 2), "the next round", 45000);
+  const news = pages[0].now.news;
+  assert.deepEqual(news.filter(n => n.kind === "duelled" || n.kind === "fought").map(n => [n.household, "won" in n && n.won]).sort(), [["house-1", false], ["house-3", false], ["house-5", true]]);
+}))));

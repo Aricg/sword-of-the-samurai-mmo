@@ -1,5 +1,6 @@
 // The host confirms each step. Only the path yet to walk, held keys and the animation between cells live here.
 import { canStep, col, duration, exitAt, ferry, gateAt, near, route, row, seatOf, terrain, travelModes, type Gate, type ProvinceMap, type TravelMode, type WindowArt } from "./travel.ts";
+import { windows } from "./windows.ts";
 import { escort, stamp, travellerArt } from "./travellers.ts";
 import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
 
@@ -16,8 +17,8 @@ type Point = { x: number; y: number };
 type Facing = Point & { direction: number };
 type Figure = Facing & { cell: number; from: Facing; since: number; time: number };
 const travelLabel = { alone: "Travelling alone", disguised: "In disguise", troops: "Leading your troops" };
-/** What has just happened to him, in RP's own picture for it (`window`), shown in place of the map until he looks away. `key`: which time it happened. */
-export type Scene = { key: string; window: number; text: string; choice?: boolean };
+/** A choice stays up until answered. Other scenes advance on click or Escape. */
+export type Scene = ({ window: number } | { portrait: number }) & { text: string; choice?: boolean };
 const expand = (v: number) => v << 2 | v >> 4;
 
 /** RP's window pictures, each on a canvas of its own size. */
@@ -63,7 +64,7 @@ function artwork(map: ProvinceMap) {
   };
 }
 
-export function overworld(send: (m: CampaignMessage) => void, enter: () => void) {
+export function overworld(send: (m: CampaignMessage) => void, enter: () => void, advance: () => void) {
   const el = (id: string) => document.getElementById("campaign-" + id)!;
   const canvas = el("map") as HTMLCanvasElement, ctx = canvas.getContext("2d")!;
   const choice = el("departure"), stay = el("stay") as HTMLButtonElement;
@@ -77,15 +78,12 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   let frame = 0, next = 0, notice = "", labels = "", timer = 0, departure = 0, homing = false;
   const signs = new Map<HTMLButtonElement, { x: number; y: number; w: number; h: number }>();
   let pictures = new Map<number, HTMLCanvasElement>(), scene: Scene | undefined;
-  const dismissed = new Set<string>();
-  const showing = () => scene && pictures.has(scene.window) && !dismissed.has(scene.key) ? scene : undefined;
-  /** He looks away from the picture, back at the map. Not from one that waits for his choice below it: that goes when he chooses. */
+  const imageOf = (s: Scene) => "portrait" in s ? art?.portraits[s.portrait] : pictures.get(s.window);
+  const showing = () => scene && imageOf(scene) ? scene : undefined;
   function dismiss() {
-    if (!showing()) return false;
-    if (scene!.choice) return true;
-    dismissed.add(scene!.key);
-    caption();
-    draw();
+    const shown = showing();
+    if (!shown) return false;
+    if (!shown.choice) advance();
     return true;
   }
   /** A holding's gate on the map: some samurai live below their lord's castle. */
@@ -109,9 +107,16 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   function caption() {
     if (!map || !state) return;
     const shown = showing();
+    el("province").classList.toggle("illustrated", !!shown);
+    el("province").classList.toggle("introduction", !!shown && "portrait" in shown);
+    const windowId = shown && "window" in shown ? shown.window : undefined;
+    el("province").classList.toggle("swordsman", windowId === windows.swordsman);
+    el("province").classList.toggle("invasion", windowId === windows.invasion);
+    el("province").classList.toggle("daimyo", windowId === windows.daimyo);
+    canvas.setAttribute("aria-label", shown ? shown.text : "Walk with the arrow keys or WASD, or click the map");
     if (shown) {
       el("location").textContent = shown.text;
-      el("directions").textContent = shown.choice ? "Choose below the picture." : "Click the picture or press Esc to return to the map.";
+      el("directions").textContent = shown.choice ? "Choose your response." : "Click the picture or press Esc to continue.";
       return;
     }
     const company = nearby(), exit = exitHere(), gate = mine && gateAt(map, here());
@@ -220,13 +225,13 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     const shown = showing();
     el("gates").hidden = !!shown;
     if (shown) {
-      // In the middle, in a frame like RP's windows. The large ones fill the screen.
-      const picture = pictures.get(shown.window)!, x = (320 - picture.width) >> 1, y = (200 - picture.height) >> 1;
-      ctx.fillStyle = "#17110b";
-      ctx.fillRect(0, 0, 320, 200);
-      ctx.fillStyle = "#c9b07a";
-      ctx.fillRect(x-2, y-2, picture.width+4, picture.height+4);
-      ctx.drawImage(picture, x, y);
+      const picture = imageOf(shown)!, scale = "portrait" in shown ? 1.5 : 1;
+      const w = picture.width * scale, h = picture.height * scale, x = (320 - w) >> 1, y = (200 - h) >> 1;
+      ctx.clearRect(0, 0, 320, 200);
+      ctx.fillStyle = "#080708";
+      ctx.fillRect(x-2, y-2, w+4, h+4);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(picture, x, y, w, h);
       return;
     }
     ctx.drawImage(art.province, 0, 0);
@@ -408,7 +413,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   canvas.onclick = e => { if (!dismiss()) go(hit(e)); };
   addEventListener("keydown", e => {
     // (keys for the map only: the orders' numbers and buttons keep theirs)
-    if (showing() && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLButtonElement) &&
+    if (showing() && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement) && (e.code === "Escape" || !(e.target instanceof HTMLButtonElement)) &&
       (Object.hasOwn(keys, e.code) || ["Escape", "Enter", "Space"].includes(e.code)) && !document.getElementById("campaign")!.hidden) {
       e.preventDefault();
       dismiss();
@@ -474,15 +479,24 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     /** RP's window picture, once his art has come. */
     picture: (window: number) => pictures.get(window),
     art(data: WindowArt) {
+      if (data.font && !Array.from(document.fonts).some(face => face.family === "Samurai")) {
+        const face = new FontFace("Samurai", "url(data:font/otf;base64," + data.font + ")");
+        document.fonts.add(face);
+        void face.load();
+      }
       pictures = windowPictures(data);
       caption();
       draw();
     },
     /** What to show in place of the map, unless he has already looked away from it. */
     show(next?: Scene) {
-      if (next?.key === scene?.key) return;
+      if (next === scene || (next?.choice && scene?.choice && next.text === scene.text)) return;
       scene = next;
-      if (showing()) stop();
+      if (showing()) {
+        stop();
+        if (next && !next.choice && !document.getElementById("campaign")!.hidden &&
+            canvas.getBoundingClientRect().bottom < 0) el("province").scrollIntoView({ block: "nearest" });
+      }
       caption();
       draw();
     },

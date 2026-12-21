@@ -9,7 +9,7 @@
   color: #fff4cf;
   font: 15px/1.45 ui-monospace, Menlo, monospace;
 }
-#campaign > section, #campaign > form { border: 4px double #cba64e; background: #0d0b0b; padding: 12px 16px; }
+#campaign > section, #campaign > form { background: #100d10; padding: 12px 16px; }
 #campaign header { grid-area: head; text-align: center; }
 #campaign h1, #campaign h2 { color: #ffe56c; letter-spacing: .04em; }
 #campaign h2 { font-size: 1.1em; margin: 0 0 6px; }
@@ -88,7 +88,7 @@
   font-size: 14px;
   align-content: start;
   min-height: auto;
-  background: #100e0c;
+  background: transparent;
   --paper: #ffedbc;
 }
 #campaign.mapped:has(#campaign-claim:not([hidden])) {
@@ -105,7 +105,7 @@
 }
 #campaign.mapped h1 {
   grid-row: 1 / span 2;
-  font: bold 25px/1.1 Georgia, serif;
+  font: 30px/1.1 Samurai, Georgia, serif;
   color: var(--paper);
 }
 #campaign h1::before { content: "◆"; color: #e34e39; margin-right: 12px; }
@@ -135,7 +135,7 @@
 }
 #campaign #campaign-travel-title {
   display: flex; align-items: center; gap: 1.5cqw; margin: 0 0 .8cqw;
-  color: #ffedbc; font: bold 3.6cqw/1.2 Georgia, serif;
+  color: #ffedbc; font: 4cqw/1.2 Samurai, Georgia, serif;
 }
 #campaign-travel-title::before, #campaign-travel-title::after {
   content: ""; flex: 1; border-block: .25cqw solid #ab8c50; height: .4cqw;
@@ -171,7 +171,7 @@
   margin: 0 14px 0 0; border: 2px solid #c5a25b;
 }
 #campaign.mapped :is(#campaign-own, #campaign-turn, #campaign-news, #campaign-rivals) {
-  padding: 10px 13px; background: #161310; border-color: #ab8c50;
+  padding: 10px 13px;
 }
 #campaign.mapped h2 { color: var(--paper); font-size: 16px; }
 #campaign.mapped #campaign-name { font-size: 18px; margin-bottom: 0; }
@@ -199,7 +199,7 @@
   #campaign.mapped {
     padding: 8px; gap: 8px; grid-template-columns: minmax(0, 1.45fr) minmax(310px, 1fr); font-size: 13px;
   }
-  #campaign.mapped h1 { font-size: 21px; }
+  #campaign.mapped h1 { font-size: 20px; }
   #campaign-portrait { width: 22%; margin-right: 8px; }
 }
 @media (max-width: 760px) {
@@ -281,4 +281,92 @@
   .estate-task small { font-size: .8em; }
   #campaign-clock { gap: 6px; }
   #campaign #campaign-speed button { padding: 4px 8px; }
+}
+
+/* Four stepped corners around each panel, with the pine pattern visible between them. */
+body:has(#campaign:not([hidden])) {
+  background: #352f36 url("./pine.svg");
+  align-items: start;
+}
+#campaign > :is(header, footer, form, section), #campaign-departure > div {
+  border: 6px solid #ebc365;
+  border-image: url("./frame.svg") 6;
+  outline: 2px solid #090809;
+  background-color: #100d10;
+}
+#campaign.mapped > header, #campaign footer { padding: 8px 12px; }
+#campaign.mapped h2, #campaign.mapped #campaign-name, #campaign-open button,
+#campaign-actions button span, #campaign #campaign-work, #campaign-met button {
+  font: 20px/1.2 Samurai, ui-monospace, monospace;
+  letter-spacing: 0;
+}
+#campaign :is(#campaign-open, #campaign-met) button small {
+  font: 13px/1.45 ui-monospace, Menlo, monospace;
+}
+#campaign-open button { padding: 7px 12px 7px 30px; position: relative; }
+#campaign-open button::before {
+  content: "*";
+  position: absolute;
+  left: 10px;
+  top: 7px;
+  color: #fc7469;
+}
+#campaign-open button:is(:hover,:focus-visible)::before { color: #ffff55; }
+#campaign-open button:is(:hover,:focus-visible) { color: #ffff55; background: #632128; }
+#campaign > #campaign-province.illustrated { background: #635e61 url("./pine.svg"); }
+#campaign-province.illustrated #campaign-map { cursor: pointer; }
+#campaign-province.illustrated #campaign-location {
+  background: #dad8ce;
+  color: #100d10;
+  font: 20px/1.2 Samurai, ui-monospace, monospace;
+  border: 6px solid #a51522;
+  border-image: url("./frame.svg") 6;
+  outline: 2px solid #080708;
+  padding: 6px 10px;
+  margin: 6px;
+}
+#campaign-province.illustrated #campaign-directions {
+  color: white; background: #100d10; width: fit-content; max-width: 100%;
+  margin: 4px auto 0; padding: 3px 8px; text-align: center;
+}
+#campaign-province.illustrated #campaign-met { background: #100d10; }
+@media (max-width: 900px) {
+  #campaign.mapped > header, #campaign footer { padding: 6px; }
+  #campaign-actions button { grid-template-columns: 1fr; }
+  #campaign-actions button small { text-align: left; }
+  #campaign :is(#campaign-tabs, #campaign-roster) button { padding-inline: 6px; }
+}
+#campaign > #campaign-province.introduction {
+  background-color: #58f4ef;
+  background-blend-mode: soft-light;
+}
+#campaign-province.introduction #campaign-location {
+  background: #16686e;
+  color: #ffff78;
+}
+#campaign-actions button:is([value=give], [value=rents]) { grid-template-columns: 1fr; }
+#campaign-actions button:is([value=give], [value=rents]) small { padding-left: 3ch; text-align: left; }
+#campaign-actions button:disabled { opacity: .65; }
+#fight-end canvas { background: #635e61 url("./pine.svg"); }
+#fight-end h2 { font: 30px/1.2 Samurai, monospace; }
+#fight-end p {
+  font: 20px/1.2 Samurai, monospace;
+  color: #fff4cf; background: #100d10; padding: 8px 12px;
+  border: 6px solid #ebc365;
+  border-image: url("./frame.svg") 6;
+}
+#campaign > #campaign-province.invasion { background-color: #ba200e; }
+#campaign > #campaign-province.daimyo { background-color: #992398; }
+#campaign-province:is(.invasion, .daimyo) #campaign-location {
+  color: #ffff83; background: #93138c;
+}
+/* The gate scene leaves the left half open for the challenge. */
+#campaign-province.swordsman { position: relative; container-type: inline-size; }
+@container (min-width: 490px) {
+  #campaign-province.swordsman #campaign-location {
+    position: absolute; top: 17cqw; left: 5cqw; width: 42cqw;
+    padding: 0; margin: 0; border: none; outline: none;
+    background: none; color: #800c09; font-size: 3cqw;
+    pointer-events: none;
+  }
 }

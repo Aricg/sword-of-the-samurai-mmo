@@ -1,5 +1,6 @@
 // A campaign encounter's page: one player's view of each step the host plays, whether duel, melee or battle.
 import "../battle/style.css";
+import { windows as art } from "./windows.ts";
 import { Battle, type BattleFrame } from "../battle/model.ts";
 import { iconSheet } from "../battle/skirmish-client.ts";
 import { colors, decodeFrame } from "../battle/skirmish.ts";
@@ -87,17 +88,16 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     const { phase, result, kind, id, character } = state!;
     if (!visit || phase !== "over" || !result) return closeCurtain();
     const own = result.participants.find(p => p.character === character), side = me()?.side;
-    const shot = !own || result.winner === null ? own?.fate === "fell" ? 0x3d : undefined
-      : kind === "battle" ? result.winner === side ? 0x4b : 0x4c
-      : own.fate === "fell" ? 0x3d : result.winner === side ? 0x37 : undefined;
+    const shot = !own || result.winner === null ? own?.fate === "fell" ? art.fell : undefined
+      : kind === "battle" ? result.winner === side ? art.won : art.lost
+      : own.fate === "fell" ? art.fell : result.winner === side ? kind === "duel" ? art.duel : art.victory : art.fled;
     const picture = shot === undefined ? undefined : visit.picture?.(shot), screen = curtain.querySelector("canvas")!;
     screen.hidden = !picture;
     if (picture) {
       // In a frame like RP's windows, as the map shows them.
       const ctx = screen.getContext("2d")!, x = (320 - picture.width) >> 1, y = (200 - picture.height) >> 1;
-      ctx.fillStyle = "#17110b";
-      ctx.fillRect(0, 0, 320, 200);
-      ctx.fillStyle = "#c9b07a";
+      ctx.clearRect(0, 0, 320, 200);
+      ctx.fillStyle = "#080708";
       ctx.fillRect(x-2, y-2, picture.width+4, picture.height+4);
       ctx.drawImage(picture, x, y);
     }

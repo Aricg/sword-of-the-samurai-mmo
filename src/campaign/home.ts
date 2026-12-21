@@ -1,5 +1,6 @@
 // The campaign's page: the household a player decides for, his lord's other samurai and what is told of them.
 import "./home.css";
+import { windows as art, roadside, brides } from "./windows.ts";
 import { joinEncounter } from "./client.ts";
 import { overworld, type Scene } from "./overworld.ts";
 import type { EncounterState } from "./protocol.ts";
@@ -15,7 +16,7 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", classNam
 }
 
 const labels: Record<Exclude<Action, "rest">, string> = { recruit: "Recruit men", kenjutsu: "Practice kenjutsu", drill: "Drill your army",
-  give: "Give land to the peasants", rents: "Raise taxes" };
+  give: "Give land to the peasants", rents: "Raise the rice tax" };
 const closed = { give: "too little land", rents: "not possible now" };
 /** What the lord asks, in RP's words on its status screen, the order that takes it up, and what was done, for the news. */
 const quests: Record<Quest, [asked: string, order: string, done: string]> = {
@@ -69,6 +70,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       turnTo("orders");
       el("actions").querySelector<HTMLButtonElement>('[value^="visit "], [value=home]')?.focus();
     }
+  }, () => {
+    if (preview) preview = undefined;
+    else pending.shift();
+    field.show(pending[0]);
   });
 
   /** What his part of the page shows: what he can do, his family, or who is held where. */
@@ -122,7 +127,11 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       updateTime();
     };
     input.onchange = () => {
-      if (draft) send({ type: "effort", effort: draft });
+      if (draft) {
+        send({ type: "effort", effort: draft });
+        preview = { window: training[task], text: labels[task] + " · " + draft[task] + "% of estate work" };
+        field.show(scene());
+      }
       draft = undefined;
     };
     el("sliders").append(make("div", "", "estate-task", label, input, percent, bar, detail));
@@ -255,10 +264,23 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     return rows.map(row => ({ ...row, open: row.order === "return" ? !!own!.canWalk : !!option(row.order) || sameOrder(own!.order, row.order) }));
   }
   function choose(order: Order | "return") {
-    if (order === "return") { if (connected) field.goHome(); return; }
+    if (order === "return") {
+      if (connected) {
+        pending.length = 0;
+        preview = undefined;
+        field.show(undefined);
+        field.goHome();
+      }
+      return;
+    }
     const own = state?.own;
     if (!own || !connected || (!sameOrder(own.order, order) && !own.options.some(o => sameOrder(o.order, order)))) return;
     field.cancel();
+    preview = undefined;
+    if (!sameOrder(own.order, order) && (order.action === "kidnap" || order.action === "rescue" || order.action === "assassinate")) {
+      const mission = { kidnap: "take a hostage", rescue: "free your captive", assassinate: "strike at your rival" };
+      preview = { window: art.night, text: "At nightfall you plan to slip past the guards and " + mission[order.action] + "." };
+    }
     send({ type: "order", round: state!.planning, order: sameOrder(own.order, order) ? null : order });
   }
   const answer = (accept: boolean) => { if (state?.challenge) send({ type: "answer", challenge: state.challenge.action, accept }); };
@@ -468,39 +490,115 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         drill: "drilled the army.", give: "gave land to the peasants.", rents: "raised taxes.", rest: "did nothing." }[n.action];
     }
   }
-  /** RP's window for what this news means to him (see scripts/campaign/art.ts), if it has a picture. */
+  const requests: Record<Quest, number> = {
+    bandits: art.bandits, swordsman: art.swordsman, hostage: art.hostage, ronin: art.ronin, assassin: art.assassin,
+    castle: art.castle, pass: art.pass, invasion: art.march, monks: art.monks,
+  };
   function windowOf(n: News, me: HouseholdView): number | undefined {
     const first = n.household === me.id, second = "whom" in n && n.whom?.household === me.id;
+    const own = state!.own!;
     switch (n.kind) {
-      case "met": return !first ? undefined : n.end === "won" ? 0x37 : n.end === "fell" ? 0x3d : undefined;
-      case "served": return !first ? undefined : n.end === "fell" ? 0x3d : errandOf(n.quest) === "campaign" ? n.end === "won" ? 0x4b : n.end === "lost" ? 0x4c : undefined : n.end === "won" ? 0x37 : undefined;
+      case "asked": return own.requests.some(r => r.quest === n.quest) ? requests[n.quest] : undefined;
+      case "bride": return own.bride ? art.bride : undefined;
+      case "visited":
+        if (n.to === me.id && !first && me.host === me.id) return art.visit;
+        if (first) return state!.lords.some(l => l.id === n.to) ? art.court : art.manor;
+        return;
+      case "raided": return second ? art.invasion : first ? art.march : undefined;
+      case "refused": return first || second ? art.refused : undefined;
+      case "fought": return (first || second) && n.won !== null ? n.won === first ? art.won : art.lost : undefined;
       case "duelled": {
+        if (!first && !second) return;
         const fate = n.fates[first ? 0 : 1];
-        return !first && !second ? undefined : fate === "fell" ? 0x3d : n.won !== null && n.won === first ? 0x37 : undefined;
+        return fate === "fell" ? art.fell : n.won === null ? undefined : n.won === first ? art.duel : art.fled;
       }
-      case "fought": return (first || second) && n.won !== null ? n.won === first ? 0x4b : 0x4c : undefined;
-      case "defended": return first && n.won !== null ? n.won ? 0x4b : 0x4c : undefined;
-      case "usurped": return first ? 0xcb : undefined;
-      case "wed": return first ? 0x9b : undefined;
-      case "born": return first ? n.son ? 0x9d : 0x9e : undefined;
-      case "bride": return me.married ? undefined : 0x9c;
+    }
+    if (!first) return;
+    switch (n.kind) {
+      case "acted":
+        if (n.action === "rents") return art.tax;
+        if (n.action === "give") return art.give;
+        // Continuous estate production can tick several times during one walk.
+        if (!own.estate && n.action !== "rest") return training[n.action];
+        return;
+      case "returned": return art.home;
+      case "sided": return n.stand === "defense" ? art.siege : art.march;
+      case "met": case "served":
+        if (n.kind === "served" && n.quest === "hostage" && n.end === "won") return art.priest;
+        if (n.kind === "served" && errandOf(n.quest) === "campaign")
+          return n.end === "won" ? art.won : n.end === "lost" ? art.lost : undefined;
+        return n.end === "won" ? art.victory : n.end === "fell" ? art.fell : n.end === "fled" ? art.fled : undefined;
+      case "beset": return art.invasion;
+      case "aiding": return art.march;
+      case "defended": return n.won === null ? undefined : n.won ? art.won : art.lost;
+      case "rose": return art.assault;
+      case "stormed": return n.won ? n.stage === "battle" ? art.won : art.assault : art.lost;
+      case "usurped": return art.usurp;
+      case "ascended": case "inherited": return art.promotion;
+      case "daimyo": return art.daimyo;
+      case "retired": return art.retire;
+      case "succeeded": return art.heir;
+      case "executed": return art.execution;
+      case "murdered": return art.fell;
+      case "foiled": return art.blade;
+      case "crept": return n.victim ? art.blade : art.night;
+      case "kidnapped": return n.whose ? art.kidnapped : art.spy;
+      case "ransomed": case "bribed": case "declined": return art.audience;
+      case "freed": return n.how === "rescued" ? art.rescued : art.home;
+      case "avenged": return art.fell;
+      case "courted": return brides + n.round % 5;
+      case "jilted": return art.jilted;
+      case "wed": return art.wedding;
+      case "born": return n.son ? art.son : art.daughter;
     }
   }
-  // News is told once: what he could already read on joining, or before he took this household, is not shown again.
-  let heard: Set<string> | undefined, heardBy: string | undefined, latest: Scene | undefined;
-  /** Whom he meets on the road, or else the last thing that happened to him that RP has a picture for. */
+  const training = { recruit: art.recruit, kenjutsu: art.practice, drill: art.drill };
+  function sceneText(n: News, window: number) {
+    if (window === art.tax) return "You demand a greater share of the rice harvest. The peasants grumble, but your stern warning silences their protests.";
+    if (window === art.swordsman) return "A strange samurai waits at the gate. His stance marks him as a master of the blade. " +
+      (n.kind === "asked" && n.daimyo ? "The daimyo" : "Your lord") + " seeks a challenger.";
+    return told(n);
+  }
+  // Remember the previous news feed, including repeated visits in the same season.
+  // A reconnect starts with a public view, then the household's private history.
+  let heard: string[] = [], heardBy: string | undefined, welcome = false;
+  const pending: Scene[] = [];
+  let preview: Scene | undefined;
   function scene(): Scene | undefined {
-    const { own, news, households, planning } = state!, me = households.find(h => h.id === own?.household);
-    if (!me) return heardBy = latest = undefined;
+    const { own, news, households, lord } = state!, me = households.find(h => h.id === own?.household);
     const keys = news.map(n => JSON.stringify(n));
-    if (heardBy === me.id) for (const [i, n] of news.entries()) {
-      const window = heard!.has(keys[i]) ? undefined : windowOf(n, me);
-      if (window) latest = { key: keys[i], window, text: told(n) };
+    if (!me || !own || heardBy !== me.id) {
+      pending.length = 0;
+      preview = undefined;
+      if (welcome && me && own) {
+        welcome = false;
+        preview = { portrait: me.castle ? me.look : lord.look, text: me.castle
+          ? "You take command of " + lord.seat + ". Your samurai await your orders."
+          : "Lord " + lord.name + " welcomes you to " + lord.seat + ". You take your place among his samurai." };
+      }
+    } else {
+      let overlap = Math.min(heard.length, keys.length);
+      while (overlap && !heard.slice(-overlap).every((key, i) => key === keys[i])) overlap--;
+      for (const n of news.slice(overlap)) {
+        const window = windowOf(n, me);
+        if (window === undefined) continue;
+        const text = sceneText(n, window);
+        preview = undefined;
+        if (n.kind === "acted" || window === art.daimyo) pending.unshift({ window, text });
+        else pending.push({ window, text });
+      }
     }
-    heard = new Set(keys);
-    heardBy = me.id;
-    const met = own!.met;
-    return met ? { key: "met " + planning + " " + met.foe + " " + (met.by ?? ""), window: 0xf1 + foes.indexOf(met.foe), text: meetings[met.foe][0], choice: true } : latest;
+    heard = keys;
+    heardBy = me?.id;
+    const met = own?.met;
+    if (met) return { window: roadside + foes.indexOf(met.foe), text: meetings[met.foe][0], choice: true };
+    if (own?.insulted) return { window: art.blade, text: el("insulted").textContent!, choice: true };
+    if (own?.bargain) return { window: art.audience, text: el("proposal").textContent!, choice: true };
+    if (own?.asked && state!.war) {
+      const window = state!.war.kind === "raid" ? art.siege : state!.war.kind === "usurpation" ? art.assault : art.night;
+      return { window, text: el("risen").textContent!, choice: true };
+    }
+    return preview ?? pending[0];
   }
   const changes = (change: Partial<Skills>) =>
     skills.flatMap(([s]) => change[s] ? [skillNames[s] + " " + (change[s]! > 0 ? "+" : "−") + Math.abs(change[s]!)] : []).join(", ");
@@ -633,7 +731,6 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const { own, households, lord, lords, year, turn, turns, news, here, province } = state!, mine = households.find(h => h.id === own?.household);
     const location = (h: HouseholdView) => lords.find(l => l.id === h.host)?.seat ?? (      !page.classList.contains("mapped") ? h.at : households.find(other => other.id === h.host)!.name + " estate");
     page.hidden = !!bout;
-    field.show(scene());
     field.update(state!, connected && !bout);
     document.title = (mine ? family(mine) + " · " : "") + "OpenSamurai campaign";
     el("title").textContent = here + " Province";
@@ -813,6 +910,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       return make("li", "", "", make("span", "", "", make("strong", h.player!), document.createTextNode(" · " + family(h) + " "),
         make("small", h.here ? (h.decided ? "online, order set" : "online") : "offline")), button);
     }) : [make("li", "No other players to kick.")]);
+    field.show(scene());
     el("messages").replaceChildren(...[...news].reverse().map(n => make("li", "", n.household === own?.household ? "own" : "",
       make("time", Math.floor(n.round / turns) + 1 + "." + (n.round % turns + 1) + " "), document.createTextNode(told(n)))));
   }
@@ -844,9 +942,14 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (reply.type === "province") return field.load(reply);
       if (reply.type === "art") return field.art(reply);
       if (reply.type === "error") return end(reply.message);
-      if (reply.type === "welcome") return stored.set(keyOf(state!.world, name), secret = reply.credential);
+      if (reply.type === "welcome") {
+        welcome = true;
+        return stored.set(keyOf(state!.world, name), secret = reply.credential);
+      }
       if (reply.type === "refused") {
+        preview = undefined;
         field.cancel();
+        if (state) field.show(scene());
         showClock();
         if (reply.forget) {
           secret = null;

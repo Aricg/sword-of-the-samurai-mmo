@@ -144,7 +144,7 @@ test("on the map: to a house below a castle, from there to the next one, and an 
   const visit = (target: string): Order => ({ action: "visit", target });
   for (const cell of route(roads, at("house-1"), at("house-5"))) {
     assert.ok(!offered(world, "house-1", visit("house-5"), roads));
-    assert.ok(walk(world, roads, "house-1", at("house-1"), cell));
+    assert.ok(walk(world, roads, "house-1", at("house-1"), cell, { mode: head(world, "house-1").walk ? undefined : "alone" }));
   }
   const open = peers(world).filter(h => offered(world, "house-1", visit(h), roads));
   assert.deepEqual([open, offered(world, "house-1", visit("lord-2"), roads)], [all.slice(4, 8), false]);

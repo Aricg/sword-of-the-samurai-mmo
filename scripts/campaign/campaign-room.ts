@@ -4,7 +4,7 @@ import { availableParallelism } from "node:os";
 import { WebSocket } from "ws";
 import type { EncounterResult } from "../../src/campaign/encounter.ts";
 import type { EncounterMessage } from "../../src/campaign/protocol.ts";
-import { duration, exitAt, route, seatOf, validCell, type ProvinceMap, type WindowArt } from "../../src/campaign/travel.ts";
+import { duration, exitAt, route, seatOf, travelModes, validCell, type ProvinceMap, type WindowArt } from "../../src/campaign/travel.ts";
 import { speeds, stands, tasks, terms, type Effort, type Affair, type CampaignMessage, type CampaignReply, type Order, type World } from "../../src/campaign/world.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
@@ -55,7 +55,8 @@ export function validCampaignMessage(input: unknown): input is CampaignMessage {
     case "effort": return validEffort(m.effort);
     case "speed": return speeds.includes(m.speed as never);
     case "order": return Number.isSafeInteger(m.round) && (m.order === null || validOrder(m.order));
-    case "walk": return Number.isSafeInteger(m.round) && validCell(m.from as number) && validCell(m.to as number);
+    case "walk": return Number.isSafeInteger(m.round) && validCell(m.from as number) && validCell(m.to as number) &&
+      (m.mode === undefined || travelModes.includes(m.mode as never));
     case "travel": return Number.isSafeInteger(m.round) && validCell(m.from as number);
     case "answer": return Number.isSafeInteger(m.challenge) && typeof m.accept === "boolean";
     case "stand": return Number.isSafeInteger(m.war) && stands.includes(m.stand as never) && (m.inPerson === undefined || typeof m.inPerson === "boolean");
@@ -165,7 +166,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       if (when <= now) {
         const cell = route(roads, trip.cell, seatOf(roads, gateOf(world, trip.to)))[0];
         if (cell === undefined) continue;
-        if (!commit(w => walk(w, roads, h, trip.cell, cell, true))) continue;
+        if (!commit(w => walk(w, roads, h, trip.cell, cell, { automatic: true }))) continue;
         when = now + duration(roads, trip.cell, cell);
         nextStep.set(h, when);
       }
@@ -358,7 +359,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       if (!map || !player || message.round !== planning(world)) return;
       const household = householdOf(world, player)!, now = Date.now(), roads = roadsOf(whereabouts(world, household));
       if (now < (nextStep.get(household) ?? 0)) return "Finish this step first.";
-      if (!roads || !commit(w => walk(w, roads, household, message.from, message.to))) return "You cannot walk there now.";
+      if (!roads || !commit(w => walk(w, roads, household, message.from, message.to, { mode: message.mode }))) return "You cannot walk there now.";
       nextStep.set(household, now + duration(roads, message.from, message.to));
     } else if (message.type === "travel") {
       if (!player || message.round !== planning(world)) return;

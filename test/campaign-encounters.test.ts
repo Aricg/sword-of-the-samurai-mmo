@@ -44,13 +44,13 @@ test("walking brings encounters now and then, standing and the AI's walks none, 
   assert.ok(met.length > 35 && met.length < 95, String(met.length));
   assert.deepEqual([...new Set(met)].sort(), ["bullies", "ronin", "swordsman"]);
   head(world, "house-3").walk = { cell: 100 };
-  for (let i = 0; i < 400; i++) assert.ok(walk(world, roads, "house-3", i % 2 ? 120 : 100, i % 2 ? 100 : 120, true) && !head(world, "house-3").walk!.foe);
+  for (let i = 0; i < 400; i++) assert.ok(walk(world, roads, "house-3", i % 2 ? 120 : 100, i % 2 ? 100 : 120, { automatic: true }) && !head(world, "house-3").walk!.foe);
 });
 
 test("passing by costs nothing, and the end of the season takes whoever is there along", () => {
   const { world, ids } = meeting("bullies");
   const page = view(world, ids[a], everybody, nobody, null), before = numbers(world, a);
-  assert.deepEqual(page.own!.met, { foe: "bullies", gain: 9, helper: b });
+  assert.deepEqual(page.own!.met, { foe: "bullies", gain: 9, flight: 32, helper: b });
   assert.equal(view(world, ids[b], everybody, nobody, null).own!.met, undefined, "only he sees them");
   const left = structuredClone(world);
   assert.ok(face(left, a, false, everybody) && !face(left, a, true, everybody));
@@ -59,6 +59,25 @@ test("passing by costs nothing, and the end of the season takes whoever is there
   assert.ok(!face(world, a, true, everybody));
   resolve(world);
   assert.equal(head(world, a).walk!.foe, undefined);
+});
+
+test("each traveller's mode scales his own roadside honor, including a helper's, but never his lesson", () => {
+  const { world, ids } = meeting("thieves");
+  head(world, a).travelMode = "troops";
+  head(world, b).travelMode = "disguised";
+  const preview = (h: keyof typeof ids) => {
+    const { gain, flight } = view(world, ids[h], everybody, nobody, null).own!.met!;
+    return [gain, flight];
+  };
+  assert.deepEqual(preview(a), [4, 16]);
+  assert.ok(face(world, a, true, everybody));
+  assert.deepEqual(preview(b), [0, 0]);
+  help(world, true, 1);
+  const request = nextFight(world, nobody, 1), fled = structuredClone(world);
+  assert.ok(settle(world, ended(request, won)));
+  assert.deepEqual([numbers(world, a), numbers(world, b)], [[64, 64], [60, 64]]);
+  assert.ok(settle(fled, ended(request, null, { [a]: "withdrew", [b]: "withdrew" })));
+  assert.deepEqual([numbers(fled, a), numbers(fled, b)], [[44, 56], [60, 56]]);
 });
 
 test("two against a gang: both win honor, and the season is gone for everything but the road", () => {

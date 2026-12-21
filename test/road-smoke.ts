@@ -17,7 +17,9 @@ const world = createWorld("road", 7, "Omi"), keys: Record<string, string> = {};
   assert.ok(typeof c !== "string");
   keys[name] = c.credential;
   // (open ground in the middle of Omi's south)
-  Object.assign(world.characters[world.households[household].character], { swordsmanship: 70, walk: { cell: 290 + i, ...!i && { foe: "bullies" } } });
+  Object.assign(world.characters[world.households[household].character], {
+    swordsmanship: 70, honor: 60, travelMode: i ? "disguised" : "troops", walk: { cell: 290 + i, ...!i && { foe: "bullies" } },
+  });
 });
 writeFileSync(join(dir, "road.json"), JSON.stringify(world));
 const server = spawn(process.execPath, ["--import", "tsx", "scripts/dev.ts", "--port", "5208", "--no-open", "--campaign", "road"],
@@ -44,10 +46,13 @@ try {
     return p;
   }));
   await aki.locator("#campaign-strangers").getByText("bullies").waitFor();
+  assert.match(await aki.locator("#campaign-danger").innerText(), /lose 16 honor/);
+  assert.match(await aki.locator("#campaign-fight").innerText(), /Honor \+4/);
   assert.ok(await bun.locator("#campaign-met").isHidden());
   await aki.screenshot({ path: shots + "/road-met.png" });
   await aki.locator("#campaign-fight").click();
   await bun.locator("#campaign-strangers").getByText("asks for your help").waitFor();
+  assert.doesNotMatch(await bun.locator("#campaign-met").innerText(), /honor/i);
   await bun.screenshot({ path: shots + "/road-asked.png" });
   await bun.locator("#campaign-fight").click();
   for (const p of [aki, bun]) await p.locator("#fight-ready").waitFor();
@@ -68,9 +73,10 @@ try {
   aki.on("dialog", d => void d.accept());
   await aki.locator("#fight-resign").click();
   await phase(aki, "over");
-  for (const p of [aki, bun]) await p.locator("#fight-back").click();
+  for (const p of [aki, bun]) await p.locator("#fight-end").click();
   for (const p of [aki, bun]) await p.locator("#campaign-messages").getByText("You ran away from the bullies").waitFor();
   const { own, encounter, round } = await state(aki);
+  assert.deepEqual([own!.skills.honor, (await state(bun)).own!.skills.honor], [44, 60]);
   assert.deepEqual([own!.travelled, own!.met, encounter, round, own!.canWalk], [{ fights: 2 }, undefined, undefined, 0, true]);
   await aki.screenshot({ path: shots + "/road-after.png" });
   assert.deepEqual(errors, []);

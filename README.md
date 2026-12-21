@@ -41,6 +41,8 @@ You can play alone against AI households or share the province with other player
 
 In **Orders**, divide 100% of your effort between recruiting, practicing kenjutsu and drilling. Full effort completes a task in one season. Half effort takes two. Each task repeats until it reaches its limit. **Balance** divides effort evenly among tasks that can still improve.
 
+On your first step from home, choose how to travel on the map. Press **1** to go alone, **2** to travel in disguise or **3** to lead your troops. **Esc** cancels the trip before you leave. In roadside fights you gain or lose full honor alone, none in disguise and half with troops. Visits and border crossings keep your choice until you return home.
+
 The clock keeps running when you travel. All three tasks stop as soon as you leave home and resume from the same progress once you enter your own estate or castle. If you disconnect while others keep playing, your household keeps its location and allocation.
 
 **Raise taxes** or **Give land to the peasants** takes effect immediately, once per season between them. Other orders such as a challenge or raid take effect at season’s end. Select a pending order again to withdraw it.

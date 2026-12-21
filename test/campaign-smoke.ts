@@ -37,7 +37,7 @@ let shared: BrowserContext | undefined;
 async function profile() {
   if (!lan && shared) return shared;
   const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  c.setDefaultTimeout(10000);
+  c.setDefaultTimeout(16000); // Even at 4× a season takes twelve seconds.
   c.on("weberror", e => errors.push(e.error().stack ?? e.error().message));
   return shared = c;
 }
@@ -71,10 +71,13 @@ try {
   await bun.locator("#campaign-drill").click();
   await bun.locator("#campaign-balance").click();
   await aki.screenshot({ path: shots + "/campaign-paused.png" });
+  // Some of the first season elapsed before the pause. Check the partial gain shown beside the slider.
+  const gain = Number.parseInt(await aki.locator(".estate-task:has(#campaign-kenjutsu) small").innerText(), 10);
+  assert.ok(gain > 0 && gain <= 4);
   await speed(4);
   await Promise.all(players.map(p => round(p, 1)));
   await aki.locator("#campaign-messages").getByText("You practiced kenjutsu").waitFor();
-  assert.equal((await state(aki)).own!.skills.swordsmanship, sword + 4);
+  assert.equal((await state(aki)).own!.skills.swordsmanship, sword + gain);
   await speed(0);
 
   const dai = await join1(url, "Dai");
@@ -111,6 +114,7 @@ try {
   };
   const fight = (p: Page) => p.evaluate(() => (window.openSamurai as unknown as { encounter(): EncounterState }).encounter());
   await aki.locator(`#campaign-gates [value="${target}"]`).click();
+  await aki.locator("#campaign-departure [value=alone]").click();
   await choose(aki, "visit " + target);
   await aki.locator("#campaign-production").getByText("No production").waitFor();
   await aki.locator("#campaign-risk").getByText("The fourth wound kills").waitFor();
@@ -124,6 +128,7 @@ try {
   await Promise.all(all.map(p => round(p, 2)));
   await chie.locator("#campaign-messages").getByText("pretended not to hear").waitFor();
   await aki.locator(`#campaign-gates [value="${target}"]`).click();
+  await aki.locator("#campaign-departure [value=disguised]").click();
   await aki.locator(`#campaign-actions [value="visit ${target}"]:enabled`).waitFor();
   await aki.keyboard.press("Enter");
   await aki.locator("#campaign-risk").getByText("The fourth wound kills").waitFor();
@@ -153,7 +158,7 @@ try {
   assert.equal((await fight(bun)).result!.winner, (await state(aki)).own!.household);
   await aki.screenshot({ path: shots + "/campaign-duel-over.png" });
   await aki.keyboard.press("Enter");
-  await bun.click("#fight-back");
+  await bun.click("#fight-end");
   for (const p of [aki, bun]) await p.locator("#campaign-own").waitFor();
   await Promise.all(all.map(p => round(p, 3)));
   assert.equal((await state(bun)).own!.skills.honor, Math.max(1, honor - 32));
@@ -167,7 +172,11 @@ try {
   await aki.screenshot({ path: shots + "/campaign.png" });
   // On Tosa's map Aki steps east, reconnects on the road, then meets Bun coming north.
   assert.equal(await aki.locator('#campaign-actions [value^="visit "]').count(), 0);
+  if (await aki.locator("#campaign-gates").isHidden()) await aki.locator("#campaign-map").click();
   await aki.keyboard.press("ArrowRight");
+  await aki.locator("#campaign-departure").waitFor();
+  assert.ok((await state(aki)).own!.estate!.home);
+  await aki.keyboard.press("3");
   const east = (p: Page) => p.waitForFunction(() =>
     (window.openSamurai as unknown as { campaign(): CampaignView | undefined } | undefined)?.campaign()?.households[0].cell === 85);
   await east(bun);
@@ -176,6 +185,7 @@ try {
   await aki.locator("#campaign-own").waitFor();
   const field = (await bun.locator("#campaign-map").boundingBox())!;
   await bun.mouse.click(field.x + field.width * 5.5/20, field.y + field.height * 5.5/20);
+  await bun.locator("#campaign-departure [value=disguised]").click();
   await aki.locator("#campaign-location").getByText("You meet").waitFor();
   await bun.locator("#campaign-location").getByText("You meet").waitFor();
   await aki.locator("#campaign-company canvas").waitFor();

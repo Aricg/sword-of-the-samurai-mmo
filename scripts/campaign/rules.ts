@@ -1,6 +1,7 @@
 // The campaign's arithmetic as RP.EXE has it (OpenSamurai/source/rp_core.c, whose addresses are given), for any number of
 // rivals with none of them singled out as the player. test/campaign-rules.test.ts compares it with the original's code.
 import { foes, type Action, type Advantage, type Foe, type Relative } from "../../src/campaign/world.ts";
+import type { TravelMode } from "../../src/campaign/travel.ts";
 
 /** What the rules count of a character, each from 1 to 128. Honour stops at 112 without a family. */
 export type Standing = { honor: number; troops: number; swordsmanship: number; generalship: number; land: number; family?: readonly Relative[] };
@@ -427,6 +428,9 @@ export const duelGrounds: Partial<Record<Foe, 0 | 1 | 2>> = { pirates: 2, swords
 export const strangerSkill = (lord: boolean, bout: number) => (lord ? 80 : 64) + 16 * bout;
 /** The honour of beating them. RP takes the difference for a number without a sign, so that the best swordsmen gain the most. Kept. */
 export const foeHonor = (c: Standing, foe: Foe) => (c.swordsmanship > 102 ? 12 : clamp((102 - c.swordsmanship >> 4) + 16, 12, 24) >> 1) * (foe === "brothers" ? 2 : 1);
+/** RP 2706:1026 scales both the reward and the cost of flight on the road, for each traveller separately. */
+export const roadHonor = (mode: TravelMode | undefined, amount: number) =>
+  mode === "disguised" ? 0 : mode === "troops" ? amount >> 1 : amount;
 /**
  * What the lord asks for. The bold deed's swordsman is RP's of Katana (DS:05FC), and its honour is the same as a road duel's. When RP's lord asks,
  * how often and what a campaign brings are not read from it yet: here a bold deed is asked for in about one round of eleven and a campaign in one of sixteen,

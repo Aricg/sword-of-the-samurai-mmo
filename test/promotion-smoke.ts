@@ -61,6 +61,7 @@ try {
   // (whoever stops him on the way is let be)
   for (let met = true; met;) {
     await aki.locator(`#campaign-gates [value=${gate}]`).click();
+    if (await aki.locator("#campaign-departure").isVisible()) await aki.keyboard.press("3");
     await arrived.or(stopped).first().waitFor();
     met = await stopped.isVisible();
     if (met) {

@@ -66,6 +66,9 @@ test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead",
   b.send({ type: "walk", round: 0, from: 269, to: 289 });
   assert.equal(b.now.households[1].cell, undefined);
   b.send({ type: "walk", round: 1, from: 269, to: 289 });
+  assert.equal(b.now.households[1].cell, undefined);
+  b.send({ type: "walk", round: 1, from: 269, to: 289, mode: "troops" });
+  assert.equal(watching.now.households[1].travelMode, "troops");
   b.send({ type: "walk", round: 1, from: 289, to: 290 });
   assert.match(b.last("refused")!.message, /step/);
   const cells = [undefined, 289, 290, undefined];
@@ -77,6 +80,7 @@ test("a saved walk, an AI intercepted on its way to Bun, and no skipping ahead",
   back.send({ type: "return", credential: key });
   t.mock.timers.tick(500);
   assert.deepEqual(back.now.households.map(h => h.cell), cells);
+  assert.equal(back.now.households[1].travelMode, "troops");
   assert.ok(back.now.own!.options.some(o => o.order.action === "challenge" && o.order.target === "house-3"));
   back.send({ type: "walk", round: 1, from: 289, to: 269 });
   assert.equal(back.now.households[1].host, "house-2");
@@ -217,14 +221,17 @@ test("only time inside the estate counts, including partial seasons and a restar
     return { x: 0, y: 0, cell: 100 + i, household: "house-" + n };
   });
   const map = { type: "province", tiles, gates } as ProvinceMap;
-  const start = () => host("work", { ...long, turn: 1000 }, undefined, noGame, [map]);
+  // Keep the three seasons free of invasions, which pause the clock for a battle.
+  const start = () => host("work", { ...long, turn: 1000 }, store => ({
+    ...store, load: () => store.load() ?? createWorld("work", 7, "Omi"),
+  }), noGame, [map]);
   const room = start(), a = enter(room);
   const key = a.claim("Aki", "house-1");
   for (const gate of gates.slice(1)) enter(room).claim(gate.household, gate.household);
   const before = a.now.own!.skills, men = a.now.own!.estate!.yields.recruit!;
   a.send({ type: "effort", effort: { recruit: 50, drill: 50, kenjutsu: 0 } });
   t.mock.timers.tick(400);
-  a.send({ type: "walk", round: 0, from: 100, to: 101 });
+  a.send({ type: "walk", round: 0, from: 100, to: 101, mode: "disguised" });
   const partial = { recruit: 20_000, drill: 20_000, kenjutsu: 0 };
   assert.deepEqual(a.now.own!.estate!.progress, partial);
   t.mock.timers.tick(600);
@@ -244,11 +251,14 @@ test("only time inside the estate counts, including partial seasons and a restar
   const again = start(), back = enter(again);
   back.send({ type: "return", credential: key });
   assert.equal(back.now.round, 2);
+  assert.equal(back.now.households[0].travelMode, "disguised");
   back.send({ type: "walk", round: 2, from: 101, to: 100 });
+  assert.equal(back.now.households[0].travelMode, "disguised");
   assert.equal(back.now.own!.estate!.home, false, "still outside at the gate");
   t.mock.timers.tick(400);
   back.decide("home");
   assert.ok(back.now.own!.estate!.home);
+  assert.equal(back.now.households[0].travelMode, undefined);
   t.mock.timers.tick(200);
   back.send({ type: "effort", effort: { recruit: 0, drill: 100, kenjutsu: 0 } });
   assert.equal(back.now.own!.estate!.progress.drill, 30_000);
@@ -373,7 +383,7 @@ test("a host that cannot save changes nothing", () => {
 
 test("what is not a message of the campaign's", () => {
   for (const bad of [null, {}, { type: "walk", round: 1, from: -1, to: 5 }, { type: "walk", round: 1, from: 3, to: 400 },
-    { type: "walk", round: 1, from: 3, to: 3.5 }, { type: "walk", from: 2, to: 3 },
+    { type: "walk", round: 1, from: 3, to: 3.5 }, { type: "walk", from: 2, to: 3 }, { type: "walk", round: 1, from: 3, to: 4, mode: "fly" },
     { type: "claim", name: "", household: "house-1" }, { type: "claim", name: "<b>", household: "house-1" }, { type: "claim", name: "x".repeat(21), household: "a" },
     { type: "order", round: 0, order: { action: "win" } }, { type: "order", round: -0.5, order: { action: "rest" } }, { type: "order", round: 0 }, { type: "order", round: 0, order: { action: "rest", target: "a" } },
     { type: "order", round: 0, order: { action: "challenge" } }, { type: "answer", challenge: 1 }, { type: "return" }, { type: "return", credential: "x".repeat(65) }])

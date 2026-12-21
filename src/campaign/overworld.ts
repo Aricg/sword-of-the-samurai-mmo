@@ -1,5 +1,6 @@
 // The host confirms each step. Only the path yet to walk, held keys and the animation between cells live here.
-import { canStep, col, duration, exitAt, ferry, gateAt, near, route, row, seatOf, terrain, type Gate, type ProvinceMap, type WindowArt } from "./travel.ts";
+import { canStep, col, duration, exitAt, ferry, gateAt, near, route, row, seatOf, terrain, travelModes, type Gate, type ProvinceMap, type TravelMode, type WindowArt } from "./travel.ts";
+import { escort, stamp, travellerArt } from "./travellers.ts";
 import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
 
 const colours = ["#ff7770", "#71dfff", "#ffd456", "#e9a3ff", "#8be36b", "#ff9d3c", "#7f9bff", "#ffffff",
@@ -12,7 +13,9 @@ const directions = [7,0,1,6,4,2,5,4,3], stride = [0,1,2,3,2,1];
 const decode = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const center = (n: number) => ({ x: col(n)*16 + 8, y: row(n)*10 + 5 });
 type Point = { x: number; y: number };
-type Figure = Point & { cell: number; from: Point; since: number; time: number; direction: number };
+type Facing = Point & { direction: number };
+type Figure = Facing & { cell: number; from: Facing; since: number; time: number };
+const travelLabel = { alone: "Travelling alone", disguised: "In disguise", troops: "Leading your troops" };
 /** What has just happened to him, in RP's own picture for it (`window`), shown in place of the map until he looks away. `key`: which time it happened. */
 export type Scene = { key: string; window: number; text: string; choice?: boolean };
 const expand = (v: number) => v << 2 | v >> 4;
@@ -56,12 +59,15 @@ function artwork(map: ProvinceMap) {
     pixels,
     portraits: colours.map((_, i) => picture(portraits, i*6400, 64, 100)),
     figures: colours.map(colour => Array.from({ length: 32 }, (_, frame) => picture(walkers, frame*18*14, 18, 14, colour))),
+    parties: colours.map(colour => travellerArt(picture, colour)),
   };
 }
 
 export function overworld(send: (m: CampaignMessage) => void, enter: () => void) {
   const el = (id: string) => document.getElementById("campaign-" + id)!;
   const canvas = el("map") as HTMLCanvasElement, ctx = canvas.getContext("2d")!;
+  const choice = el("departure"), stay = el("stay") as HTMLButtonElement;
+  const modes = travelModes.map(mode => choice.querySelector<HTMLButtonElement>(`[value="${mode}"]`)!);
   const portrait = el("portrait") as HTMLCanvasElement;
   const held = new Set<string>(), figures = new Map<string, Figure>();
   let map: ProvinceMap, art: ReturnType<typeof artwork>, state: CampaignView, mine: HouseholdView | undefined;
@@ -114,11 +120,13 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     const host = mine?.cell === undefined ? state.households.find(h => h.id === mine?.host) : undefined;
     const place = host ? homeName(host) : gate ? (mine?.cell === undefined ? "" : "At the gate of ") + gateName(gate) : mine ? describe(here()) : state.here + " Province";
     el("location").textContent = (mine ? "You · " : "") + place +
+      (mine?.cell !== undefined && mine.travelMode ? " · " + travelLabel[mine.travelMode] : "") +
       (company.length ? "   /   You meet " + names(company) : path.length ? "   →   " + describe(path.at(-1)!) :
         passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
     el("directions").textContent = !mine ? "Choose a household to take the road." : state.over ? "The reign has ended." :
       state.clock?.speed === 0 ? "Resume the campaign clock to travel." :
       state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
+      !choice.hidden ? "Choose 1, 2 or 3 to set out · Esc to stay here" :
       state.own?.met ? "Somebody is in your way. Fight, or walk on." :
       notice || (path.length ? (homing ? "Walking home" : "Walking") + " · Esc to stop" : exit ? "Space or a click here to travel to " + exit.province + " · Arrows to walk on" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
         company.length ? "Insult a rival or walk on." : "Arrows or WASD to walk · Click a gate, a yellow arrow or the ground");
@@ -175,6 +183,37 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   function draw() {
     if (!frame) frame = requestAnimationFrame(paint);
   }
+  function leader(on: CanvasRenderingContext2D, i: number, mode: TravelMode | undefined, direction: number, pose: number, x: number, y: number) {
+    if (mode === "disguised" || mode === "troops") {
+      stamp(on, art.parties[i][mode][pose], x, y+7, direction > 4);
+    } else on.drawImage(art.figures[i][4*direction + pose], x-9, y-7);
+  }
+  function soldier(on: CanvasRenderingContext2D, i: number, j: number, direction: number, pose: number, x: number, y: number) {
+    const frames = j === 2 ? art.parties[i].bearer : art.parties[i].spearman;
+    stamp(on, frames[pose], x, y+5, direction > 4);
+  }
+  /** Point at the player from a free side, leaving his banner, other travellers and gates visible. */
+  function pointer(x: number, y: number, distance: number, obstacles: Point[]) {
+    const sides = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const side = sides.findIndex(([dx, dy]) => {
+      const px = x + dx*distance, py = y + dy*distance;
+      if (px < 0 || px >= 320 || py < 0 || py >= 200) return false;
+      return !obstacles.some(p => Math.abs(p.x-px+dx*4) < 11 && Math.abs(p.y-py+dy*4) < 11);
+    });
+    ctx.save();
+    ctx.translate(x, y);
+    if (side >= 2) ctx.rotate(side === 2 ? Math.PI/2 : -Math.PI/2);
+    else if (side === 1 || (side < 0 && x < distance)) ctx.scale(-1, 1);
+    for (let j = -4; j <= 4; j++) {
+      ctx.fillStyle = "#170e0c";
+      ctx.fillRect(-distance, j, 9-Math.abs(j), 1);
+      if (Math.abs(j) < 4) {
+        ctx.fillStyle = "#ffff55";
+        ctx.fillRect(1-distance, j, 6-Math.abs(j), 1);
+      }
+    }
+    ctx.restore();
+  }
   function paint(now: number) {
     frame = 0;
     if (!map || !state || document.getElementById("campaign")!.hidden) return;
@@ -211,36 +250,76 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       }
     }
     const obscured = new Set<HTMLButtonElement>();
+    function obscure(x: number, y: number, width: number, height: number) {
+      for (const [button, box] of signs) {
+        if (x+width > box.x && x-width < box.x+box.w && y+6 > box.y && y-height < box.y+box.h) obscured.add(button);
+      }
+    }
+    // March from the last formation into the next one. Paint all the leaders on top, even when two parties meet.
+    const leaders = [], obstacles: Point[] = [...map.gates];
     for (const h of [...state.households].sort((a, b) => +(a === mine) - +(b === mine))) {
       const i = h.look, f = figures.get(h.id);
       if (!f) continue; // (a new map has just come, and the state that goes with it comes next)
       const t = f.time ? Math.min(1, Math.max(0,(now - f.since)/f.time)) : 1;
       const x = Math.round(f.from.x + (f.x-f.from.x)*t), y = Math.round(f.from.y + (f.y-f.from.y)*t);
-      const pose = t < 1 ? stride[Math.floor(Math.max(0,now-f.since)/68) % 6] : 0;
+      const beat = Math.floor(Math.max(0,now-f.since)/68);
       if (t < 1) draw();
-      for (const [button, box] of signs) {
-        if (x+4 > box.x && x-4 < box.x+box.w && y+5 > box.y && y-5 < box.y+box.h) obscured.add(button);
+      const mode = h.cell === undefined ? undefined : h.travelMode;
+      leaders.push({ h, f, x, y, mode, pose: t < 1 ? stride[beat % 6] : 0 });
+      if (h !== mine) obstacles.push({ x, y });
+      if (mode !== "troops") continue;
+      const before = escort(f.from.x, f.from.y, f.from.direction);
+      for (const [j, p] of escort(f.x, f.y, f.direction).entries()) {
+        const start = before[j], progress = t ** (1.2+j*.2);
+        const sx = start.x + (p.x-start.x)*progress, sy = start.y + (p.y-start.y)*progress;
+        obstacles.push({ x: sx, y: sy });
+        obscure(sx, sy, 5, 12);
+        soldier(ctx, i, j, f.direction, t < 1 ? stride[(beat+j*2) % 6] : 0, sx, sy);
       }
-      ctx.drawImage(art.figures[i][4*f.direction + pose], x-9, y-7);
-      if (h === mine) {
-        // Point from the side so the marker never covers the gate.
-        const crowded = map.gates.some(g => x > g.x && x-g.x <= 22 && Math.abs(y-g.y) < 10) ||
-          [...figures.values()].some(o => o !== f && x > o.x && x-o.x <= 20 && Math.abs(y-o.y) < 10);
-        const side = x < 16 || (crowded && x < 304) ? -1 : 1;
-        for (let j = -4; j <= 4; j++) {
-          ctx.fillStyle = "#170e0c";
-          ctx.fillRect(x-15*side, y+j, (9-Math.abs(j))*side, 1);
-          if (Math.abs(j) < 4) {
-            ctx.fillStyle = "#ffff55";
-            ctx.fillRect(x-14*side, y+j, (6-Math.abs(j))*side, 1);
-          }
-        }
-      }
+    }
+    for (const { h, f, x, y, mode, pose } of leaders) {
+      const mounted = mode === "troops";
+      obscure(x, y, mounted ? 9 : 5, mounted ? 10 : 6);
+      leader(ctx, h.look, mode, f.direction, pose, x, y);
+      if (h === mine) pointer(x, y, mounted ? 19 : mode === "disguised" ? 17 : 15, obstacles);
     }
     for (const button of signs.keys()) button.classList.toggle("obscured", obscured.has(button));
   }
 
+  function closeChoice() {
+    if (choice.hidden) return;
+    const focused = choice.contains(document.activeElement);
+    choice.hidden = true;
+    el("gates").inert = false;
+    if (focused) canvas.focus({ preventScroll: true });
+  }
+  /** Keep the first legal step here until the player decides. The route after it stays private. */
+  function ask(from: number, to: number) {
+    const i = mine!.look;
+    modes.forEach((button, index) => {
+      const mode = travelModes[index], icon = button.querySelector("canvas")!, on = icon.getContext("2d")!;
+      on.clearRect(0, 0, icon.width, icon.height);
+      if (mode === "troops") {
+        for (const [j, p] of escort(34, 17, 2).entries()) soldier(on, i, j, 2, 0, p.x, p.y);
+      }
+      leader(on, i, mode, 4, 0, mode === "troops" ? 34 : 24, mode === "troops" ? 17 : 15);
+      button.disabled = mode === "troops" && !state.own!.skills.troops;
+      button.onclick = () => {
+        if (choice.hidden || !walking() || pending || here() !== from) return;
+        closeChoice();
+        send(pending = { type: "walk", from, to, mode, round: state.planning });
+        caption();
+      };
+    });
+    el("gates").inert = true;
+    choice.hidden = false;
+    modes[0].focus({ preventScroll: true });
+    choice.scrollIntoView({ block: "nearest" });
+    caption();
+  }
+  stay.onclick = stop;
   function stop() {
+    closeChoice();
     clearTimeout(departure);
     homing = false;
     held.clear();
@@ -252,7 +331,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
   }
   function step() {
     clearTimeout(timer);
-    if (!walking() || pending || !mine || (!held.size && !tap && !path.length)) return;
+    if (!walking() || pending || !choice.hidden || !mine || (!held.size && !tap && !path.length)) return;
     const from = here(), wait = next - performance.now();
     if (wait > 0) { timer = window.setTimeout(step, Math.ceil(wait)); return; }
     let to = path.shift();
@@ -271,6 +350,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       return caption();
     }
     notice = "";
+    if (mine.cell === undefined && !mine.travelMode) return ask(from, to);
     send(pending = { type: "walk", from, to, round: state.planning });
   }
   function travel() {
@@ -336,6 +416,20 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
     }
     if (!map || !walking() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
     if (e.code === "Escape") return stop();
+    if (!choice.hidden) {
+      // Numbers belong to the map while this question is up. Enter and Space activate the focused button.
+      if (/^Digit\d$/.test(e.code)) {
+        e.preventDefault();
+        if (!e.repeat) modes[Number(e.code[5])-1]?.click();
+      } else if (Object.hasOwn(keys, e.code)) {
+        e.preventDefault();
+        if (e.repeat) return;
+        const [dx, dy] = keys[e.code], buttons = [...modes, stay].filter(b => !b.disabled);
+        const current = buttons.findIndex(b => b === document.activeElement);
+        buttons[(current + (dx || dy) + buttons.length) % buttons.length].focus({ preventScroll: true });
+      }
+      return;
+    }
     if ((e.code === "Space" || e.code === "Enter") && exitHere() && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault(); // (the page must not scroll)
       if (!e.repeat) travel();
@@ -362,6 +456,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
 
   return {
     load(data: ProvinceMap) {
+      closeChoice();
       map = data;
       art = artwork(data);
       labels = "";
@@ -397,7 +492,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       state = s;
       mine = s.households.find(h => h.id === s.own?.household);
       active = enabled;
-      if (!walking() || previous?.id !== mine?.id || previous?.gate !== mine?.gate) {
+      if (!walking() || previous?.id !== mine?.id || previous?.gate !== mine?.gate ||
+          (!choice.hidden && (previous?.host !== mine?.host || mine?.cell !== undefined))) {
         pending = undefined;
         stop();
       } else if (pending && pending.round !== s.planning && pending.from === here()) {
@@ -413,13 +509,16 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
           (h.cell !== undefined && o.cell !== undefined && Math.abs(h.cell-o.cell) === 20));
         const g = gateAt(map, cell), p = g && (h.cell === undefined || g.cell === cell) ? { x:g.x, y:g.y+10 } : center(cell);
         // (at the edge of the map the whole group moves over)
-        const wide = (group.length-1)/2 * 11;
-        p.x = Math.max(8 + wide, Math.min(311 - wide, p.x)) + group.indexOf(h)*11 - wide;
-        p.y = Math.max(7, Math.min(190, p.y));
+        const spacing = group.some(o => o.cell !== undefined && o.travelMode === "troops") ? 20 : 11;
+        const wide = (group.length-1)/2 * spacing, margin = spacing === 20 ? 10 : 8;
+        p.x = Math.max(margin + wide, Math.min(319 - margin - wide, p.x)) + group.indexOf(h)*spacing - wide;
+        p.y = Math.max(h.travelMode === "troops" ? 11 : 7, Math.min(190, p.y));
         if (old && !moved && old.x === p.x && old.y === p.y) continue;
         const time = moved && canStep(map, old.cell, cell) ? duration(map, old.cell, cell) : 0;
         const dx = old ? Math.sign(col(cell)-col(old.cell)) : 0, dy = old ? Math.sign(row(cell)-row(old.cell)) : 0;
-        figures.set(h.id, { ...p, cell, time, since: now, from: time && old ? { x:old.x, y:old.y } : p, direction: directions[(dy+1)*3+dx+1] });
+        const direction = !moved && old ? old.direction : directions[(dy+1)*3+dx+1];
+        const from = time && old ? { x: old.x, y: old.y, direction: old.direction } : { ...p, direction };
+        figures.set(h.id, { ...p, cell, time, since: now, from, direction });
         if (mine === h && moved) {
           pending = undefined;
           next = now + time;

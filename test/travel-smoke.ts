@@ -44,8 +44,22 @@ try {
   const homes = [await state(aki), await state(bun)].map(s => map.gates.find(g => g.household === s.own!.household)!.cell);
   const far = (cell: number) => Math.max(...homes.map(h => route(map, h, cell).length));
   const exit = [...map.exits!].sort((a, b) => far(a.cells[0]) - far(b.cells[0]))[0], { x, y, w, h } = exit.sign!;
+  const prompt = aki.locator("#campaign-departure");
   await click(aki, x + w / 2, y + h / 2);
+  await prompt.waitFor();
+  assert.ok((await state(aki)).own!.estate!.home);
+  assert.ok(await bun.locator("#campaign-departure").isHidden());
+  await aki.screenshot({ path: shots + "/travel-choice.png" });
+  await aki.setViewportSize({ width: 390, height: 844 });
+  await aki.screenshot({ path: shots + "/travel-choice-narrow.png" });
+  await aki.keyboard.press("Escape");
+  assert.ok(await prompt.isHidden() && (await state(aki)).own!.estate!.home);
+  await aki.setViewportSize({ width: 1280, height: 800 });
+  await click(aki, x + w / 2, y + h / 2);
+  await prompt.locator("[value=troops]").click();
   await says(aki, "Space or a click here to travel to " + exit.province);
+  assert.equal((await state(aki)).households[0].travelMode, "troops");
+  await aki.waitForTimeout(400);
   await aki.screenshot({ path: shots + "/travel-arrow.png" });
   await aki.keyboard.press("Space");
   await inProvince(aki, exit.province);
@@ -56,7 +70,9 @@ try {
 
   // Bun follows, and they meet.
   await click(bun, x + w / 2, y + h / 2);
+  await bun.keyboard.press("2");
   await says(bun, "travel to " + exit.province);
+  assert.equal((await state(bun)).households[1].travelMode, "disguised");
   await bun.keyboard.press("Space");
   await inProvince(bun, exit.province);
   for (const p of [aki, bun]) await p.locator("#campaign-location").getByText("You meet").waitFor();
@@ -74,6 +90,7 @@ try {
   await aki.reload();
   await aki.locator("#campaign-title").getByText(exit.province + " Province").waitFor();
   await says(aki, "to travel to Omi");
+  assert.equal((await state(aki)).households[0].travelMode, "troops");
   const at = (await state(aki)).households.find(h => h.cell !== undefined && h.player === "Aki")!.cell!;
   await click(aki, at % 20 * 16 + 8, Math.floor(at / 20) * 10 + 5);
   await inProvince(aki, "Omi");
@@ -92,6 +109,22 @@ try {
     return mine.cell === undefined && mine.host === mine.id;
   });
   assert.ok((await state(bun)).own!.estate!.home);
+  assert.equal((await state(bun)).households[1].travelMode, undefined);
+  // A fresh trip, including a short tap whose key is released before a mode is picked.
+  await bun.keyboard.press("d");
+  await bun.locator("#campaign-stay").click();
+  assert.ok((await state(bun)).own!.estate!.home);
+  await bun.keyboard.press("d");
+  await bun.locator("#campaign-departure").waitFor();
+  await bun.keyboard.press("ArrowDown");
+  await bun.keyboard.press("ArrowDown");
+  await bun.keyboard.press("Enter");
+  await bun.waitForFunction(cell => (window.openSamurai as unknown as { campaign(): CampaignView }).campaign().households[1].cell === cell, homes[1]+1);
+  assert.equal((await state(bun)).households[1].travelMode, "troops");
+  await bun.keyboard.press("ArrowRight");
+  await bun.waitForFunction(cell => (window.openSamurai as unknown as { campaign(): CampaignView }).campaign().households[1].cell === cell, homes[1]+2);
+  await bun.waitForTimeout(350);
+  await bun.locator("#campaign-province").screenshot({ path: shots + "/travel-march.png" });
   assert.deepEqual(errors, []);
   console.log("Omi to " + exit.province + " and back");
 } finally {

@@ -114,8 +114,8 @@ test("rivals meet on adjacent cells, can refuse or duel outdoors, and can pass w
   const p = claim(w, "Aki", a);
   assert.notEqual(typeof claim(w, "Bun", b), "string");
   assert.ok(typeof p !== "string");
-  assert.ok(walk(w, map, a, 21, 22) && !offered(w, a, challenge, map));
-  assert.ok(walk(w, map, b, 24, 23) && offered(w, a, challenge, map));
+  assert.ok(walk(w, map, a, 21, 22, { mode: "troops" }) && !offered(w, a, challenge, map));
+  assert.ok(walk(w, map, b, 24, 23, { mode: "alone" }) && offered(w, a, challenge, map));
   const page = view(w, p.player, () => true, () => false, null, undefined, map);
   assert.deepEqual(page.own?.options.map(o => o.order.action), ["rest", "challenge"]);
   assert.equal(page.households[1].cell, 23);
@@ -135,6 +135,7 @@ test("rivals meet on adjacent cells, can refuse or duel outdoors, and can pass w
   answer(w, false);
   resolve(w, map);
   assert.equal(position(w, map, a), 21);
+  assert.equal(head(w, a).travelMode, undefined);
   assert.equal(position(w, map, b), 23);
 });
 test("over the border and back: who is there sees and meets whom, and nobody reaches a gate from there", () => {
@@ -146,11 +147,17 @@ test("over the border and back: who is there sees and meets whom, and nobody rea
   assert.ok(typeof p !== "string" && typeof q !== "string");
   const page = (player?: string) => view(w, player, () => true, () => false, null, undefined, home);
   assert.ok(!travel(w, home, abroad, a, 21), "not from home");
-  assert.ok(walk(w, home, a, 21, 22) && walk(w, home, a, 22, 23) && !travel(w, home, abroad, a, 22));
+  assert.ok(!walk(w, home, a, 21, 22), "a departure needs a choice");
+  assert.ok(!walk(w, home, a, 21, 20, { mode: "alone" }), "a blocked step cannot start a trip");
+  assert.equal(head(w, a).travelMode, undefined);
+  assert.ok(walk(w, home, a, 21, 22, { mode: "troops" }));
+  assert.ok(!walk(w, home, a, 22, 23, { mode: "disguised" }), "no changing on the road");
+  assert.ok(walk(w, home, a, 22, 23) && !travel(w, home, abroad, a, 22));
   assert.ok(travel(w, home, abroad, a, 23));
   assert.deepEqual([whereabouts(w, a), position(w, abroad, a)], ["Mino", 100]);
   assert.deepEqual([page(p.player).here, page(p.player).households[0].cell, page(q.player).here], ["Mino", 100, "Omi"]);
   for (const { households } of [page(q.player), page()]) {
+    assert.equal(households[0].travelMode, undefined);
     assert.deepEqual([households[0].cell, households[0].host], [undefined, ""]);
     assert.ok(!JSON.stringify(households).includes("Mino"));
   }
@@ -168,6 +175,10 @@ test("over the border and back: who is there sees and meets whom, and nobody rea
   assert.deepEqual([w.round, whereabouts(w, a)], [1, "Mino"]);
   assert.ok(walk(w, abroad, a, 101, 100) && travel(w, abroad, home, a, 100));
   assert.deepEqual(head(w, a).walk, { cell: 23 });
+  assert.equal(page().households[0].travelMode, "troops");
+  assert.ok(walk(w, home, a, 23, 22) && walk(w, home, a, 22, 21));
+  assert.equal(head(w, a).travelMode, undefined);
+  assert.ok(!walk(w, home, a, 21, 22) && walk(w, home, a, 21, 22, { mode: "disguised" }));
   release(w, q.player);
   assert.equal(position(w, home, b), 24, "the AI goes on from his estate");
 });

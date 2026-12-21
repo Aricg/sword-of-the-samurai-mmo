@@ -2,7 +2,7 @@
 // Everything has an id of its own, so that a promotion, an heir or a new connection each changes one thing only.
 
 import type { Fate } from "./encounter.ts";
-import type { ProvinceMap, WindowArt } from "./travel.ts";
+import type { ProvinceMap, TravelMode, WindowArt } from "./travel.ts";
 
 export const campaignPath = "/campaign/1";
 /** Where its players fight, in the room of src/campaign/protocol.ts. */
@@ -66,6 +66,8 @@ export type Character = { name: string; household: string;
   temperament: number;
   /** The last holding entered. While walking he is outside it. Only the AI keeps a destination here. */
   at: string;
+  /** Chosen on the first step from home. A visit interrupts the walk but continues the same trip. */
+  travelMode?: TravelMode;
   /** `province`: which one the cell is in, if it is not the campaign's own. */
   walk?: { cell: number; gate?: string; to?: string; province?: string;
     /** Who stands before him there. He can fight them, or walk on. */
@@ -371,7 +373,7 @@ export type CampaignMessage =
   | { type: "claim"; name: string; household: string }
   | { type: "effort"; effort: Effort }
   | { type: "speed"; speed: Speed }
-  | { type: "walk"; round: number; from: number; to: number }
+  | { type: "walk"; round: number; from: number; to: number; mode?: TravelMode }
   /** By the arrow he stands on, to the province it points to. */
   | { type: "travel"; round: number; from: number }
   /** For the round being planned. */
@@ -407,6 +409,8 @@ export type HouseholdView = { id: string; name: string; character: string; years
   at: string; host: string;
   /** Only those outside a holding have a position on the road. Of somebody in another province than this player neither it nor a host is told. */
   cell?: number;
+  /** Visible on the road here, and to the traveller himself during a visit. */
+  travelMode?: TravelMode;
   /** 1: first among his lord's samurai, or among the lords. */
   rank: number;
   /** Nobody: the AI. `here`: connected. `covered`: away for so long that the AI decides for now. */
@@ -462,7 +466,7 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     /** He is asked whom he helps: the men it takes, what defending brings him, what a failed assault on the lord, a murder or being caught at a kidnapping costs, and what he is owed for his men. */
     asked?: { men: number; reward: number; shame: number; owed: number };
     /** He has met somebody, or one beside him has (`by`) and asks for his help. `gain`: the honor of beating them. `helper`: who could be asked for his. */
-    met?: { foe: Foe; by?: string; action?: number; gain: number; helper?: string };
+    met?: { foe: Foe; by?: string; action?: number; gain: number; flight: number; helper?: string };
     /** He has fought on the way, which leaves no time for anything at home. `fights`: how many more he could have this season. */
     travelled?: { fights: number };
     /** He has a part in the fight under way: which one it is. */

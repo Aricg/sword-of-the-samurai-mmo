@@ -125,6 +125,42 @@
 #campaign-gates button:hover:enabled, #campaign-gates button:focus-visible {
   color: #201108; background: #ffe69a; cursor: pointer;
 }
+#campaign-departure {
+  position: absolute; inset: 0; display: grid; place-items: center; background: #130c096b;
+}
+#campaign-departure > div {
+  width: 76%; padding: 2.4cqw; border: .85cqw double #e5bd68;
+  background: #17110b; box-shadow: 0 0 0 .4cqw #160c09, 1.2cqw 1.2cqw #000b;
+  display: grid; gap: 1.1cqw;
+}
+#campaign #campaign-travel-title {
+  display: flex; align-items: center; gap: 1.5cqw; margin: 0 0 .8cqw;
+  color: #ffedbc; font: bold 3.6cqw/1.2 Georgia, serif;
+}
+#campaign-travel-title::before, #campaign-travel-title::after {
+  content: ""; flex: 1; border-block: .25cqw solid #ab8c50; height: .4cqw;
+}
+#campaign-departure button {
+  display: flex; gap: 1.7cqw; align-items: center; padding: 1cqw 1.4cqw; text-align: left;
+  font: bold 2.55cqw/1.3 Menlo, monospace; border: .3cqw solid #876432;
+}
+#campaign-departure button:is(:focus-visible,:hover):enabled {
+  color: white; background: #762118; border-color: #ffe56c; outline: none;
+}
+#campaign-departure canvas {
+  width: 15cqw; height: 10cqw; image-rendering: pixelated; background: #d7b573;
+  border: .3cqw solid #160c09;
+}
+#campaign-departure button small { display: block; font-size: 1.96cqw; font-weight: normal; text-align: left; color: #f1ddba; }
+#campaign-departure kbd { font: inherit; color: #ffedbc; border: 1px solid #b98b4e; padding: 0 .6cqw; background: #17110b; }
+#campaign-departure #campaign-stay { justify-self: center; font-size: 2cqw; padding: .5cqw 1.4cqw; }
+@container (max-width: 520px) {
+  #campaign-departure > div { width: 94%; }
+  #campaign #campaign-travel-title { font-size: 4.6cqw; }
+  #campaign-departure button { font-size: 3.4cqw; padding: 1.25cqw; }
+  #campaign-departure button small, #campaign-departure #campaign-stay { font-size: 3cqw; }
+  #campaign-departure canvas { width: 18cqw; height: 12cqw; }
+}
 #campaign #campaign-location, #campaign #campaign-directions {
   padding: 0 8px; margin: 6px 0 0; line-height: 1.3; min-height: 1.3em;
 }

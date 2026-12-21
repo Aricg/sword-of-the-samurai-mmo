@@ -36,6 +36,7 @@ try {
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   const bunHouse = (await state(bun)).own!.household, free = (await state(aki)).households.find(h => !h.player)!.id;
   await aki.locator(`#campaign-gates [value="${free}"]`).click();
+  await aki.locator("#campaign-departure [value=troops]").click();
   await choose(aki, "visit " + free);
   // (an AI may be out itself, or start a war of its own: the seed is one where neither happens)
   await aki.locator("#campaign-risk").getByText("A raid is a battle").waitFor();

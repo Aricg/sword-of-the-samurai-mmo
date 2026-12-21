@@ -210,7 +210,7 @@ test("on the map the lords walk from castle to castle", { skip: !existsSync("Ope
   assert.deepEqual([at("house-1"), at("house-2")], ["lord", "lord-2"].map(g => seatOf(roads, g)));
   for (const cell of route(roads, at("house-1"), at("house-2"))) {
     assert.ok(!offered(world, "house-1", visit, roads));
-    assert.ok(walk(world, roads, "house-1", at("house-1"), cell));
+    assert.ok(walk(world, roads, "house-1", at("house-1"), cell, { mode: head(world, "house-1").walk ? undefined : "alone" }));
   }
   assert.ok(offered(world, "house-1", visit, roads));
 });

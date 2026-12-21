@@ -4,9 +4,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
 import { actions, advantages, balanced, campaigns, deeds, errandOf, sameOrder, tasks, terms, warSteps, type Abduction, type Errand, type Quest, type Request, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
-import { canStep, duration, exitAt, gateAt, near, seatOf, terrain, type Roads } from "../../src/campaign/travel.ts";
+import { canStep, duration, exitAt, gateAt, near, seatOf, terrain, type Roads, type TravelMode } from "../../src/campaign/travel.ts";
 import { aidDebt, besetChance, besetLoss, heldOff, invaders, castleLand, deedSwordsman, enemyGeneralship, enemyTroops, questChance, questFavor, questHonor, questMissions, questShare, takesUp, assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
-  reignLength, rollCharacter, rollEvery, score, shamed, strangerSkill, takesBack, takesSide, taught, tempted, wedded, worth, type Ties } from "./rules.ts";
+  reignLength, roadHonor, rollCharacter, rollEvery, score, shamed, strangerSkill, takesBack, takesSide, taught, tempted, wedded, worth, type Ties } from "./rules.ts";
 
 /**
  * RP's player acts every other turn and each rival every sixth, all of them ageing a tenth of a year a turn. Here a round
@@ -291,15 +291,21 @@ export function canWalk(world: World, household: string) {
     !world.affairs.some(a => reserved(world, a).includes(household));
 }
 /** Accept one adjacent step, never a client-supplied position or holding. `roads`: of the province he is in. */
-export function walk(world: World, roads: Roads, household: string, from: number, cell: number, automatic = false) {
+export function walk(world: World, roads: Roads, household: string, from: number, cell: number,
+  { automatic, mode }: { automatic?: boolean; mode?: TravelMode } = {}) {
   if (!canWalk(world, household) || from !== position(world, roads, household) || !canStep(roads, from, cell)) return false;
   const c = head(world, household), to = automatic ? c.walk?.to : undefined, gate = gateAt(roads, cell)?.household;
+  const player = !automatic && world.households[household].player;
+  if (player && !c.walk && !c.travelMode) {
+    if (!mode || (mode === "troops" && !c.troops)) return false;
+    c.travelMode = mode;
+  } else if (mode !== undefined) return false;
   if (c.walk?.province) c.walk = { cell, province: c.walk.province };
   else if (to && cell === seatOf(roads, gateOf(world, to))) arrive(world, household, to);
-  else if (!to && cell === seatOf(roads, gateTo(world.holdings[c.at]))) delete c.walk;
+  else if (!to && cell === seatOf(roads, gateTo(world.holdings[c.at]))) enterHolding(world, household, world.holdings[c.at].household);
   else c.walk = { cell, gate, to };
   // (RP's rivals only hear of bandits, and the AI is not stopped by any here)
-  if (!automatic && world.households[household].player && c.walk) roam(world, c, duration(roads, from, cell), roads.tiles[cell]);
+  if (player && c.walk) roam(world, c, duration(roads, from, cell), roads.tiles[cell]);
   return true;
 }
 const travels = (c: Character, round: number) => c.road?.round === round ? c.road : { round, rolls: 0, fights: 0, walked: c.road?.walked ?? 0 };
@@ -338,7 +344,7 @@ export function face(world: World, household: string, fight: boolean, here: (pla
 function enlist(world: World, encounter: Encounter, household: string) {
   const c = head(world, household);
   encounter.people.push(household);
-  encounter.gains[household] = foeHonor(c, encounter.foe);
+  encounter.gains[household] = roadHonor(c.travelMode, foeHonor(c, encounter.foe));
   c.road = travels(c, planning(world));
   // (whoever he met on his own way does not wait for a fight he has no time left for)
   if (++c.road.fights >= mostFights) delete c.walk?.foe;
@@ -355,14 +361,19 @@ export function help(world: World, accept: boolean, action: number) {
 /** From the arrow he stands on to the one that points back, as in RP (2706:0338). `beyond`: the roads of the province it leads to. */
 export function travel(world: World, roads: Roads, beyond: Roads, household: string, from: number) {
   const here = whereabouts(world, household), province = exitAt(roads, from)?.province, cell = beyond.exits?.find(e => e.province === here)?.cells[0];
-  if (!canWalk(world, household) || from !== position(world, roads, household) || !province || cell === undefined) return false;
+  if (!canWalk(world, household) || from !== head(world, household).walk?.cell || !province || cell === undefined) return false;
   head(world, household).walk = { cell, ...province !== world.province && { province } };
   return true;
 }
-function arrive(world: World, household: string, to: string) {
+/** Returning home ends the trip, including when a challenge or war sends him back. */
+function enterHolding(world: World, household: string, to = household) {
   const c = head(world, household);
   delete c.walk;
+  if (to === household) delete c.travelMode;
   c.at = homeOf(world, to);
+}
+function arrive(world: World, household: string, to: string) {
+  enterHolding(world, household, to);
   tell(world, to === household ? { kind: "returned", household } : { kind: "visited", household, to });
 }
 /** The old order format remains useful for saves and hosts without game data. On a map, enter only at a gate. */
@@ -688,7 +699,7 @@ export function agree(world: World, accept?: boolean, action?: number) {
   const after = struck(world, bargain);
   alter(world, aggressor, () => after[0]);
   alter(world, target, () => after[1]);
-  if (what === "threat") head(world, aggressor).at = homeOf(world, aggressor);
+  if (what === "threat") enterHolding(world, aggressor);
 }
 /** The AI tries each household once. */
 function scheme(world: World, household: string, target: string) {
@@ -769,7 +780,7 @@ export function callOff(world: World, action?: number) {
   if (affair.kind !== "challenge") {
     const { kind, aggressor, leader, target } = affair;
     tell(world, { kind: "dispersed", household: leader, ...kind !== "usurpation" && { whom: person(world, target) }, ...byNight(kind) && { private: true } });
-    head(world, aggressor).at = homeOf(world, aggressor);
+    enterHolding(world, aggressor);
     return close(world, affair);
   }
   const { challenger, target } = affair;
@@ -802,7 +813,7 @@ function nextMeeting(world: World, encounter: Encounter, ai: (player: string) =>
   return { world: world.id, action: String(action), encounter: "road", step, attempt: encounter.attempts++, seed: stepSeed(world.seed, action, step), objective: "clear the road", participants, setup };
 }
 /**
- * Whoever falls is dead, as everywhere here, and whoever leaves is disgraced (2706:0C0A). If one of two is out of it the other goes on alone. Each fight
+ * Whoever falls is dead, and whoever flees loses honour unless disguised (2706:0C0A). If one of two is out of it the other goes on alone. Each fight
  * teaches as a duel does (23BB:0008, 23BB:019E).
  */
 function settleMeeting(world: World, encounter: Encounter, result: Parameters<typeof settle>[1]): boolean {
@@ -819,7 +830,10 @@ function settleMeeting(world: World, encounter: Encounter, result: Parameters<ty
       continue;
     }
     tell(world, { kind: "met", household, foe, end: fate === "fell" ? "fell" : "fled" });
-    if (fate !== "fell") alter(world, household, c => shamed(taught(c, -duelLesson), flightCost));
+    if (fate !== "fell") alter(world, household, c => {
+      const loss = roadHonor(c.travelMode, flightCost);
+      return taught(loss ? shamed(c, loss) : c, -duelLesson);
+    });
     else {
       // (his heir does not get another season out of it)
       const { road } = head(world, household);
@@ -1099,8 +1113,7 @@ function conclude(world: World, challenge: Challenge) {
   const { challenger, target } = challenge, owed = debtOf(world, challenger, target);
   if (owed > 0) alter(world, challenger, c => shamed(c, 2 * owed));
   quits(world, challenger, target);
-  head(world, challenger).at = homeOf(world, challenger);
-  delete head(world, challenger).walk;
+  enterHolding(world, challenger);
   close(world, challenge);
 }
 /** What it did to him is for him alone to know. */
@@ -1432,7 +1445,7 @@ function endRaid(world: World, war: War, { winner, participants }: Parameters<ty
     shift(world, "debt", household, side === "assault" ? aggressor : target, debtFor(lent[household]));
     if (side === "defense") alter(world, household, c => honored(c, helpHonor));
   }
-  head(world, aggressor).at = homeOf(world, aggressor);
+  enterHolding(world, aggressor);
   close(world, war);
 }
 /**
@@ -1474,7 +1487,7 @@ function settleMurder(world: World, war: War, result: Parameters<typeof settle>[
     if (fate(target) === "withdrew" || fate(target) === "surrendered") alter(world, target, c => shamed(c, flightCost));
     if (dead.length) for (const household of peers(world)) if (stands[household] === "defense") alter(world, household, c => honored(c, helpHonor));
   }
-  head(world, aggressor).at = homeOf(world, aggressor);
+  enterHolding(world, aggressor);
   for (const household of dead) succeed(world, household);
   if (killed) succeed(world, target);
   close(world, war);
@@ -1525,7 +1538,7 @@ function settleAbduction(world: World, war: War, kind: Abduction, result: Parame
     tell(world, { kind: "murdered", household: target, by: person(world, leader), private: true });
     succeed(world, target);
   }
-  head(world, aggressor).at = homeOf(world, aggressor);
+  enterHolding(world, aggressor);
   close(world, war);
 }
 /** He is caught in the house by night, and let go for some of his land. A kidnapper loses the family's debts too, and owes it for what he meant to do. */
@@ -1589,8 +1602,7 @@ function forget(world: World) {
 /** Whatever they had in mind, they begin anew from their homes. */
 function settleIn(world: World, household: string) {
   const c = head(world, household);
-  c.at = homeOf(world, household);
-  delete c.walk;
+  enterHolding(world, household);
   delete c.after;
   delete world.orders[household];
   if (world.resolving) world.resolving.left = world.resolving.left.filter(h => h !== household);
@@ -1845,7 +1857,8 @@ export function view(world: World, player: string | undefined, here: (player: st
   };
   const meeting = (own: string, c: Character): Pick<NonNullable<CampaignView["own"]>, "met" | "travelled"> => {
     const round = planning(world), asks = affair?.kind === "encounter" && affair.asked === own ? affair : undefined, foe = asks?.foe ?? (canWalk(world, own) ? c.walk?.foe : undefined);
-    return { ...foe && { met: { foe, gain: foeHonor(c, foe), ...asks ? { by: asks.people[0], action: asks.action } : { helper: helperOf(world, own, foe, here) } } },
+    return { ...foe && { met: { foe, gain: roadHonor(c.travelMode, foeHonor(c, foe)), flight: roadHonor(c.travelMode, flightCost),
+        ...asks ? { by: asks.people[0], action: asks.action } : { helper: helperOf(world, own, foe, here) } } },
       ...spent(c, round) && { travelled: { fights: mostFights - travels(c, round).fights } } };
   };
   return {
@@ -1857,9 +1870,11 @@ export function view(world: World, player: string | undefined, here: (player: st
     victor: world.victor,
     households: houses.map(id => {
       const h = world.households[id], his = head(world, id), p = h.player;
+      const cell = whereabouts(world, id) === where ? his.walk?.cell : undefined;
       return { id, name: h.name, character: his.name, years: Math.floor(his.age / 10), married: his.family.some(r => r.kind === "wife"), children: his.family.filter(r => r.kind !== "wife").length, heir: !!heirOf(his), estate: world.holdings[homeOf(world, id)].name, lord: lordOf(world, id), gate: gateOf(world, id), ...isLord(world, id) && { castle: true as const }, look: lookOf(id),
-        at: his.walk ? whereabouts(world, id) !== where ? "Another province" : his.walk.province ?? (roads ? terrain(roads.tiles[his.walk.cell]) : "On the road") : world.holdings[his.at].name,
-        host: his.walk ? "" : world.holdings[his.at].household, cell: whereabouts(world, id) === where ? his.walk?.cell : undefined, rank: ranks[id],
+        at: his.walk ? cell === undefined ? "Another province" : his.walk.province ?? (roads ? terrain(roads.tiles[cell]) : "On the road") : world.holdings[his.at].name,
+        host: his.walk ? "" : world.holdings[his.at].household, cell, rank: ranks[id],
+        travelMode: cell !== undefined ? his.travelMode ?? "alone" : id === own ? his.travelMode : undefined,
         player: p && world.players[p].name, here: !!p && here(p), covered: !!p && covered(p), decided: !!world.orders[id],
         advantage: p ? undefined : h.advantage };
     }),

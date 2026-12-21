@@ -1,4 +1,7 @@
 // RP's province is 320 × 200, divided into 20 × 20 cells. Here the cell number is y * 20 + x.
+export const travelModes = ["alone", "disguised", "troops"] as const;
+export type TravelMode = typeof travelModes[number];
+
 /** `household`: whose it is. Below the castles of the neighbouring lords their samurai live too. */
 export type Gate = { x: number; y: number; cell: number; household: string };
 /** The way to a neighbouring province: the cells under its arrow, where RP's traveller comes out of it first, and its painted name. */

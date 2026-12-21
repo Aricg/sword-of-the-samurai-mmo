@@ -258,6 +258,24 @@
     <div id="campaign-field">
       <canvas id="campaign-map" width="320" height="200" tabindex="0" aria-label="Walk with the arrow keys or WASD, or click the map" aria-describedby="campaign-directions"></canvas>
       <div id="campaign-gates"></div>
+      <div id="campaign-departure" role="group" aria-labelledby="campaign-travel-title" hidden>
+        <div>
+          <h2 id="campaign-travel-title">How will you travel?</h2>
+          <button type="button" value="alone">
+            <kbd>1</kbd><canvas width="48" height="30" aria-hidden="true"></canvas>
+            <span>Alone<small>Full honor at stake on the road</small></span>
+          </button>
+          <button type="button" value="disguised">
+            <kbd>2</kbd><canvas width="48" height="30" aria-hidden="true"></canvas>
+            <span>In disguise<small>No honor at stake on the road</small></span>
+          </button>
+          <button type="button" value="troops">
+            <kbd>3</kbd><canvas width="48" height="30" aria-hidden="true"></canvas>
+            <span>At the head of your troops<small>Half honor at stake on the road</small></span>
+          </button>
+          <button type="button" id="campaign-stay"><kbd>Esc</kbd> Stay here</button>
+        </div>
+      </div>
     </div>
     <p id="campaign-location"></p>
     <p id="campaign-directions"></p>

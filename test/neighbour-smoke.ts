@@ -45,6 +45,7 @@ try {
   const home = (await state(emi)).own!.household;
   assert.deepEqual([home, (await state(emi)).lord.id], ["house-5", "lord-2"]);
   await aki.locator("#campaign-gates [value=lord-2]").click();
+  await aki.locator("#campaign-departure [value=alone]").click();
   await aki.locator(`#campaign-actions [value="visit ${home}"]:enabled`).waitFor();
   assert.equal(await aki.locator('#campaign-actions [value^="visit "]').count(), 4);
   await aki.screenshot({ path: shots + "/neighbour-gate.png", fullPage: true });
@@ -63,7 +64,7 @@ try {
   emi.once("dialog", d => d.accept());
   await emi.click("#fight-resign");
   await aki.locator("#fight-phase").getByText("Victory").waitFor();
-  for (const p of [aki, emi]) await p.click("#fight-back");
+  for (const p of [aki, emi]) await p.click("#fight-end");
   await round(1);
   await emi.locator("#campaign-messages").getByText("surrendered").waitFor();
   await emi.setViewportSize({ width: 390, height: 844 });

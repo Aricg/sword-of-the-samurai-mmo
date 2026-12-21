@@ -352,7 +352,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     send({ type: "claim", name, household });
   };
   addEventListener("keydown", e => {
-    if (page.hidden || e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.target instanceof HTMLInputElement) return;
+    if (page.hidden || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.target instanceof HTMLInputElement) return;
     // (only while he sees the numbers)
     if (/^Digit[1-9]$/.test(e.code) && state?.own && shown === "orders") {
       const row = choices()[Number(e.code[5]) - 1];
@@ -702,10 +702,11 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         el("strangers").textContent = by ? by + " faces " + name + " and asks for your help" : title;
         el("danger").textContent = (duel ? "The fourth wound kills" + (met.foe === "brothers" ? ", and you take your wounds from one duel into the next. " : ". ")
           : "The second wound kills. " + (met.foe === "pirates" ? "Their leader wants a duel after that. " : "")) +
-          "If you fall, " + successor() + " takes over the house. Whoever flees loses " + stakes.flight + " honor and " + stakes.lesson + " swordsmanship. After a road fight you can still travel and train, but other orders wait until next season." +
+          "If you fall, " + successor() + " takes over the house. If you flee, you lose " + (met.flight ? met.flight + " honor and " : "") +
+          stakes.lesson + " swordsmanship. After a road fight you can still travel and train, but other orders wait until next season." +
           (helper ? " " + helper + " is beside you, and is asked to help." : "");
         el("fight").firstChild!.textContent = by ? "Fight beside him" : deed;
-        el("fight").querySelector("small")!.textContent = "if you win: Honor +" + met.gain + ", Swordsmanship +" + stakes.lesson * (met.foe === "brothers" ? 3 : met.foe === "pirates" ? 2 : 1);
+        el("fight").querySelector("small")!.textContent = "if you win: " + (met.gain ? "Honor +" + met.gain + ", " : "") + "Swordsmanship +" + stakes.lesson * (met.foe === "brothers" ? 3 : met.foe === "pirates" ? 2 : 1);
         el("pass").firstChild!.textContent = by ? "Leave him to it" : "Go on your way";
         el("pass").querySelector("small")!.textContent = "it costs you nothing";
         if (stopped) el("met").scrollIntoView({ block: "nearest" });

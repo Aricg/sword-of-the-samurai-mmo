@@ -312,10 +312,12 @@ export function meet(world: World, a: string, b: string) {
   const one = head(world, a).walk, other = head(world, b).walk;
   return !!one && !!other && one.province === other.province && near(one.cell, other.cell);
 }
-export function canWalk(world: World, household: string) {
-  return !world.over && world.clock?.speed !== 0 && !world.orders[household] && !world.resolving?.left.includes(household) &&
+/** Free to go somewhere, the clock aside: entering at a gate takes no time, so a pause does not stop it. */
+export function free(world: World, household: string) {
+  return !world.over && !world.orders[household] && !world.resolving?.left.includes(household) &&
     !world.affairs.some(a => reserved(world, a).includes(household));
 }
+export const canWalk = (world: World, household: string) => world.clock?.speed !== 0 && free(world, household);
 /** Accept one adjacent step, never a client-supplied position or holding. `roads`: of the province he is in. */
 export function walk(world: World, roads: Roads, household: string, from: number, cell: number,
   { automatic, mode }: { automatic?: boolean; mode?: TravelMode } = {}) {
@@ -410,7 +412,7 @@ export function offered(world: World, household: string, order: Order, roads?: R
     if (order.action === "give" || order.action === "rents") {
       if (world.households[household].decree === world.round || world.resolving || world.affairs.length || world.orders[household]) return false;
     }
-    if (roads && (order.action === "home" || order.action === "visit") && !canWalk(world, household)) return false;
+    if (roads && (order.action === "home" || order.action === "visit") && !free(world, household)) return false;
   }
   if (roads && (order.action === "visit" || order.action === "home") && !c.walk) {
     // (from one house below a castle to another there is no way to walk)
@@ -1908,7 +1910,7 @@ export function view(world: World, player: string | undefined, here: (player: st
       ...bride && { bride: { honor: bride.honor, dowry: bride.dowry, rounds: bride.until - world.round } },
       requests: requestsFor(world, own).map(r => ({ quest: r.quest, rounds: r.until - world.round, by: takenBy(world, r), gain: change(c, rewarded(c, r.quest)) })),
       ...world.beset && world.beset.household !== own && { aid: { household: world.beset.household, men: world.beset.men, owed: aidDebt(c, world.beset.men), reward: helpHonor } },
-      ...roads && { canWalk: canWalk(world, own) },
+      ...roads && { canWalk: canWalk(world, own), free: free(world, own) },
       options: options(own, c), stakes: { flight: flightCost, lesson: duelLesson },
       insulted: challenge?.stage === "answer" && challenge.target === own
         ? { by: challenge.challenger, refusal: change(c, shamed(c, refusalCost(head(world, challenge.challenger)))) } : undefined,

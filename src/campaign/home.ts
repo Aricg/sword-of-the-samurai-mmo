@@ -258,7 +258,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     else rows.push(...visits);
     // A rival can leave while a challenge is still pending. The player can always withdraw it.
     if (own!.order && !option(own!.order)) rows.unshift({ order: own!.order, label: "Withdraw order", detail: "no longer possible" });
-    return rows.map(row => ({ ...row, open: row.order === "return" ? !!own!.canWalk : !!option(row.order) || sameOrder(own!.order, row.order) }));
+    return rows.map(row => ({ ...row, open: row.order === "return" ? !!own!.free : !!option(row.order) || sameOrder(own!.order, row.order) }));
   }
   function choose(order: Order | "return") {
     if (order === "return") {

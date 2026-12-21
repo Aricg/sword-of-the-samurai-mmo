@@ -129,7 +129,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
       (company.length ? "   /   You meet " + names(company) : path.length ? "   →   " + describe(path.at(-1)!) :
         passing.length ? "   /   " + names(passing) : hover !== undefined && (!mine || hover !== here()) ? "   /   " + describe(hover) : "");
     el("directions").textContent = !mine ? "Choose a household to take the road." : state.over ? "The reign has ended." :
-      state.clock?.speed === 0 ? "Resume the campaign clock to travel." :
+      state.clock?.speed === 0 ? homing ? "You set out for home when the clock resumes · Esc to stay" : "Resume the campaign clock to travel." :
       state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
       !choice.hidden ? "Choose 1, 2 or 3 to set out · Esc to stay here" :
       state.own?.met ? "Somebody is in your way. Fight, or walk on." :
@@ -419,7 +419,9 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
       dismiss();
       return;
     }
-    if (!map || !walking() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (!map || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (e.code === "Escape" && homing) return stop();
+    if (!walking()) return;
     if (e.code === "Escape") return stop();
     if (!choice.hidden) {
       // Numbers belong to the map while this question is up. Enter and Space activate the focused button.
@@ -506,7 +508,9 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
       state = s;
       mine = s.households.find(h => h.id === s.own?.household);
       active = enabled;
-      if (!walking() || previous?.id !== mine?.id || previous?.gate !== mine?.gate ||
+      // (a walk home set while the clock is paused waits for it)
+      const waiting = homing && active && s.own?.free && s.clock?.speed === 0;
+      if ((!walking() && !waiting) || previous?.id !== mine?.id || previous?.gate !== mine?.gate ||
           (!choice.hidden && (previous?.host !== mine?.host || mine?.cell !== undefined))) {
         pending = undefined;
         stop();
@@ -560,7 +564,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
     },
     /** Walks him to his own gate, from other provinces too. He stops for whatever would stop him on any walk. */
     goHome() {
-      if (!walking()) return;
+      // (while the clock is paused he sets out the moment it resumes)
+      if (!walking() && !(active && state.own?.free && state.clock?.speed === 0)) return;
       stop();
       canvas.focus({ preventScroll: true });
       homing = true;

@@ -462,6 +462,8 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     /** A bride he could ask for if he is rich enough and goes to the castle. `rounds`: how long she is to be had. */
     bride?: { honor: number; dowry: number; rounds: number };
     canWalk?: boolean;
+    /** He could walk but for a paused clock: a walk home can be set for when it resumes. */
+    free?: boolean;
     /** What each would do to him now. Only those open to him. `refusal`: what ignoring his insult would cost the other. */
     options: { order: Order; change: Partial<Skills>; refusal?: number }[];
     /** He has been insulted, and this is what ignoring it does to him. */

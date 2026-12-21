@@ -384,10 +384,10 @@ export function battleUnseen(armies: readonly [Army, Army], random: (n: number) 
   return { won: did[0] > did[1], kept: did.map((roll, i) => div(roll * armies[i].troops, strengths[i])) as [number, number] };
 }
 type Army = Pick<Standing, "troops" | "generalship">;
-/** A bold deed nobody watches: whoever fails dies. RP's odds for its rivals, against the swordsman of Katana (DS:05FC). */
+/** A bold deed nobody watches: whoever fails dies. RP's odds for its rivals, against the swordsman of Katana (DS:05FC): a tie is his (177D:0002). */
 export const daredUnseen = (c: Standing, random: (n: number) => number) => {
-  const other = random(102);
-  return other < random(c.swordsmanship);
+  const other = random(deedSwordsman);
+  return random(c.swordsmanship) >= other;
 };
 /** Whom one meets, by the terrain (DS:2368), as the number of `foes` from 1: open country, road, water, hills, village, the bandits' fortress, shrine, bridge. */
 const haunts: Record<number, readonly number[]> = { 0x35: [1, 1, 2, 7], 0x34: [2, 7, 10, 10], 0x32: [1, 2, 6, 6], 0x33: [1, 2, 6, 6], 8: [1, 1, 5, 8, 9],
@@ -420,11 +420,23 @@ export const enemyGeneralship = 64;
 /** His army is about as large as the one sent against it: three to five quarters of it. */
 export const enemyTroops = (troops: number, random: (n: number) => number) => Math.max(8, (troops * (3 + random(3))) >> 2);
 /**
- * Whether an AI samurai takes up the lord's request this season. A bold deed: RP's rivals' roll (23F7:01CE), the same as `daredUnseen`. A campaign
- * is not read from RP: his generalship against the enemy general's, if he has men enough to be worth sending.
+ * Whether an AI samurai takes up the lord's request this season. A bold deed: RP's rivals' roll (23F7:01CE), `daredUnseen` but that a tie is not
+ * enough, and, not RP's, only if what he stands to win is worth what he stands to lose (`worthRisk`). A campaign is not read from RP: his generalship
+ * against the enemy general's, if he has men enough to be worth sending.
  */
 export const takesUp = (c: Standing, campaign: boolean, random: (n: number) => number) =>
-  campaign ? c.troops >= campaignMen && random(enemyGeneralship) < random(c.generalship) : daredUnseen(c, random);
+  campaign ? c.troops >= campaignMen && random(enemyGeneralship) < random(c.generalship)
+  : random(deedSwordsman) < random(c.swordsmanship) && worthRisk(c);
+/**
+ * Not RP's, whose rivals go whatever they have: a samurai risks his life for a bold deed only while his chances (`daredUnseen`) are better than
+ * the share of 128 honour he has. A master swordsman goes below 77 honour, one of 104 below 66, one of 72 below 46: the more he has to lose, the less he dares.
+ */
+export function worthRisk(c: Standing) {
+  const s = c.swordsmanship, d = deedSwordsman, all = d * s;
+  // (the pairs of RP's two rolls that he wins)
+  const wins = s > d ? all - (d * (d - 1) >> 1) : s * (s + 1) >> 1;
+  return wins * 128 > all * c.honor;
+}
 export const campaignMen = 16;
 /** Whoever brings his men to another's campaign shares in what it brings: half the honour, and a quarter of a castle's land. Not RP's, whose campaigns are fought alone. */
 export const questShare = <T extends Standing>(c: T, castle: boolean): T => {

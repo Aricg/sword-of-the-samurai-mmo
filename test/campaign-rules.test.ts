@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { foes, type Relative } from "../src/campaign/world.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { encountered, battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, praise, ransom, ransomFor, takesBack, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
+import { encountered, battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, praise, ransom, ransomFor, takesBack, worthRisk, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -396,4 +396,12 @@ test("a traveller meets whom RP's would, on every terrain", { skip }, () => {
   const met = cases.map(({ tile, seed }) => foes.indexOf(encountered(tile, msRandom(seed))!));
   assert.deepEqual(met, answers.map(([, ...windows]) => (windows.find(w => w >= 0xf1 && w <= 0xfa) ?? 0xf0) - 0xf1));
   assert.equal(new Set(met).size, 11);
+});
+
+test("an AI risks his life for a bold deed only while his chances beat the share of honour he has", () => {
+  const at = (swordsmanship: number, honor: number) => worthRisk({ swordsmanship, honor, troops: 0, generalship: 0, land: 0 });
+  for (const [swordsmanship, most] of [[128, 77], [104, 65], [72, 45]]) {
+    assert.ok(at(swordsmanship, most), `${swordsmanship}: ${most}`);
+    assert.ok(!at(swordsmanship, most + 1), `${swordsmanship}: ${most + 1}`);
+  }
 });

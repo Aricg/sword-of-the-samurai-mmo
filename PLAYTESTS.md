@@ -27,3 +27,4 @@ These questions need a person or a second computer. See [how to play with others
   The AI takes them up too (`takesUp`): in a long run with no players it leaves none to be forgotten. Is that too eager? Do the hostage, ronin and assassin melees (missions 0x1A, 0x1B and the castle without a lord) end
   when the deed is done? Is the enemy army (three to five quarters of one's own) a fair fight?
   With two players in one campaign, does each order his own units, and is half the honour (`questShare`) worth lending one's men?
+- **Who dares a bold deed.** An AI samurai goes only while his chance of winning beats his honour's share of 128 (`worthRisk` in `rules.ts`), not RP's, whose rivals go whatever they have. Do honourable AI samurai stay home often enough, and do the rest still go?

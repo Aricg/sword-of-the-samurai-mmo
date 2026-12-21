@@ -42,7 +42,7 @@ export function allocate(effort: Effort, task: Task, share: number): Effort {
  * hand of a bride he has announced. Whoever has a grown heir can leave the house to him. A captor can take his hostage back to the family, at home, for land
  * (`ransom`) or for the honour of it (`restore`).
  */
-export type Order = { action: Action | "home" | "usurp" | "court" | "retire" | Errand } | { action: "visit" | "challenge" | "raid" | "assassinate" | "kidnap" | "rescue" | Terms; target: string };
+export type Order = { action: Action | "home" | "usurp" | "court" | "retire" | Errand } | { action: "visit" | "challenge" | "raid" | "assassinate" | "kidnap" | "rescue" | "aid" | Terms; target: string };
 export const sameOrder = (a?: Order | null, b?: Order | null) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** What a family is known for. */
 export const advantages = ["swordsmanship", "generalship", "honor", "land"] as const;
@@ -125,6 +125,13 @@ export type Quest = typeof deeds[number] | typeof campaigns[number];
 /** The order that takes it up, at the lord's castle: a bold deed or a campaign, as RP has at most one of each at a time. */
 export type Errand = "deed" | "campaign";
 export const errandOf = (quest: Quest): Errand => (deeds as readonly string[]).includes(quest) ? "deed" : "campaign";
+/**
+ * Invaders who march on a samurai's estate (23F7:0268), and are fought at the end of `round` by him and all who brought their men to help him
+ * (119E:0FE6), each with all his men. A player among them commands, or it is decided by RP's dice.
+ */
+export type Beset = { household: string; men: number; round: number;
+  /** Who has brought his men so far. */
+  helpers: string[] };
 /** One of them. `court`: the office whose samurai are asked, or `daimyo` for the lords. */
 export type Request = { court: string; quest: Quest;
   /** The round that is too late for it. */
@@ -187,6 +194,12 @@ export type News = { round: number; household: string;
   | { kind: "met"; foe: Foe; end: "won" | "fell" | "fled" | null }
   /** The lord, or the daimyo, asks his samurai for something, and nobody did it in time. */
   | { kind: "asked" | "forgotten"; quest: Quest; daimyo?: boolean }
+  /** Invaders march on his estate with `men`, and he asks the others for help (RP: "… is under attack by a group of invaders"). */
+  | { kind: "beset"; men: number }
+  /** He brought his men to help defend the estate of `whom`. */
+  | { kind: "aiding"; whom: Person }
+  /** How the defence of his estate ended: null, never fought. `land`: what he lost of it. `whom`: told to one who helped, with the honour he had of it. */
+  | { kind: "defended"; won: boolean | null; land?: number; whom?: Person; honor?: number }
   /** He took it up, and how it ended for him. `lost`: his army was beaten, and he lives. Null: it was never finished. `lent`: he brought his men to another's campaign. */
   | { kind: "served"; quest: Quest; end: "won" | "fell" | "fled" | "lost" | null; honor?: number; land?: number; lent?: true }
   /** He killed the lord and has his castle. */
@@ -296,6 +309,8 @@ export type Encounter = {
   people: string[];
   /** What the lord asked for, if he did: then it is no meeting on the way. Its fight is a battle for a campaign. */
   quest?: Quest;
+  /** The invaders' men, when it is the defence of the estate of the first of `people`. */
+  beset?: number;
   /** Who commands a campaign that several brought their men to, the others' men beside his. Chosen as its battle is cast. */
   leader?: string;
   /** He has not said yet whether he helps. */
@@ -333,6 +348,8 @@ export type World = {
   brides: Bride[];
   /** At most a bold deed and a campaign for each court at a time. (Not in older saves.) */
   requests?: Request[];
+  /** An estate invaders march on, one at a time, and whose it was last. (Not in older saves.) */
+  beset?: Beset; besetLast?: string;
   /** By household, for the next round to be resolved. */
   orders: Record<string, Order>;
   /** A round that waits for its affairs: its orders, and who has not had his turn. */
@@ -406,7 +423,7 @@ export type AffairView = {
   war?: Pick<War, "action" | "kind" | "target" | "stage"> & Partial<Pick<War, "aggressor" | "leader">> & { stands: Record<string, Stand>; queued?: true };
   /** Nobody else is told with whom he speaks, or what about. */
   bargain?: Pick<Bargain, "action" | "target"> & Partial<Pick<Bargain, "aggressor" | "what">>;
-  encounter?: Pick<Encounter, "action" | "foe" | "people" | "stage" | "quest"> & { queued?: true } };
+  encounter?: Pick<Encounter, "action" | "foe" | "people" | "stage" | "quest" | "beset"> & { queued?: true } };
 /** Its own challenge or war is the one he has a part in, or else the oldest. The others are `elsewhere`. */
 export type CampaignView = AffairView & { type: "state"; world: string; province: string;
   /** The province this player is in, whose map he has. */
@@ -431,6 +448,8 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     hostages: (Kin & { household: string; worth: number })[];
     /** What his lord, or the daimyo, asks of him and his peers now. `rounds`: how long it is to be had. `by`: who is at it. `gain`: what doing it would bring him. */
     requests: { quest: Quest; rounds: number; by?: string; gain: Partial<Skills> }[];
+    /** Invaders march on another's estate, and he can bring his men to help: how many come, and what he would be owed and have for it. */
+    aid?: { household: string; men: number; owed: number; reward: number };
     /** A bride he could ask for if he is rich enough and goes to the castle. `rounds`: how long she is to be had. */
     bride?: { honor: number; dowry: number; rounds: number };
     canWalk?: boolean;

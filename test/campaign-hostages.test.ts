@@ -166,7 +166,8 @@ test("hostages count for the ranks, and go home to whoever is no rival any more"
     world.requests = [];
     for (const h of [a, t, c]) order(world, h, { action: "rest" });
     resolve(world);
-    while (warOf(world) || challengeOf(world)) callOff(world);
+    // (and a defence against invaders, which waits for its player)
+    while (world.affairs.length) callOff(world, world.affairs[0].action);
   }
   const riser = world.news.find(n => n.kind === "inherited")!.household;
   for (const h of Object.keys(world.households)) for (const r of head(world, h).family) if (r.held) assert.ok(h !== riser && r.held !== riser, "nobody keeps one from a lord, or for him");
@@ -237,7 +238,7 @@ test("the AI kidnaps once from each and fetches its own back, and never in a pla
       resolve(world);
       const war = warOf(world);
       if (war) assert.notEqual(war.aggressor, a);
-      if (war || challengeOf(world)) callOff(world);
+      while (world.affairs.length) callOff(world, world.affairs[0].action);
       const now = world.news.filter(n => n.round === world.round - 1);
       taken += now.filter(n => n.kind === "kidnapped" && n.whose).length;
       freed += now.filter(n => n.kind === "freed" && n.whose).length;

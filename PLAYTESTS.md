@@ -28,3 +28,4 @@ These questions need a person or a second computer. See [how to play with others
   when the deed is done? Is the enemy army (three to five quarters of one's own) a fair fight?
   With two players in one campaign, does each order his own units, and is half the honour (`questShare`) worth lending one's men?
 - **Who dares a bold deed.** An AI samurai goes only while his chance of winning beats his honour's share of 128 (`worthRisk` in `rules.ts`), not RP's, whose rivals go whatever they have. Do honourable AI samurai stay home often enough, and do the rest still go?
+- **Invaders.** How often they come (`besetChance` in `rules.ts`, about one round in eleven) is a guess. RP's numbers decide how many come and what helping brings, which is honor and a debt but no land. Is helping worth the men? Does a player's defence, which waits at the round's end, hold up the others too long? With two players at one defence, does each order his own units?

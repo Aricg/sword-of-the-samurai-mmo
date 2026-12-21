@@ -38,7 +38,7 @@ const text = (value: unknown, most: number) => typeof value === "string" && valu
 function validOrder(input: unknown): input is Order {
   if (!input || typeof input !== "object") return false;
   const { action, target } = input as Record<string, unknown>;
-  return ["visit", "challenge", "raid", "assassinate", "kidnap", "rescue", ...terms].includes(action as string) ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || action === "court" || action === "retire" || action === "deed" || action === "campaign" || action === "give" || action === "rents");
+  return ["visit", "challenge", "raid", "assassinate", "kidnap", "rescue", "aid", ...terms].includes(action as string) ? text(target, 40) : target === undefined && (action === "home" || action === "usurp" || action === "court" || action === "retire" || action === "deed" || action === "campaign" || action === "give" || action === "rents");
 }
 function validEffort(input: unknown): input is Effort {
   if (!input || typeof input !== "object" || Object.keys(input).length !== tasks.length) return false;

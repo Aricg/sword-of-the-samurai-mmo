@@ -299,6 +299,25 @@ export const lends = (c: Standing) => c.troops >> 1;
 /** What whoever is helped owes for the men (177D:08D5), and the honour of having helped (177D:0979). */
 export const debtFor = (men: number) => men >> 1;
 export const helpHonor = 4;
+/**
+ * How many invaders march on an estate (23F7:0326): a third of its land and up to 23 more, at least one and at most half again its men. How often
+ * they come is not read from RP: here at a `besetChance` of 64 in each of a round's two seasons, one estate at a time and never the same twice running.
+ */
+export const invaders = (c: Standing, random: (n: number) => number) => {
+  const men = div(c.land, 3) + random(24), most = c.troops + (c.troops >> 1);
+  return men < 1 ? 1 : Math.min(men, most);
+};
+export const besetChance = 3;
+/**
+ * The defence of an estate nobody plays (119E:1147): the invaders' 48 to a man against its master's generalship, for all the men there. They have to do
+ * better than him. What each army keeps is as in `battleUnseen`.
+ */
+export const heldOff = (defence: Army, men: number, random: (n: number) => number) => battleUnseen([defence, { generalship: invadersGeneralship, troops: men }], random);
+export const invadersGeneralship = 48;
+/** What a lost defence costs the estate in land: half the invaders' men (119E:11D3, 1334). */
+export const besetLoss = (men: number) => men >> 1;
+/** What whoever is helped owes for it (119E:13EA): a third of the men he brought, as many as were needed. The honour of having helped is `helpHonor`. */
+export const aidDebt = (c: Standing, men: number) => div(Math.min(c.troops, men), 3);
 export const honored = <T extends Standing>(c: T, gain: number): T => ({ ...c, honor: Math.max(c.honor, withHonor(c, gain).honor) });
 /**
  * Whom the AI helps when somebody marches on the lord or on one of his samurai. Not RP's, where nobody else has a say: whoever

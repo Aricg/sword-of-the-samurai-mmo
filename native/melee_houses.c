@@ -84,7 +84,7 @@ static void inks(void)
 }
 
 // The village's own colour numbers (the map's palette).
-enum { BLACK = 0, RED = 4, BROWN = 6, GREY = 7, DARK = 16, EMBER = 20, STRAW = 22 };
+enum { BLACK = 0, GREEN = 2, RED = 4, BROWN = 6, GREY = 7, DARK = 16, LIGHT_GREEN = 18, EMBER = 20, STRAW = 22 };
 
 static void fill(int x0, int y0, int w, int h, int c)
 {
@@ -143,23 +143,62 @@ static void paint(const House *h)
     }
 }
 
-// A doorway as it shows on the roof, from outside: an opening under the eaves, between two posts, with a curtain,
-// in line with the gap in the wall.
+// The tiled roof has gray accents halfway along both sides, even on a solid
+// wall. Restore those tiles to green, leaving the ridge and horizontal trim alone.
+static void clear_tile_accents(House *h)
+{
+  for (int y = 16; y < h->height - 16; y++)
+    for (int x = 2; x < 14; x++)
+    {
+      uint8_t *row = h->roof + y * h->width;
+      if (row[x] == ink[DARK]) row[x] = ink[GREEN];
+      if (row[h->width - x] == ink[DARK]) row[h->width - x] = ink[GREEN];
+    }
+}
+
+// Shade the outer course and two pairs of short stripes over the opening.
+// Tint only the tiles so the black lines continue through the accent.
+static void tiled_doorway(House *h, int c, int way)
+{
+  int cx = c % 11 * CELL - h->x, cy = c / 11 * CELL - h->y;
+  for (int g = 5; g < 23; g++)
+    for (int t = 0; t <= 9; t++)
+    {
+      int end = g < 14 ? g - 5 : 22 - g;
+      if (t >= 2 && end != 7 && !(end == 5 && t >= 4)) continue;
+      int x = way == 6 ? 3 + t : way == 2 ? h->width - 2 - t : cx + g;
+      int y = way == 0 ? cy - 1 + t : way == 4 ? h->height - 6 - t : cy + g;
+      if (x < 0 || y < 0 || x >= h->width || y >= h->height) continue;
+      uint8_t *tile = h->roof + y * h->width + x;
+      if (*tile == ink[GREEN] || *tile == ink[LIGHT_GREEN]) *tile = ink[DARK];
+    }
+}
+
+// A thin wooden sill with a shadow on either side, centered on the gap in the wall.
 static void mark_doorway(House *h, int d)
 {
   int c = h->inner[d], way = h->way[d], cx = c % 11 * CELL, cy = c / 11 * CELL;
-  for (int g = 0; g < 14; g++)
-    for (int t = 0; t < 6; t++)  // t from the edge inwards
+  if (h->kind == 1)
+  {
+    tiled_doorway(h, c, way);
+    return;
+  }
+  // On the left and bottom, align the wooden strip with the first pixel of
+  // thatch, three pixels in from the edge of the cast shadow.
+  int inset = way == 6 || way == 4 ? 2 : 1;
+  for (int row = 0; row < 3; row++)
+    for (int g = 0; g < 16; g++)
     {
-      int x, y;
-      if (way == 4) x = cx + 7 + g, y = cy + CELL - 1 - t;
-      else if (way == 0) x = cx + 7 + g, y = cy - 4 + t;
-      else if (way == 6) x = cx + 2 + t, y = cy + 7 + g;
-      else x = cx + CELL + 3 - t, y = cy + 7 + g;
+      int x, y, t = inset + row;
+      if (way == 4) x = cx + 6 + g, y = cy + CELL - 1 - t;
+      else if (way == 0) x = cx + 6 + g, y = cy - 4 + t;
+      else if (way == 6) x = cx + t, y = cy + 6 + g;
+      else x = cx + CELL + 3 - t, y = cy + 6 + g;
       int rx = x - h->x, ry = y - h->y;
       if (rx < 0 || ry < 0 || rx >= h->width || ry >= h->height) continue;
-      int colourNumber = g < 2 || g > 11 ? GREY : t == 5 ? DARK : t >= 2 && t <= 3 ? (g % 4 == 1 ? BLACK : RED) : BLACK;
-      h->roof[ry * h->width + rx] = ink[colourNumber];
+      int end = g < 8 ? g : 15 - g;
+      int shade = row == 1 ? (end >= 1 ? BROWN : BLACK) : (end >= 3 ? DARK : BLACK);
+      h->roof[ry * h->width + rx] = ink[shade];
     }
 }
 
@@ -275,6 +314,7 @@ static void open_houses(void)
     h->roof = malloc((size_t)(h->width * h->height));
     for (int y = 0; y < h->height; y++)
       for (int x = 0; x < h->width; x++) h->roof[y * h->width + x] = get(0x8000, h->x + x, h->y + y);
+    if (h->kind == 1) clear_tile_accents(h);
     for (int d = 0; d < h->doors; d++) mark_doorway(h, d);
   }
   for (int k = 0; k < count; k++)

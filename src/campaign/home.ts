@@ -358,6 +358,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     switch (n.kind) {
       case "claimed": return n.player + " now decides for the house of " + house(n.household).name + (lord.id === state!.lord.id || above ? "." : ", under Lord " + lord.name + ".");
       case "released": return n.player + " has given up the house of " + house(n.household).name + ".";
+      case "ended": return n.house + " " + n.who + " died without an heir, and the house of " + n.house + " died with him. " + n.player + "’s game is over. The house of " + house(n.household).name + " takes its place.";
       case "kicked": return n.player + " was kicked from the house of " + house(n.household).name + ". The AI decides for it now.";
       case "covered": return n.bargain ? "You gave no answer in time, and your steward sent your visitor away." : n.war ? "You did not choose a side in time, and your men stayed at home." : n.insult ? "You did not answer the insult in time. Your steward did." : "You did not decide in time. Your steward did.";
       case "ill": return (n.daimyo ? "The daimyo" : who) + " has fallen ill.";
@@ -773,10 +774,17 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       attempts = 0;
       kicking = false;
       if (connected && state?.own && !reply.own) {
-        // He gave it up.
+        // He gave it up, or died without an heir.
         stored.forget(keyOf(reply.world, name));
         secret = null;
         returning = true;
+        const ended = [...reply.news].reverse().find(n => n.kind === "ended" && n.player === name);
+        if (ended) {
+          // Game over: he begins again from the first page, under a name he types anew.
+          el("unclaimed").textContent = "You died without an heir, and the house of " + (ended.kind === "ended" ? ended.house : "") + " is no more. Your game is over. Type a name and take over a household to begin again.";
+          player.value = "";
+          remember("");
+        }
       }
       connected = true;
       document.getElementById("setup")!.hidden = document.getElementById("lan-join")!.hidden = true;

@@ -41,7 +41,7 @@ const parts = (r: EncounterRequest) => r.participants.map(p => [p.household, p.s
 const after = (w: World) => houses.map(h => [head(w, h).honor, head(w, h).swordsmanship]);
 const successors = (w: World) => houses.filter(h => w.households[h].character !== h + "-1");
 /** What everybody is told, by kind, and what only this household is. */
-const told = (w: World, own?: string) => w.news.filter(n => n.round === 1 && (own ? n.private && n.household === own : !n.private)).map(n => n.kind).filter(k => !["acted", "changed"].includes(k));
+const told = (w: World, own?: string) => w.news.filter(n => n.round === 1 && (own ? n.private && n.household === own : !n.private)).map(n => n.kind).filter(k => !["acted", "changed", "ended"].includes(k));  // (a player who dies without an heir: campaign-family.test.ts)
 const step = (r: EncounterRequest) => r.setup.kind === "melee" ? r.setup.mission : r.setup.kind;
 
 for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a player, " + t + ", wakes to " + a + " in his house", () => {

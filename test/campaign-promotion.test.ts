@@ -139,7 +139,8 @@ test("with sixteen players four have castles, and the others serve and can take 
   assert.deepEqual([melee.participants[1].household, melee.participants[1].part, duel.participants[1].controller.by], [lord, "guards", "human"]);
   sound(world);
   assert.deepEqual([gateOf(world, mine[0]), world.holdings["castle-2"].household, office(world, lord).under], ["lord-2", mine[0], "lord-2"]);
-  assert.deepEqual([world.households[lord].player, head(world, mine[0]).troops, world.tier], [ids[lord], 15, 2], "he lost ten men of sixty");
+  // (the old lord fell without an heir: his player's game is over)
+  assert.deepEqual([world.households[lord].player, head(world, mine[0]).troops, world.tier], [undefined, 15, 2], "he lost ten men of sixty");
   resolve(world);
   for (let i = 0; i < 5; i++) round(world);
   sound(world);

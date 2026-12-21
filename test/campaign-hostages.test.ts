@@ -66,7 +66,9 @@ test("a kidnapping: the heir goes first, and the master need not be at home", ()
   assert.deepEqual([step(guarded), parts(guarded), guarded.setup.kind === "melee" && guarded.setup.lord], [8, [[a, "intruder", "human"], [t, "guards", "human"]], undefined]);
   const gaveUp: World = structuredClone(away);
   settle(away, ended(guarded, "defense", { [a]: "fell" }));
-  assert.deepEqual([dead(away), held(away, t), told(away)], [[a], [], ["foiled", "succeeded"]]);
+  assert.deepEqual([dead(away), held(away, t), told(away)], [[a], [], ["foiled", "ended", "succeeded"]]);
+  // (a player's man without an heir ends his game)
+  assert.equal(away.households[a].player, undefined);
   settle(gaveUp, ended(guarded, "assault", { [t]: "surrendered" }));
   assert.deepEqual([held(gaveUp, t).length, head(gaveUp, t).honor], [1, 52], "giving up for the guards is no disgrace");
 });

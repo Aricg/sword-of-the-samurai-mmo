@@ -104,7 +104,7 @@ test("with an ally and a defender: battle, castle, duel, and the reign ends", ()
 test("a failure anywhere costs the aggressor his life, his allies their honor, and serves the lord's men", () => {
   for (const at of [0, 1, 2]) for (const fate of ["survived", "fell", "withdrew", "surrendered"] as Fate[]) {
     if (!at && fate === "fell") continue;
-    const { world, ids } = risen();
+    const { world } = risen();
     choose(world, { "house-2": "assault", "house-3": "defense", "house-4": "away" });
     for (let i = 0; i < at; i++) step(world, "assault");
     step(world, fate === "survived" ? null : "defense", { "house-1": [fate, 0] });
@@ -112,7 +112,8 @@ test("a failure anywhere costs the aggressor his life, his allies their honor, a
     assert.deepEqual(houses.map(h => world.households[h].character), ["house-1-2", "house-2-1", "house-3-1", "house-4-1"], at + fate);
     assert.deepEqual(houses.slice(1).map(h => head(world, h).honor), [28, 64, 60]);
     assert.equal(news(world, "executed").length, +(fate !== "fell"));
-    assert.ok(!world.over && world.households["house-1"].player === ids["house-1"]);
+    // (he dies without an heir, and his player's game is over)
+    assert.ok(!world.over && world.households["house-1"].player === undefined && !Object.values(world.players).some(p => p.name === "P1") && news(world, "ended").length === 1, at + fate);
     resolve(world);
     assert.equal(world.round, 2);
   }
@@ -137,9 +138,10 @@ test("an ally can go on alone, give up or fall without ending it for the others"
   step(other, "assault");
   step(other, "assault", { "house-2": ["fell", 2] });
   assert.deepEqual([warOf(other)!.leader, warOf(other)!.stands["house-2"], other.households["house-2"].character], ["house-1", "away", "house-2-2"]);
-  // Both fall in the duel: the first of the others is lord.
+  // Both fall in the duel: the first of the others is lord. (house-1 and house-2 died without heirs, their players' games are over, and the
+  // first is nobody's: the province goes on as it was.)
   step(other, null, { "house-1": ["fell", 4], lord: ["fell", 4] });
-  assert.deepEqual([other.over, other.tier, other.households["house-1"].character, other.news.filter(n => n.kind === "inherited").length], [false, 2, "house-1-2", 1]);
+  assert.deepEqual([other.over, other.tier, other.households["house-1"].character, other.news.filter(n => n.kind === "inherited").length], [false, 1, "house-1-2", 1]);
 });
 
 test("without allies a defender directs the castle's guards, and AI households take sides of their own", () => {
@@ -183,7 +185,7 @@ test("a defender can meet the usurper himself, at the risk of his life", () => {
   assert.deepEqual([warOf(other)!.stage, warOf(other)!.attempts, warOf(other)!.stands["house-3"], head(other, "house-3").honor, cast(other)], ["melee", 2, "away", 28, ["house-4 guards"]]);
   // He falls, and the usurper goes on to the lord.
   step(world, "assault", { "house-1": ["survived", 1], "house-3": ["fell", 2] });
-  assert.deepEqual([warOf(world)!.stage, warOf(world)!.leader, warOf(world)!.wounded, world.households["house-3"].character, world.households["house-3"].player], ["duel", "house-1", ["house-1"], "house-3-2", ids["house-3"]]);
+  assert.deepEqual([warOf(world)!.stage, warOf(world)!.leader, warOf(world)!.wounded, world.households["house-3"].character, world.households["house-3"].player], ["duel", "house-1", ["house-1"], "house-3-2", undefined]);
   step(world, "defense", { "house-1": ["fell", 4] });
   assert.deepEqual([head(world, "house-2").honor, warOf(world)], [64, undefined]);
   // He holds the castle, or both fall.
@@ -313,8 +315,8 @@ test("battle, castle and duel between two players, with a restart between the st
   await until(() => one.now.phase === "fight", "the duel's beginning");
   one.send({ act: "surrender" });
   await until(() => a.now.round === 1, "the end");
-  assert.ok(["executed", "succeeded"].every(kind => a.now.news.some(n => n.kind === kind && n.household === "house-1")));
-  assert.ok(!a.now.over && !a.now.war && a.now.own!.household === "house-1" && b.now.own!.skills.honor === 64);
+  assert.ok(["executed", "ended", "succeeded"].every(kind => a.now.news.some(n => n.kind === kind && n.household === "house-1")));
+  assert.ok(!a.now.over && !a.now.war && !a.now.own && b.now.own!.skills.honor === 64);
 });
 
 test("a commander who goes away: the AI goes on in the middle of the battle", { skip, timeout: 60000 }, async () => {

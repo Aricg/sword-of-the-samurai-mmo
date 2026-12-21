@@ -66,7 +66,7 @@ test("nobody marries a player who did not ask, and a bride does not wait for eve
   assert.ok(wed > 5, wed + " weddings of the AI's");
 });
 
-test("an heir takes over with part of his father's skills at least, and the house's debts; without one it is a kinsman", () => {
+test("an heir takes over with part of his father's skills at least, and the house's debts; without one the player's game is over and the house is rolled anew", () => {
   const skills = ["honor", "troops", "swordsmanship", "generalship", "land"] as const, after: number[][] = [];
   for (const heir of [son(260), undefined]) {
     const world = createWorld("w", 4, "Kai"), old = { honor: 100, troops: 100, swordsmanship: 100, generalship: 100, land: 100 };
@@ -82,7 +82,10 @@ test("an heir takes over with part of his father's skills at least, and the hous
     const request = nextDuel(world, () => false), [a, b] = request.participants;
     settle(world, { ...request, winner: a.household, participants: [{ household: a.household, character: a.character, fate: "survived", wounds: 0 }, { household: b.household, character: b.character, fate: "fell", wounds: 4 }] });
     const now = head(world, "house-2"), [told] = news(world, "succeeded");
-    assert.deepEqual([now.family, world.households["house-2"].player !== undefined, !!told.heir, told.by], [[], true, !!heir, now.name]);
+    assert.deepEqual([now.family, world.households["house-2"].player !== undefined, !!told.heir, told.by], [[], !!heir, !!heir, now.name]);
+    assert.equal(Object.values(world.players).some(p => p.name === "Bun"), !!heir);
+    const [over] = news(world, "ended") as { player: string; house: string }[];
+    assert.deepEqual(over && [over.player, over.house !== world.households["house-2"].name], heir ? undefined : ["Bun", true]);
     assert.equal(world.ties.some(t => t.from === "house-2" && t.to === "house-3" && t.debt === 9), !!heir);
     assert.equal(now.age, heir ? 260 : 150);
     if (heir) assert.equal(now.name, "Taro");

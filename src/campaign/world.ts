@@ -175,6 +175,8 @@ export type News = { round: number; household: string;
   | { kind: "usurped" }
   /** A kinsman succeeded him, or his own son. */
   | { kind: "succeeded"; by: string; heir?: true }
+  /** A player's man died without an heir: his game is over, and his house, `house`, was dissolved. The household goes on under another name, for the AI. */
+  | { kind: "ended"; player: string; house: string }
   /** He left the house to his heir. */
   | { kind: "retired"; by: string }
   /** The lord, or the daimyo, announces a bride. */

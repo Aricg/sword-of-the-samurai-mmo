@@ -840,11 +840,12 @@ function alter(world: World, household: string, how: (c: Character) => Character
  * RP's share of the father's skills is nearly always less than what a kinsman has, whom RP's player never gets. So here an heir has the better
  * of both in everything, or a son would be a misfortune.
  */
-function successor(world: World, household: string): { id: string; character: Character } {
+function successor(world: World, household: string, anew = false): { id: string; character: Character } {
   const old = head(world, household), { advantage } = world.households[household], heir = heirOf(old);
   const id = household + "-" + (Object.values(world.characters).filter(c => c.household === household).length + 1);
   const random = msRandom(characterSeed(world.seed, id)), at = homeOf(world, household);
-  const rolled = favored(rollCharacter(born(world), random, false), advantage!), c = great(world, household) ? promoted(rolled) : rolled;
+  // (a house begun anew is rolled as the first ones were)
+  const rolled = favored(rollCharacter(born(world), random, anew), advantage!), c = great(world, household) ? promoted(rolled) : rolled;
   if (heir) {
     const his = inherit({ ...skillsOf(old), family: old.family }), best = Object.fromEntries(skills.map(s => [s, Math.max(his[s], c[s])])) as Skills;
     return { id, character: { ...best, name: heir.name, household, age: Math.max(150, heir.age), family: [], temperament: old.temperament, at } };
@@ -857,10 +858,23 @@ function successor(world: World, household: string): { id: string; character: Ch
  * sisters go their own ways. Nothing between a man without an heir and the others outlives him.
  */
 function succeed(world: World, household: string, retires = false) {
-  const old = head(world, household), { character } = world.households[household], heir = heirOf(old), next = successor(world, household), { id } = next;
+  const old = head(world, household), { character, player } = world.households[household], heir = heirOf(old);
+  // A player's man who dies without an heir ends his game: his house is dissolved, and rolled again under a new name for the AI.
+  const ends = !heir && !retires && player !== undefined, next = successor(world, household, ends), { id } = next;
   old.died = world.round;
   world.characters[id] = next.character;
   Object.values(world.offices).find(o => o.holder === character)!.holder = id;
+  if (ends) {
+    const house = world.households[household].name, taken = Object.values(world.households).map(h => h.name);
+    const names = [...families, ...moreFamilies].filter(n => !taken.includes(n)), random = msRandom(characterSeed(world.seed, id + "-house"));
+    tell(world, { kind: "ended", household, player: world.players[player].name, house });
+    if (names.length) world.households[household].name = names[random(names.length)];
+    delete world.households[household].player;
+    delete world.households[household].estate;
+    delete world.households[household].plotted;
+    delete world.households[household].schemed;
+    delete world.players[player];
+  }
   tell(world, { kind: retires ? "retired" : "succeeded", household, by: world.characters[id].name, ...heir && !retires && { heir: true } });
   world.households[household].character = id;
   const estate = world.households[household].estate;

@@ -96,7 +96,7 @@ for (const [c, t] of [["house-1", "house-3"], ["house-3", "house-1"]]) for (cons
   assert.ok(!settle(world, result), "once only");
   assert.deepEqual(world, once);
   assert.equal(head(world, winner).swordsmanship, 74);
-  assert.deepEqual([world.households[loser].character, world.characters[loser + "-1"].died, head(world, loser).age, Object.keys(world.players).length], [loser + "-2", 1, 150, 4]);
+  assert.deepEqual([world.households[loser].character, world.characters[loser + "-1"].died, head(world, loser).age, Object.keys(world.players).length], [loser + "-2", 1, 150, 3]);
   assert.ok(Object.values(world.offices).some(o => o.holder === loser + "-2") && peers(world).length === 4);
   assert.ok(!world.ties.some(x => x.from === loser || x.to === loser), "nothing between them outlives him");
   assert.deepEqual(world.settled.map(s => [s.action, s.winner, s.people.map(p => p.wounds)]), [[1, winner, fallen ? [2, 4] : [4, 1]]]);
@@ -271,10 +271,10 @@ test("the AI goes on for a duellist who went away, and fights for one who never 
   await until(() => !one.now.people[1].player && !one.now.paused, "the AI");
   const again = fighter(room, keys[1]);
   assert.equal(again.now.character, undefined, "it has his part to the end");
-  // He who stands still falls: his house goes on with a kinsman, and he with it.
+  // He who stands still falls without an heir: his game is over, and his house goes on for the AI under another name.
   await until(() => a.now.round === 2, "the end", 60000);
   assert.deepEqual(one.now.result!.participants.map(p => [p.fate, p.wounds]), [["fell", 4], ["survived", 0]]);
-  assert.ok(a.now.own && a.now.news.some(n => n.kind === "succeeded" && n.household === "house-1"));
+  assert.ok(!a.now.own && a.now.news.some(n => n.kind === "ended" && n.household === "house-1") && a.now.news.some(n => n.kind === "succeeded" && n.household === "house-1"));
   assert.equal(b.now.own!.household, "house-2");
 });
 
@@ -289,9 +289,10 @@ test("a player against an AI household, which demands its duel at once", { skip 
   const one = fighter(room, key);
   assert.deepEqual(one.now.people.map(p => [p.household, !!p.player, p.ready]), [["house-1", true, false], ["house-4", false, true]]);
   one.send({ act: "ready" });
-  await until(() => a.now.round === 2, "the AI's victory", 60000);
+  // (his game is over then, and with nobody left to play the round waits)
+  await until(() => a.now.news.some(n => n.kind === "ended" && n.household === "house-1"), "the AI's victory", 60000);
   assert.equal(one.now.result!.participants[0].fate, "fell");
-  assert.ok(a.now.news.some(n => n.kind === "succeeded" && n.household === "house-1"));
+  assert.ok(!a.now.own && a.now.news.some(n => n.kind === "succeeded" && n.household === "house-1"));
 });
 
 test("an insult to somebody away is the AI's to answer, and a duel the host cannot hold changes nothing", async () => {

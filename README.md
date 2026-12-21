@@ -4,30 +4,55 @@
 
 Use Node.js, npm, Emscripten (`emcc`), Make and a C compiler. The build expects two local source snapshots alongside `package.json`, `OpenSamurai/source/` and `TacticalBlocksMk2/` (including `sim.ts`). Git ignores both directories. A fresh clone needs those snapshots before it can build.
 
-The original *Sword of the Samurai* game files are available on the [Internet Archive](https://archive.org/search?query=title%3A%22Sword+of+the+Samurai%22). Extract them into `OpenSamurai-data/` at the repository root. The dev server loads that folder by default. You can select another with `--game DIR`.
+The original *Sword of the Samurai* game files are available on the [Internet Archive](https://archive.org/search?query=title%3A%22Sword+of+the+Samurai%22). Extract them into `OpenSamurai-data/` at the repository root. Both servers load that folder by default. You can select another with `--game DIR`.
+
+From the repository root, install the dependencies and build the game once on the host.
 
 ```sh
 npm ci
 npm run wasm
-npm run dev
 ```
 
-The dev server opens [Career Choices](http://localhost:5173/?play&career). Use `npm run dev -- --no-game` to try the solo folder picker. Solo saves live in the browser's IndexedDB.
+For solo play, run `npm run dev` to open [Career Choices](http://localhost:5173/?play&career). Use `npm run dev -- --no-game` to try the solo folder picker. Solo saves live in the browser's IndexedDB.
 
 ## Play with others
 
-Use a complete game folder on the host. For local play, open two tabs at the address the server prints and append the queries below.
+### Host a campaign on your LAN
+
+Run the same multiplayer server as the VPS. This starts or resumes a local campaign named `friends`.
+
+```sh
+npm run lan -- --campaign friends
+```
+
+Leave the terminal open. Share the address on the last line, for example `http://192.168.1.42:5174/`. Everyone on the same Wi-Fi or wired LAN can open that link in a browser, enter a distinct player name and claim a household. The link opens the campaign directly. Only the host needs the game files.
+
+The VPS runs the server on `127.0.0.1` behind Nginx. At home, the command above selects a private IPv4 address and listens on port `5174`. If it picks a VPN or the wrong adapter, specify your computer’s Wi-Fi or Ethernet address in place of the example IP.
+
+```sh
+npm run lan -- --campaign friends --host 192.168.1.42
+```
+
+**Keep the game on your LAN.** Anyone who can reach the server can join without a code. It uses plain HTTP and WebSocket. Allow TCP port `5174` only from your local network and leave router port forwarding off.
+
+Press **Ctrl+C** to stop. Run the same command again to resume `campaigns/friends.json` on this computer. The VPS has its own separate save. To start another campaign, replace `friends` with a new name.
+
+On macOS, `./app.sh start --lan --campaign friends --no-open` starts the server in the background. Use `./app.sh status --lan` to see the links and `./app.sh stop --lan` to stop it. Stop the LAN server before switching campaigns.
+
+For the multiplayer mode picker, run `npm run lan` without a campaign name.
+
+### Test multiplayer on one computer
+
+Keep the development server on your own computer. Use a complete game folder and open two tabs at the address the server prints. Append the queries below. Static `dist/` files alone cannot host multiplayer.
 
 | Mode | Host command | Pages |
 | --- | --- | --- |
 | Army skirmish | `npm run dev -- --no-open` | `?skirmish=red` and `?skirmish=blue` |
 | Duel or melee | Same server | `?duel=red` and `?duel=blue`, or use `?melee=` with the same colors |
 | Scripted encounter | `npm run dev -- --no-open --encounter castle` | `?encounter=aki` and `?encounter=bun` |
-| Campaign | `npm run dev -- --no-open --campaign friends --province Omi --seed 7` | `?campaign` in each tab, with distinct player names |
+| Campaign | `npm run dev -- --no-open --campaign demo --province Omi --seed 7` | `?campaign` in each tab, with distinct player names |
 
-On a trusted local network, run `npm run lan` or `npm run lan -- --campaign friends`. Share the printed link: there is no join code, so anyone who can reach the address can play, and a bare link lands in the campaign when one is running. Guests need only a browser. The LAN host uses plain HTTP and WebSocket and binds to a private IPv4 address on port 5174 by default. Keep the development server local. Static `dist/` files alone cannot host multiplayer.
-
-On macOS, `./app.sh start --duel` opens both seats in Chrome. Substitute `--melee`, `--skirmish` or `--campaign friends`. Put `--lan` immediately after `start`, `status` or `stop` to manage the LAN server. Choose the campaign or [scripted encounter](scripts/campaign/scenarios.ts) when the server starts.
+On macOS, `./app.sh start --duel` opens both seats in Chrome. Substitute `--melee`, `--skirmish` or `--campaign demo`. Choose the campaign or [scripted encounter](scripts/campaign/scenarios.ts) when the server starts.
 
 ### Controls
 

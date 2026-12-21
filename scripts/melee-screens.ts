@@ -9,6 +9,12 @@ export type MeleeMap = MeleeFrame & {
   views: [number, number];
   /** Of two enemies in a castle: the cells each one knows, 14 rows of 11, 28 pixels wide. */
   seen: [Uint8Array, Uint8Array] | null;
+  /** A village's houses that can be entered: each roof's colour numbers, 0xff where somebody outside stands over it. */
+  roofs?: { x: number; y: number; width: number; height: number; pixels: Uint8Array;
+    /** Its doorways: the cell inside (11 to a row) and the way out, 0 up, 2 right, 4 down, 6 left. */
+    doors: { cell: number; way: number }[] }[];
+  /** The house each player is in, whose roof is open to him, or -1. */
+  inside?: [number, number];
 };
 export const mapPixels = 320 * 400;
 
@@ -27,7 +33,21 @@ export class MeleeScreens {
     for (const [i, rgb] of colours.entries()) palette.set(rgb, (blood + i) * 3);
     this.trail.mark(melee, (x, row, shade) => { map[row * 320 + x] = blood + shade; }, 400);
     const actor = guard ? melee.actors[guard] : undefined;
-    return [this.screen(map, melee, 0), this.screen(map, melee, 1, actor?.visible ? actor : undefined)];
+    // (over the trail: blood in a house is seen from inside it)
+    const roofed = (role: 0 | 1) => {
+      if (!melee.roofs?.some((_, k) => k !== melee.inside?.[role])) return map;
+      const covered = map.slice();
+      for (const [k, { x, y, width, height, pixels: roof }] of melee.roofs.entries()) {
+        if (k === melee.inside?.[role]) continue;
+        for (let row = 0; row < height; row++)
+          for (let column = 0; column < width; column++) {
+            const c = roof[row * width + column];
+            if (c !== 0xff) covered[(y + row) * 320 + x + column] = c;
+          }
+      }
+      return covered;
+    };
+    return [this.screen(roofed(0), melee, 0), this.screen(roofed(1), melee, 1, actor?.visible ? actor : undefined)];
   }
 
   private screen(map: Uint8Array, { views, seen }: MeleeMap, role: 0 | 1, marked?: { x: number; y: number }) {

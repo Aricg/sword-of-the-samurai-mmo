@@ -48,16 +48,25 @@ EM_JS(void, web_melee_end, (const int16_t *s), { Module.onMeleeEnd(HEAP16.slice(
 // all that is drawn), and who is where: never to be sent to the players as it is.
 EM_JS(void, web_melee_frame, (const uint8_t *pixels, const uint8_t *palette, int floor, int paused, int first, int second,
                               const uint8_t *seen, int active, int visible, const uint8_t *xs, const uint8_t *ys,
-                              const uint8_t *wounds), {
+                              const uint8_t *wounds, int houses, const int16_t *rects, const uint8_t *roofs,
+                              int inside0, int inside1), {
   const actors = [];
   for (let i = 0; i < 7; i++)
     actors.push(active & (1 << i) ? {
       x: HEAPU16[(xs >> 1) + i], y: HEAPU16[(ys >> 1) + i],
       wounds: HEAPU8[wounds + i], visible: !!(visible & (1 << i))
     } : null);
+  const list = [];
+  for (let k = 0, at = roofs; k < houses; k++) {
+    const [x, y, width, height, cell0, way0, cell1, way1] = HEAP16.subarray((rects >> 1) + 8 * k, (rects >> 1) + 8 * k + 8);
+    const doors = [[cell0, way0], [cell1, way1]].filter(([cell]) => cell >= 0).map(([cell, way]) => ({ cell, way }));
+    list.push({ x, y, width, height, doors, pixels: HEAPU8.slice(at, at + width * height) });
+    at += width * height;
+  }
   Module.onMeleeFrame(HEAPU8.subarray(pixels, pixels + 128000), HEAPU8.subarray(palette, palette + 768),
     { floor, scroll: 0, paused: !!paused, actors, views: [first, second],
-      seen: seen ? [HEAPU8.slice(seen, seen + 154), HEAPU8.slice(seen + 154, seen + 308)] : null });
+      seen: seen ? [HEAPU8.slice(seen, seen + 154), HEAPU8.slice(seen + 154, seen + 308)] : null,
+      roofs: list, inside: [inside0 - 1, inside1 - 1] });
 });
 
 // Whether anybody looks at the screens: without them a test runs faster.
@@ -611,7 +620,7 @@ static bool knows(int e)
 static bool in_view(int e)
 {
   uint16_t y = word(0x730C + 2 * e), scroll = word(0x50);
-  return y > scroll && y + 8 < scroll + 200 && melee_visible(ds(), e);
+  return y > scroll && y + 8 < scroll + 200 && melee_visible(ds(), e) && melee_houses_see(0, e);
 }
 static bool eligible(int e) { return hunting(e) && in_view(e) && knows(e); }
 
@@ -731,7 +740,7 @@ static int controls(int role, int strike)
   {
     bool other = second && e == SECOND;
     if (!d[0xAE6B + e] || !d[0x734C + e] || d[0x9E18 + e] >= 2 || (!other && d[0x734C + e] == 4)) continue;
-    if (!melee_visible(d, e) || (hide && !v.seen[d[0xAE64 + e]])) continue;
+    if (!melee_visible(d, e) || !melee_houses_see(0, e) || (hide && !v.seen[d[0xAE64 + e]])) continue;
     int y = word(0x730C + 2 * e) - view_of(0);
     if (y < 0 || y >= 200) continue;
     if (other ? !against : mine) v.friends |= (uint8_t)(1 << e);
@@ -822,8 +831,17 @@ void melee_versus_frame(void)
   if (hide)
     for (int role = 0; role < 2; role++)
       for (int c = 0; c < CELLS; c++) known[role][c] = role == owner || seen[role][d[0x3558] % 3][c];
+  // The roofs of the houses, and the one each player is in (his own opens to him): the directed guard's for role 1.
+  static int16_t rects[8 * 24];
+  static uint8_t roofs[320 * 400];
+  int houses = melee_houses_roofs(map, rects, roofs, sizeof roofs), inside[2];
+  for (int role = 0; role < 2; role++)
+  {
+    int e = melee_versus_play == PLAY_GUARDS ? role ? guard : 0 : slot_of(role);
+    inside[role] = e < 0 || (role && melee_versus_play == PLAY_GUARDS && !guard) ? 0 : melee_house_of(e);
+  }
   web_melee_frame(map, asm_dac[0], d[0x3558], !d[0x57], views[0], views[1], hide ? known[0] : NULL, active, visible,
-                  d + 0x72D8, d + 0x730C, d + 0x9E18);
+                  d + 0x72D8, d + 0x730C, d + 0x9E18, houses, rects, roofs, inside[0], inside[1]);
 }
 
 // Nobody left to fight, where that is the end of it (1000:4712).
@@ -856,6 +874,7 @@ int melee_versus_fn(uint32_t addr)
     through = 0;
     return 0;
   }
+  if (melee_houses_fn(addr)) return 1;
   switch (addr)
   {
   case 0x10009F8A:  // the samurai's direction is read

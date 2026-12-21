@@ -25,6 +25,12 @@ int melee_versus_fn(uint32_t addr);     // meleeexe_cheat: 1 when the function i
 void melee_versus_frame(void);          // a frame: the whole map, and what each player sees of it
 bool melee_visible(const uint8_t *ds, int i);  // host.c: the enemy is drawn for the player
 
+// native/melee_houses.c: village houses with doorways, their roofs, and who sees whom through their walls
+int melee_houses_fn(uint32_t addr);     // 1 when the function is skipped
+int melee_house_of(int e);              // 1 + the house the entity is in, 0 for the street
+bool melee_houses_see(int a, int b);    // no house's walls stand between the two entities
+int melee_houses_roofs(const uint8_t *map, int16_t *rects, uint8_t *pixels, int room);  // how many: x, y, width, height, and two doorways (the cell inside, -1 for none, and the way out) each
+
 // native/melee.patch: the program's routines by their offset, called from a hook with its registers kept
 int melee_call(int routine, int a, int b, int c, int d);
 #endif

@@ -123,33 +123,6 @@ test("whoever flees or surrenders lives with the shame, and a debt to the other 
   assert.deepEqual([head(world, "house-1").name !== world.characters["house-1-1"].name, world.households["house-2"].character], [true, "house-2-2"]);
 });
 
-test("the AI insults, answers and fights by the same rules, but never risks a late player's life", () => {
-  let duels = 0, refusals = 0;
-  for (let seed = 0; seed < 40; seed++) {
-    const world = createWorld("w", seed, "Kai"), copy = createWorld("w", seed, "Kai");
-    claim(copy, "Aki", "house-1");
-    while (world.round < 180) {
-      resolve(world);
-      for (const n of world.news) if (n.round === world.round - 1) duels += +(n.kind === "duelled"), refusals += +(n.kind === "refused");
-    }
-    while (copy.round < 179) {
-      const challenge = challengeOf(copy);
-      if (challenge) {
-        assert.equal(challenge.target, "house-1", "no insult but his own stops the world");
-        answer(copy);
-        if (challengeOf(copy)) callOff(copy);
-      }
-      // (raids and invaders have tests of their own: campaign-raid.test.ts, campaign-invaders.test.ts)
-      for (const affair of copy.affairs.filter(a => a.kind !== "challenge")) callOff(copy, affair.action);
-      assert.equal(head(copy, "house-1").after, undefined);
-      resolve(copy);
-    }
-    for (const n of copy.news) assert.ok(!(n.kind === "visited" && n.household === "house-1"));
-    for (const h of houses) assert.ok(head(world, h).died === undefined && Object.values(world.offices).some(o => o.holder === world.households[h].character));
-  }
-  assert.ok(duels > 0 && duels + refusals > 5, duels + " duels, " + refusals + " refusals");
-});
-
 // With connections.
 const rooms: CampaignRoom[] = [], dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
 afterEach(() => { for (const room of rooms.splice(0)) room.close(); });

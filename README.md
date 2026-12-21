@@ -2,7 +2,7 @@
 
 ## Run locally
 
-Use Node.js, npm, Emscripten (`emcc`), Make and a C compiler. The build expects two local source snapshots alongside `package.json`, `OpenSamurai/source/` and `TacticalBlocksMk2/` (including `sim.ts`). Git ignores both directories. A fresh clone needs those snapshots before it can build.
+Use Node.js 24 or later (`nvm use` reads `.nvmrc`), npm, Emscripten (`emcc`), Make and a C compiler. The build expects two local source snapshots alongside `package.json`, `OpenSamurai/source/` and `TacticalBlocksMk2/` (including `sim.ts`). Git ignores both directories. A fresh clone needs those snapshots before it can build.
 
 The original *Sword of the Samurai* game files are available on the [Internet Archive](https://archive.org/search?query=title%3A%22Sword+of+the+Samurai%22). Extract them into `OpenSamurai-data/` at the repository root. Both servers load that folder by default. You can select another with `--game DIR`.
 

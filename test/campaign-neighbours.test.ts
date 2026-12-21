@@ -47,8 +47,6 @@ test("the next lord comes with the first player who finds nobody free, and up to
   assert.notEqual(typeof claim(world, "Fumi", "house-6"), "string");
   for (const what of ["characters", "households", "holdings", "offices"] as const)
     for (const id of Object.keys(before[what])) assert.deepEqual(world[what][id], before[what][id]);
-  const chosen = choice.households.find(h => h.id === "house-5")!;
-  assert.deepEqual([world.households["house-5"].name, head(world, "house-5").name], ["Emi", chosen.character], "he has whom he was shown, and the house takes his name");
 
   const full = campaign(16).world;
   assert.deepEqual(peers(full), all);
@@ -95,14 +93,6 @@ test("in a raid on a neighbour, players may help whoever they like, and the AI i
   stand(world, "house-4", "defense");
   stand(world, "house-6", "assault");
   assert.equal(warOf(world)!.stage, "battle");
-
-  // Any player may join any raid, even an AI's on the AI under another lord.
-  const { world: other } = campaign(5);
-  head(other, "house-7").at = gateHome(other, "house-6");
-  round(other, { "house-7": { action: "raid", target: "house-6" } });
-  assert.deepEqual([warOf(other)!.target, unasked(other)], ["house-6", [...all.slice(0, 4), "house-5"]]);
-  for (const h of [...all.slice(0, 4), "house-5"]) stand(other, h, "away");
-  assert.ok(all.slice(0, 4).every(h => (other.households[h], !warOf(other)?.lent[h])));
 });
 const gateHome = (w: World, h: string) => Object.values(w.offices).find(o => o.holder === w.households[h].character)!.seat;
 

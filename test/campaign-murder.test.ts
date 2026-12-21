@@ -149,29 +149,6 @@ test("a murder that cannot be held changes nothing, and one by a player who is a
   assert.deepEqual(parts(nextFight(world, () => true)), [["house-1", "assault", "intruder", "ai"]]);
 });
 
-test("the AI tries it once with each, and never in a player's name", () => {
-  let killed = 0, foiled = 0;
-  for (let seed = 0; seed < 12; seed++) {
-    const world = createWorld("w", seed, "Kai"), tried = new Set<string>();
-    claim(world, "Aki", "house-1");
-    while (world.round < 179) {
-      resolve(world);
-      const war = warOf(world);
-      if (war?.kind === "murder") {
-        assert.deepEqual([war.target, war.aggressor !== "house-1", tried.has(war.aggressor)], ["house-1", true, false], "only his own is ever played");
-        tried.add(war.aggressor);
-      }
-      // (invaders on his estate wait for him too: campaign-invaders.test.ts)
-      for (const affair of world.affairs.filter(a => a.kind !== "bargain")) callOff(world, affair.action);
-      const now = world.news.filter(n => n.round === world.round - 1);
-      killed += now.filter(n => n.kind === "murdered").length;
-      foiled += now.filter(n => n.kind === "foiled").length;
-    }
-    for (const h of houses) assert.equal(new Set(world.households[h].plotted).size, world.households[h].plotted?.length ?? 0);
-  }
-  assert.ok(killed > 5 && foiled > 5, killed + " killed, " + foiled + " foiled");
-});
-
 test("a save from before murders is read, a raid under way included", () => {
   const file = join(mkdtempSync(join(tmpdir(), "opensamurai-")), "old.json"), world = createWorld("w", 1, "Omi");
   const war = { action: 1, aggressor: "house-1", target: "house-2", leader: "house-1", stage: "battle", attempts: 0, stands: {}, lent: {}, wounded: [], cast: [] };

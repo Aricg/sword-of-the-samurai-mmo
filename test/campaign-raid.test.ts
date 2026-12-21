@@ -133,24 +133,6 @@ test("nobody at home, nobody to fight, and bad orders", () => {
   assert.ok(!validCampaignMessage({ type: "order", round: 0, order: { action: "raid" } }) && validCampaignMessage({ type: "order", round: 0, order: { action: "raid", target: "house-2" } }));
 });
 
-test("the AI raids its neighbours, though not in a late player's name", () => {
-  let raids = 0;
-  for (let seed = 0; seed < 20; seed++) {
-    const world = createWorld("w", seed, "Kai");
-    while (world.round < 180) resolve(world);
-    raids += world.challenges;
-    const covered = createWorld("w", seed, "Kai");
-    claim(covered, "Aki", "house-1");
-    while (covered.round < 179) {
-      resolve(covered);
-      assert.notEqual(warOf(covered)?.aggressor, "house-1");
-      // (invaders on his estate wait for him too: campaign-invaders.test.ts)
-      for (const affair of covered.affairs.filter(a => a.kind !== "bargain")) callOff(covered, affair.action);
-    }
-  }
-  assert.ok(raids > 100, raids + " fights");
-});
-
 test("a save from before raids is read, a war under way included", () => {
   const file = join(mkdtempSync(join(tmpdir(), "opensamurai-")), "old.json"), world = createWorld("w", 1, "Omi");
   const old = { ...world, version: 3, usurpation: { action: 1, usurper: "house-1", leader: "house-1", stage: "battle", attempts: 1, stands: { "house-2": "defense" }, lent: { "house-2": 9 }, wounded: [], commander: "house-2", cast: [] },

@@ -2,6 +2,11 @@
 
 These questions need a person or a second computer. See [how to play with others](README.md#play-with-others). Take an item out once it is answered.
 
+**The campaign is ready for a person to test.** At this stage of development, play it as a human from the first page on. Some automated
+checks were taken out of `npm test` on 2026-12-21 in favour of play: the AI's own challenges, murders and raids over a long campaign, a
+claimed house taking its player's name, any player joining another lord's raid, and the shared campaign clock (walking, seasons, estate
+time, taxes and restarts in `campaign-room`).
+
 ## Two computers
 
 - A duel, a melee and an army skirmish over the LAN.

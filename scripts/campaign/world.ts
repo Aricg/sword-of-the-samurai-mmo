@@ -2,10 +2,10 @@
 // of connections, clocks or files (campaign-room.ts, save.ts), and all its chance comes from the world's seed.
 import { createHash, randomBytes } from "node:crypto";
 import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
-import { actions, advantages, balanced, tasks, terms, warSteps, type Abduction, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
+import { actions, advantages, balanced, campaigns, deeds, errandOf, tasks, terms, warSteps, type Abduction, type Errand, type Quest, type Request, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
 import { canStep, duration, exitAt, gateAt, near, seatOf, terrain, type Roads } from "../../src/campaign/travel.ts";
-import { assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
+import { castleLand, deedSwordsman, enemyGeneralship, enemyTroops, questChance, questFavor, questHonor, questMissions, assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
   reignLength, rollCharacter, rollEvery, score, shamed, strangerSkill, takesBack, takesSide, taught, tempted, wedded, worth, type Ties } from "./rules.ts";
 
 /**
@@ -396,6 +396,9 @@ export function open(world: World, household: string, order: Order, round = worl
   // (a lord who is a player rides out like the others, and is safe while he does)
   if (order.action === "usurp") return lord !== household && c.at === castle && head(world, lord).at === castle && !head(world, lord).walk;
   if (order.action === "visit" && order.target === lord) return lord !== household && c.at !== castle;
+  // (a campaign takes his men)
+  if (order.action === "deed" || order.action === "campaign")
+    return c.at === (isLord(world, household) ? homeOf(world, household) : castle) && !!requestFor(world, household, order.action) && (order.action === "deed" || c.troops > 0);
   if ("target" in order) {
     if (!rivals(world, household, order.target)) return false;
     // (his family is there whether he is or not)
@@ -549,6 +552,7 @@ function act(world: World, household: string, order?: Order, roads?: Roads) {
     return tell(world, { kind: "courted", household, private: true });
   }
   if (order.action === "retire") return succeed(world, household, true);
+  if (order.action === "deed" || order.action === "campaign") return serve(world, household, order.action);
   work(world, household, order.action);
 }
 /** `share`: how much of a task's gain the estate earned, when it was not all of it. */
@@ -732,7 +736,7 @@ export function callOff(world: World, action?: number) {
   const affair = affairOf(world, action)!;
   if (affair.kind === "bargain") return close(world, affair);
   if (affair.kind === "encounter") {
-    for (const household of affair.people) tell(world, { kind: "met", household, foe: affair.foe, end: null, private: true });
+    for (const household of affair.people) tell(world, affair.quest ? { kind: "served", household, quest: affair.quest, end: null, private: true } : { kind: "met", household, foe: affair.foe, end: null, private: true });
     return close(world, affair);
   }
   if (affair.kind !== "challenge") {
@@ -753,6 +757,7 @@ function strangerName(world: World, { action, foe, step }: Encounter) {
 }
 /** Against a gang both go in, and one of them fights their leader. */
 function nextMeeting(world: World, encounter: Encounter, ai: (player: string) => boolean): EncounterRequest {
+  if (encounter.quest) return nextQuest(world, encounter, ai);
   const { action, foe, people, stage, step, wounded } = encounter, [first] = people;
   const participants = (stage === "melee" ? people : [first]).map((household): Participant => {
     const { name, character, player } = world.households[household];
@@ -773,6 +778,7 @@ function nextMeeting(world: World, encounter: Encounter, ai: (player: string) =>
  * teaches as a duel does (23BB:0008, 23BB:019E).
  */
 function settleMeeting(world: World, encounter: Encounter, result: Parameters<typeof settle>[1]): boolean {
+  if (encounter.quest) return settleQuest(world, encounter, result);
   const { action, foe, people, stage, step, attempts, gains } = encounter, own = result.participants.filter(p => p.household !== "stranger"), won = result.winner === "travellers";
   if (stage === "choose" || result.world !== world.id || result.action !== String(action) || result.encounter !== "road" || result.step !== step || result.attempt !== attempts - 1 ||
       !own.length || own.some(p => !people.includes(p.household) || world.households[p.household].character !== p.character)) return false;
@@ -813,6 +819,107 @@ function settleMeeting(world: World, encounter: Encounter, result: Parameters<ty
   }
   return true;
 }
+/** What the lord asks of him and his peers now, and who is at each. */
+const requestsFor = (world: World, household: string) => (world.requests ?? []).filter(r => r.court === courtOf(world, household));
+const takenBy = (world: World, { court, quest }: Request) =>
+  world.affairs.find((a): a is Encounter => a.kind === "encounter" && a.quest === quest && courtOf(world, a.people[0]) === court)?.people[0];
+/** The request of that kind that nobody is at. */
+const requestFor = (world: World, household: string, errand: Errand) => requestsFor(world, household).find(r => errandOf(r.quest) === errand && !takenBy(world, r));
+/** What doing it brings him, his lord's favour aside. */
+const rewarded = (c: Character, quest: Quest) => {
+  const after = honored(c, questHonor(c, errandOf(quest) === "campaign"));
+  return quest === "castle" ? enriched(after, castleLand) : after;
+};
+/** For whom the news is, when the lord or the daimyo asks. */
+const courtier = (world: World, court: string) => court === "daimyo" ? lords(world)[0] : world.characters[world.offices[court].holder].household;
+/** He takes it up: nobody else can while he is at it. A bold deed is fought alone, a campaign with his own army. */
+function serve(world: World, household: string, errand: Errand) {
+  const { quest } = requestFor(world, household, errand)!, c = head(world, household);
+  const foe = ({ bandits: "bandits", swordsman: "swordsman", hostage: "kidnappers", ronin: "ronin", assassin: "ninja" } as Record<Quest, Foe>)[quest] ?? "bandits";
+  world.affairs.push({ kind: "encounter", action: ++world.challenges, foe, quest, people: [household], step: 0, attempts: 0, wounded: [], cast: [],
+    stage: errand === "campaign" ? "battle" : quest === "swordsman" ? "duel" : "melee", gains: { [household]: questHonor(c, errand === "campaign") } });
+}
+const questObjectives: Record<Quest, string> = { bandits: "drive the bandits from the villages", swordsman: "meet the swordsman", hostage: "free the peasants’ hostage", ronin: "drive off the ronin",
+  assassin: "find the assassin in the castle", castle: "take the enemy castle", pass: "clear the pass", invasion: "destroy the invasion force", monks: "defeat the warrior-monks" };
+const enemyNames: Partial<Record<Quest, string>> = { castle: "The enemy castle’s garrison", pass: "The enemy in the pass", invasion: "The invasion force", monks: "The warrior-monks" };
+function nextQuest(world: World, encounter: Encounter, ai: (player: string) => boolean): EncounterRequest {
+  const { action, quest, people: [household], stage, step } = encounter, c = head(world, household), seed = stepSeed(world.seed, action, step);
+  const { name, character, player } = world.households[household];
+  const own: Participant = { household, character, name: name + " " + c.name, side: "travellers", part: stage === "battle" ? "commander" : "fighter",
+    controller: player && !ai(player) ? { by: "human", player } : { by: "ai" } };
+  const participants = [own];
+  let setup: EncounterRequest["setup"];
+  if (stage === "battle") {
+    const troops = c.troops, rank = great(world, household) ? 2 : 1;
+    participants.push({ household: "enemy", character: "enemy", name: enemyNames[quest!]!, side: "enemy", part: "commander", controller: { by: "ai" } });
+    setup = { kind: "battle", attacker: quest === "invasion" ? "enemy" : "travellers", castle: quest === "castle", rank,
+      commanders: { [character]: { generalship: c.generalship }, enemy: { generalship: enemyGeneralship } },
+      forces: [{ owner: household, side: "travellers", troops }, { owner: "enemy", side: "enemy", troops: enemyTroops(troops, msRandom(seed)) }],
+      ...quest === "monks" && { irregulars: ["enemy"] } };
+  } else if (stage === "duel") {
+    participants.push({ household: "stranger", character: "stranger", name: strangerName(world, encounter), side: "strangers", part: "fighter", controller: { by: "ai" } });
+    setup = { kind: "duel", background: 2, fighters: { [character]: { swordsmanship: c.swordsmanship, temperament: c.temperament }, stranger: { swordsmanship: deedSwordsman } } };
+  } else setup = { kind: "melee", mission: questMissions[quest as keyof typeof questMissions], difficulty: 1 };
+  encounter.cast = participants.filter(p => p.controller.by === "human").map(p => p.household);
+  return { world: world.id, action: String(action), encounter: "request", step, attempt: encounter.attempts++, seed, objective: questObjectives[quest!], participants, setup };
+}
+/**
+ * Whoever falls is dead, and whoever leaves is disgraced, as on the road. A commander who leads his army off the field is too, as in a raid. If he does
+ * not win the request stays open, for him or another. If he does, the lord favours him over his other samurai.
+ */
+function settleQuest(world: World, encounter: Encounter, result: Parameters<typeof settle>[1]): boolean {
+  const { action, quest, people: [household], stage, step, attempts } = encounter, own = result.participants.find(p => p.household === household);
+  if (result.world !== world.id || result.action !== String(action) || result.encounter !== "request" || result.step !== step || result.attempt !== attempts - 1 ||
+      !own || world.households[household].character !== own.character) return false;
+  world.settled.push({ action, step, round: world.round, attempt: result.attempt, winner: result.winner, people: result.participants.map(({ character, fate, wounds }) => ({ character, fate, wounds })) });
+  const won = result.winner === "travellers", request = requestsFor(world, household).find(r => r.quest === quest)!;
+  close(world, encounter);
+  if (own.fate === "fell") {
+    tell(world, { kind: "served", household, quest: quest!, end: "fell" });
+    return succeed(world, household), true;
+  }
+  if (stage === "battle") alter(world, household, c => bereft(commanded(c, won), result.forces?.find(f => f.owner === household)?.lost ?? 0));
+  else if (won) alter(world, household, c => taught(c, duelLesson));
+  if (own.fate !== "survived") {
+    if (stage !== "battle") alter(world, household, c => taught(c, -duelLesson));
+    alter(world, household, c => shamed(c, flightCost));
+    return tell(world, { kind: "served", household, quest: quest!, end: "fled" }), true;
+  }
+  if (!won) return tell(world, { kind: "served", household, quest: quest!, end: stage === "battle" && result.winner ? "lost" : null, private: stage !== "battle" || !result.winner }), true;
+  const before = head(world, household);
+  alter(world, household, c => rewarded(c, quest!));
+  const after = head(world, household);
+  for (const peer of peers(world, household)) if (peer !== household && courtOf(world, peer) === request.court) shift(world, "favor", household, peer, questFavor);
+  world.requests = world.requests!.filter(r => r !== request);
+  tell(world, { kind: "served", household, quest: quest!, end: "won", honor: after.honor - before.honor, ...after.land !== before.land && { land: after.land - before.land } });
+  return true;
+}
+/**
+ * Now and then the lord, or the daimyo, asks for a bold deed or a campaign, as long as he has none of that kind to be done. What nobody did in time is
+ * forgotten. RP's chances are not known yet (see `questChance`).
+ */
+function petition(world: World) {
+  const requests = world.requests ??= [], courts = [...new Set(peers(world).map(h => courtOf(world, h)))];
+  for (const r of [...requests]) {
+    if (world.round + 1 < r.until || takenBy(world, r)) continue;
+    requests.splice(requests.indexOf(r), 1);
+    if (courts.includes(r.court)) tell(world, { kind: "forgotten", household: courtier(world, r.court), quest: r.quest, ...r.court === "daimyo" && { daimyo: true } });
+  }
+  for (const court of courts) {
+    const random = msRandom(characterSeed(world.seed, court + " request " + world.round));
+    for (const errand of ["deed", "campaign"] as const) {
+      if (requests.some(r => r.court === court && errandOf(r.quest) === errand)) continue;
+      for (let i = 0; i < turns; i++) {
+        if (random(64) >= questChance[errand]) continue;
+        const all = errand === "deed" ? deeds : campaigns, quest = all[random(all.length)];
+        requests.push({ court, quest, until: world.round + 1 + questRounds });
+        tell(world, { kind: "asked", household: courtier(world, court), quest, ...court === "daimyo" && { daimyo: true } });
+        break;
+      }
+    }
+  }
+}
+const questRounds = 8;
 const debtOf = (world: World, debtor: string, creditor: string) => world.ties.find(t => t.from === creditor && t.to === debtor)?.debt ?? 0;
 /** Whoever attacks the other, neither owes him anything any more. */
 function quits(world: World, a: string, b: string) {
@@ -1432,6 +1539,7 @@ function homeLife(world: World) {
 /** The round is over. */
 function pass(world: World) {
   homeLife(world);
+  petition(world);
   const lasted = castles(world).map(o => reignSince(world, o.began)), playing = new Set(peers(world));
   delete world.resolving;
   for (let i = 0; i < turns; i++) for (const c of Object.values(world.characters)) {
@@ -1517,9 +1625,11 @@ export function view(world: World, player: string | undefined, here: (player: st
     his.forEach((h, i) => { ranks[h] = i === first ? 1 : standing[i] + +(first >= 0 && standing[i] < standing[first]); });
   }
   const served = own ? lordOf(world, own) : lords(world)[0], realm = lords(world).map(id => ({ id, name: world.households[id].name + " " + head(world, id).name,
-    seat: world.holdings[homeOf(world, id)].name, gate: gateOf(world, id), men: measured(world, id, 1).troops }));
+    seat: world.holdings[homeOf(world, id)].name, gate: gateOf(world, id), men: measured(world, id, 1).troops,
+    clan: world.clans[officeOf(world, id).clan]?.name ?? "", look: lookOf(id) }));
   /** What goes on from day to day among another lord's samurai is no news here. */
-  const heard = (n: News) => !["acted", "visited", "returned", "met", "ill", "worse", "bride", "wed", "born"].includes(n.kind) || n.household === own || ("daimyo" in n && n.daimyo && (n.kind !== "bride" || !own || isLord(world, own))) ||
+  const heard = (n: News) => !["acted", "visited", "returned", "met", "ill", "worse", "bride", "wed", "born", "asked", "forgotten", "served"].includes(n.kind) || n.household === own ||
+    ("daimyo" in n && n.daimyo && (!["bride", "asked", "forgotten"].includes(n.kind) || !own || isLord(world, own))) ||
     (officeOf(world, n.household) && (lordOf(world, n.household) === served || (own && peers(world, own).includes(n.household)))) || (n.kind === "visited" && n.to === own);
   const where = own ? whereabouts(world, own) : world.province;
   const c = own ? head(world, own) : undefined, affair = concerning(world, own || undefined);
@@ -1527,13 +1637,14 @@ export function view(world: World, player: string | undefined, here: (player: st
   const fighting = own && affair && fights(affair, own) && !queued(affair.action);
   const bride = own ? world.brides.find(b => b.court === courtOf(world, own) && !c!.family.some(r => r.kind === "wife")) : undefined;
   /** Everything he can do, with what it would change. */
-  const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" }, { action: "usurp" }, { action: "court" }, { action: "retire" }, ...houses.includes(served) ? [] : [{ action: "visit" as const, target: served }],
+  const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" }, { action: "usurp" }, { action: "court" }, { action: "retire" }, { action: "deed" }, { action: "campaign" }, ...houses.includes(served) ? [] : [{ action: "visit" as const, target: served }],
     ...(["visit", "challenge", "raid", "assassinate", "kidnap", "rescue", ...terms] as const).flatMap(action => houses.map(target => ({ action, target })))];
   const options = (own: string, c: Character) => orders.flatMap((order): NonNullable<CampaignView["own"]>["options"] => {
     if (!offered(world, own, order, roads)) return [];
     if (order.action === "visit" || order.action === "home" || order.action === "usurp") return [{ order, change: {} }];
     if (order.action === "court") return [{ order, change: change(c, wedded(c, bride!, { name: "", kind: "wife", age: 150 })) }];
     if (order.action === "retire") return [{ order, change: change(c, successor(world, own).character) }];
+    if (order.action === "deed" || order.action === "campaign") return [{ order, change: change(c, rewarded(c, requestFor(world, own, order.action)!.quest)) }];
     if (!("target" in order)) return [{ order, change: change(c, perform(c, order.action)!) }];
     const debt = debtOf(world, own, order.target);
     if (order.action === "assassinate") return [{ order, change: change(c, shamed(c, murderShame)) }];
@@ -1549,7 +1660,7 @@ export function view(world: World, player: string | undefined, here: (player: st
   });
   // What is done by night is known to those in the house only: the others learn that something is going on there, which they wait for, and not what.
   const told = (a: Affair): AffairView => {
-    if (a.kind === "encounter") return { encounter: { action: a.action, foe: a.foe, people: a.people, stage: a.stage, ...queued(a.action) && { queued: true as const } } };
+    if (a.kind === "encounter") return { encounter: { action: a.action, foe: a.foe, people: a.people, stage: a.stage, ...a.quest && { quest: a.quest }, ...queued(a.action) && { queued: true as const } } };
     const { action, target } = a, wait = queued(action) && { queued: true as const };
     if (a.kind === "challenge") return { challenge: { action, challenger: a.challenger, target, stage: a.stage, ...wait } };
     if (a.kind === "bargain") return { bargain: { action, target, ...own && reserved(world, a).includes(own) && { aggressor: a.aggressor, what: a.what } } };
@@ -1585,6 +1696,7 @@ export function view(world: World, player: string | undefined, here: (player: st
       ...world.households[own].estate && { estate: { ...world.households[own].estate!, home: inHouse(world, own), decreeUsed: world.households[own].decree === world.round, yields: yields(c) } },
       hostages: houses.flatMap(household => head(world, household).family.filter(r => r.held === own).map(r => ({ ...kin(r), household, worth: hostageWorth(r) }))),
       ...bride && { bride: { honor: bride.honor, dowry: bride.dowry, rounds: bride.until - world.round } },
+      requests: requestsFor(world, own).map(r => ({ quest: r.quest, rounds: r.until - world.round, by: takenBy(world, r), gain: change(c, rewarded(c, r.quest)) })),
       ...roads && { canWalk: canWalk(world, own) },
       options: options(own, c), stakes: { flight: flightCost, lesson: duelLesson },
       insulted: challenge?.stage === "answer" && challenge.target === own

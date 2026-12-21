@@ -408,6 +408,19 @@ export const duelGrounds: Partial<Record<Foe, 0 | 1 | 2>> = { pirates: 2, swords
 export const strangerSkill = (lord: boolean, bout: number) => (lord ? 80 : 64) + 16 * bout;
 /** The honour of beating them. RP takes the difference for a number without a sign, so that the best swordsmen gain the most. Kept. */
 export const foeHonor = (c: Standing, foe: Foe) => (c.swordsmanship > 102 ? 12 : clamp((102 - c.swordsmanship >> 4) + 16, 12, 24) >> 1) * (foe === "brothers" ? 2 : 1);
+/**
+ * What the lord asks for. The bold deed's swordsman is RP's of Katana (DS:05FC), and its honour is the same as a road duel's. When RP's lord asks,
+ * how often and what a campaign brings are not read from it yet: here a bold deed is asked for in about one round of eleven and a campaign in one of sixteen,
+ * either is to be had for eight rounds, a campaign brings twice a deed's honour, an enemy castle land besides, and either the lord's favour over his other samurai.
+ */
+export const deedSwordsman = 102, questChance = { deed: 3, campaign: 2 }, castleLand = 8, questFavor = 8;
+export const questHonor = (c: Standing, campaign: boolean) => foeHonor(c, "swordsman") * (campaign ? 2 : 1);
+/** RP's enemy general in its battle types 0-3 and 7: 16 × difficulty + 32, for Katana. */
+export const enemyGeneralship = 64;
+/** His army is about as large as the one sent against it: three to five quarters of it. */
+export const enemyTroops = (troops: number, random: (n: number) => number) => Math.max(8, (troops * (3 + random(3))) >> 2);
+/** The melee for a bold deed: the peasants' hostage in the outpost of Ishiyama Hongan-ji, ronin in the gamblers' fight, the assassin in the lord's castle. (*reading*) */
+export const questMissions = { bandits: 0x12, hostage: 0x1a, ronin: 0x1b, assassin: 0x05 } as const;
 /** The AI thinks more of training than it brings while its skill is low. */
 function foresee(c: Rival, action: Action): Rival | undefined {
   const after = perform(c, action), skill = action === "kenjutsu" ? "swordsmanship" : action === "drill" ? "generalship" : undefined;

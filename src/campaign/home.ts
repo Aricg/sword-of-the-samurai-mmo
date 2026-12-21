@@ -3,7 +3,7 @@ import "./home.css";
 import { joinEncounter } from "./client.ts";
 import { overworld, type Scene } from "./overworld.ts";
 import type { EncounterState } from "./protocol.ts";
-import { allocate, balanced, campaignFightPath, campaignPath, foes, sameOrder, speeds, tasks, type Action, type Effort, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Kin, type News, type Order, type Person, type Skills, type Stand } from "./world.ts";
+import { allocate, balanced, campaignFightPath, campaignPath, foes, sameOrder, speeds, tasks, type Action, type Effort, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Kin, type News, type Order, type Person, type Quest, type Skills, type Stand, errandOf } from "./world.ts";
 
 const el = (id: string) => document.getElementById("campaign-" + id)!;
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = "", ...children: Node[]) {
@@ -17,6 +17,20 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", classNam
 const labels: Record<Exclude<Action, "rest">, string> = { recruit: "Recruit men", kenjutsu: "Practice kenjutsu", drill: "Drill your army",
   give: "Give land to the peasants", rents: "Raise taxes" };
 const closed = { give: "too little land", rents: "not possible now" };
+/** What the lord asks, in RP's words on its status screen, the order that takes it up, and what was done, for the news. */
+const quests: Record<Quest, [asked: string, order: string, done: string]> = {
+  bandits: ["Bandits are robbing villages near the lord’s castle.", "Drive off the bandits", "drove the bandits from the villages"],
+  swordsman: ["At your lord’s castle, a swordsman craves a duel.", "Meet the swordsman", "beat the swordsman who craved a duel"],
+  hostage: ["Peasants near your lord’s castle hold a hostage.", "Free the peasants’ hostage", "freed the peasants’ hostage"],
+  ronin: ["Ronin are menacing travelers near the lord’s castle.", "Drive off the ronin", "drove off the ronin"],
+  assassin: ["An assassin has been cornered in your lord’s castle.", "Hunt down the assassin", "caught the assassin in the castle"],
+  castle: ["The lord would like an enemy castle taken.", "Take the enemy castle", "took an enemy castle"],
+  pass: ["The lord wants the enemy cleared from the pass.", "Clear the pass", "cleared the enemy from the pass"],
+  invasion: ["The lord wants the enemy invasion force destroyed.", "Destroy the invasion force", "destroyed the enemy invasion force"],
+  monks: ["Your lord wants the warrior-monks army defeated.", "Defeat the warrior-monks", "defeated the warrior-monks"],
+};
+/** RP's words, for one whom the daimyo asks. */
+const askedBy = (quest: Quest, daimyo: boolean) => daimyo ? quests[quest][0].replace(/[Yy]our lord’s|the lord’s/g, "the daimyo’s").replace(/^(The|Your) lord/, "The daimyo") : quests[quest][0];
 /** Whom he meets, after RP's own windows (0xF1 to 0xFA): how it begins, what fighting them means, and what they are called in the news. */
 const meetings: Record<Foe, [title: string, deed: string, name: string]> = {
   thieves: ["Thieves on the road show you no respect", "Draw your sword in the defense of honor", "a band of thieves"],
@@ -58,7 +72,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   });
 
   /** What his part of the page shows: what he can do, his family, or who is held where. */
-  const tabs = ["orders", "family", "hostages"] as const;
+  const tabs = ["orders", "family", "hostages", "lord"] as const;
   let shown: typeof tabs[number] = "orders";
   function turnTo(tab: typeof shown, focus = false) {
     shown = tab;
@@ -195,6 +209,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const bride = own!.bride, suit = option({ action: "court" }), heir = own!.family.find(r => r.heir), leave = option({ action: "retire" });
     if (bride && suit) rows.push({ order: suit.order, label: "Ask for the bride’s hand", detail: "if nobody of higher rank does: " + changes(suit.change) });
     if (heir && leave) rows.push({ order: leave.order, label: "Leave the house to " + heir.name, detail: changes(leave.change) });
+    for (const request of own!.requests) {
+      const errand = errandOf(request.quest), o = option({ action: errand });
+      if (o) rows.push({ order: o.order, label: quests[request.quest][1], detail: (errand === "campaign" ? "your men in battle" : "your life") + ": " + (changes(o.change) || "the lord’s favor") });
+    }
     const others = households.filter(h => h !== mine);
     for (const h of others) {
       const o = option({ action: "challenge", target: h.id });
@@ -412,6 +430,12 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
           : "You left " + him + "’s house in the night without a hostage."
         : n.victim ? him[0].toUpperCase() + him.slice(1) + " came at night to murder you, and you lived through it. Only the two of you know."
         : "You left " + him + "’s house in the night, and he lives. Nobody else knows you were there.";
+      case "asked": return askedBy(n.quest, !!n.daimyo);
+      case "forgotten": return (n.daimyo ? "The daimyo" : "Lord " + lord.name) + " no longer asks for it: " + askedBy(n.quest, !!n.daimyo)[0].toLowerCase() + askedBy(n.quest, !!n.daimyo).slice(1);
+      case "served": return n.end === "won" ? who + " " + quests[n.quest][2] + (n.honor || n.land ? ", as was asked" + (mine(n.household) ? ": " + changes({ honor: n.honor, land: n.land }) + "." : ".") : ".")
+        : n.end === null ? "You never finished what the lord asked: " + quests[n.quest][1].toLowerCase() + "."
+        : n.end === "lost" ? (who === "You" ? "Your" : who + "’s") + " army was beaten, sent to " + quests[n.quest][1].toLowerCase() + "."
+        : who + (n.end === "fell" ? " fell trying to " : " gave up trying to ") + quests[n.quest][1].toLowerCase() + ".";
       case "met": return n.end === null ? "Your fight with " + meetings[n.foe][2] + " was never finished."
         : who + { won: " overcame ", fell: " fell in a fight with ", fled: " ran away from " }[n.end] + meetings[n.foe][2] + (n.end === "won" ? " on the way." : ".");
       case "executed": return who + " paid for it with " + (who === "You" ? "your" : "his") + " life.";
@@ -439,6 +463,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const first = n.household === me.id, second = "whom" in n && n.whom?.household === me.id;
     switch (n.kind) {
       case "met": return !first ? undefined : n.end === "won" ? 0x37 : n.end === "fell" ? 0x3d : undefined;
+      case "served": return !first ? undefined : n.end === "fell" ? 0x3d : errandOf(n.quest) === "campaign" ? n.end === "won" ? 0x4b : n.end === "lost" ? 0x4c : undefined : n.end === "won" ? 0x37 : undefined;
       case "duelled": {
         const fate = n.fates[first ? 0 : 1];
         return !first && !second ? undefined : fate === "fell" ? 0x3d : n.won !== null && n.won === first ? 0x37 : undefined;
@@ -485,6 +510,11 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   }
   /** How far an affair is. `left`: the time for what it waits for, of his own only. */
   function progress({ challenge, war, bargain, encounter }: AffairView, left = "", plan = ""): string {
+    if (encounter?.quest) {
+      const { households, own } = state!, [who] = encounter.people, mine = who === own?.household, doing = quests[encounter.quest][1].toLowerCase();
+      if (encounter.queued) return (mine ? "You set out to " : family(households.find(h => h.id === who)!) + " sets out to ") + doing + ". The host is busy with other fights, and this one comes next.";
+      return mine && own?.fight ? "Your fight is under way." : (mine ? "You are" : family(households.find(h => h.id === who)!) + " is") + " out to " + doing + ", as the lord asked.";
+    }
     if (encounter) {
       const { households, own } = state!, { foe, people, stage } = encounter, mine = people.includes(own?.household ?? ""), name = (id: string) => family(households.find(h => h.id === id)!);
       if (own?.met?.by) return name(own.met.by) + " asks for your help:" + left;
@@ -553,6 +583,33 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
           (players.has(r.held!) ? ", or beat him in a raid" : ". If you raid him, he has " + (r.kind === "son" ? "him" : "her") + " killed"), true)))
         : make("p", own.length ? "Everybody is at home." : "You have no family yet.")];
   }
+  /** His lord, and what he asks for now. A lord is asked by the daimyo, who has no picture here. */
+  function liege({ requests }: NonNullable<CampaignView["own"]>, castle: boolean): Node[] {
+    const { lord, households } = state!, picture = castle ? undefined : field.portrait(lord.look);
+    const head = make("div", "", "campaign-liege", ...picture ? [picture] : [], make("strong", castle ? "The daimyo" : "Lord " + lord.name),
+      make("span", castle ? "whom all the lords serve" : (lord.clan ? "of Clan " + lord.clan + " · " : "") + lord.seat), make("span", castle ? "" : lord.men + " men"));
+    const where = castle ? "from your own castle" : "in " + lord.seat;
+    const shown = (errand: "deed" | "campaign") => {
+      const all = requests.filter(r => errandOf(r.quest) === errand);
+      if (!all.length) return make("p", "None at this time.");
+      return list(all.map(r => {
+        const by = r.by && (r.by === state!.own!.household ? "you" : family(households.find(h => h.id === r.by)!));
+        const detail = by ? (by === "you" ? "You are" : by + " is") + " at it now." : "Ask for it " + where + " within " + r.rounds + (r.rounds === 1 ? " season" : " seasons") +
+          ". " + (errand === "campaign" ? "Your army against the enemy’s" : "Alone, at the risk of your life") + ". If you win: " + [changes(r.gain), "the lord’s favor over his other samurai"].filter(Boolean).join(", and ") + ".";
+        const item = entry(askedBy(r.quest, castle), detail, !!by), order = { action: errand } as const;
+        if (!by && state!.own!.options.some(o => sameOrder(o.order, order))) {
+          const pressed = sameOrder(state!.own!.order, order), button = make("button", pressed ? "Ordered for season’s end · cancel" : quests[r.quest][1]);
+          button.ariaPressed = String(pressed);
+          button.disabled = !connected;
+          button.onclick = () => choose(order);
+          item.append(button);
+        }
+        return item;
+      }));
+    };
+    return [head, make("h3", "Bold deeds available"), shown("deed"), make("h3", "Campaign action available"), shown("campaign")];
+  }
+  let lastLord = "";
   const fate = ({ flight, lesson }: { flight: number; lesson: number }) => "The fourth wound kills, and " + successor() + " takes over the house. " +
     "Whoever flees or surrenders lives, and loses " + flight + " honor. The winner gains " + lesson + " swordsmanship, and a loser who lives loses as much.";
   let lastActions = "", lastOpen = "";
@@ -580,6 +637,15 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       const count = own.hostages.length + own.family.filter(r => r.held).length;
       el("tab-family").textContent = "Family" + (own.bride ? " · a bride" : "");
       el("tab-hostages").textContent = "Hostages" + (count ? " · " + count : "");
+      const asks = own.requests.filter(r => !r.by).length;
+      el("tab-lord").textContent = "Lord" + (asks ? " · " + asks : "");
+      el("tab-lord").title = asks ? (asks === 1 ? "The lord has a request" : "The lord has " + asks + " requests") : "";
+      // (rebuilt only when it changes, so that its buttons stay under the pointer; the portrait comes with the map)
+      const lordKey = JSON.stringify([connected, own.requests, own.order, own.options.filter(o => o.order.action === "deed" || o.order.action === "campaign"), state!.lord, !!mine.castle, !!field.portrait(0)]);
+      if (lordKey !== lastLord) {
+        lastLord = lordKey;
+        el("lord").replaceChildren(...liege(own, !!mine.castle));
+      }
       el("skills").replaceChildren(...skills.flatMap(([s, label]) => {
         const bar = make("i");
         bar.style.setProperty("--of", own.skills[s] / 1.28 + "%");
@@ -666,14 +732,16 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         if (called) el("rising").scrollIntoView({ block: "nearest" });
       }
       const rows = state!.over ? [] : choices(), deeds = rows.flatMap(r => r.order === "return" ? [] : r.order.action), risky = deeds.includes("challenge");
-      const revolt = deeds.includes("usurp"), raid = deeds.includes("raid"), murder = deeds.includes("assassinate"), night = deeds.includes("kidnap") || deeds.includes("rescue");
-      el("risk").hidden = !(risky || revolt || raid || murder || night) || !!insulted || !!asked || !!bargain;
+      const served = deeds.includes("deed") || deeds.includes("campaign"), revolt = deeds.includes("usurp"), raid = deeds.includes("raid"), murder = deeds.includes("assassinate"), night = deeds.includes("kidnap") || deeds.includes("rescue");
+      el("risk").hidden = !(risky || revolt || raid || murder || night || served) || !!insulted || !!asked || !!bargain;
       el("risk").textContent = ((revolt ? "To take his place you must beat his army of " + lord.men + " men, find him in his castle and kill him in a duel. If any of it fails you die, and " + successor() + " takes over the house. " +
         "Each of the others can help you, help him or stay at home. If you win, the castle is yours" + (state!.tier === 1 ? ", and all the players rise with you. " : ". ") : "") + (risky ? "\nHe can ignore an insult or demand a duel. " + fate(stakes) : "") +
         (raid ? "\nA raid is a battle of your men against his, and each of the others can send men to either of you. It can only cost him men, as it can you. Whoever leads his army off the field loses " + stakes.flight + " honor." : "") +
         (murder ? "\nTo murder him you find his room among his guards. If he wakes, or a player decides for him, he fights you himself. Nobody learns who did it, though a guest in the house may see you. You can leave at any time, but if you fall or surrender you die and everyone knows." : "") +
         (night ? "\nTo take somebody out of his house you get past his guards and lead them to the door. If you meet him, you may have to fight him. Only he learns that it was you. A hostage counts for your rank until he or she is home. " +
-          "Falling means death, and surrendering costs you land. Leaving without anybody costs you honor." : "")).trim();
+          "Falling means death, and surrendering costs you land. Leaving without anybody costs you honor." : "") +
+        (served ? "\nWhat the lord asks you do alone, or with your own army against the enemy's. Falling means death, and " + successor() + " takes over the house. Whoever flees, or leads his army off the field, loses " + stakes.flight +
+          " honor. If you do not win, somebody else may still do it." : "")).trim();
       // A step elsewhere in the province must not replace a button under the pointer mid-click.
       const key = JSON.stringify([connected, own.order, rows]);
       if (lastActions !== key) {

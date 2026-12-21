@@ -57,13 +57,19 @@
 #campaign-kicks small { color: #d7c6aa; }
 #campaign-admin h3 { font-size: 1em; margin: 14px 0 2px; color: #ffe56c; }
 #campaign-admin h3 + p { margin: 0 0 8px; color: #d7c6aa; font-size: .92em; }
-#campaign :is(#campaign-family, #campaign-hostages) h3 { font-size: 1em; margin: 10px 0 2px; color: #ffe56c; }
-#campaign :is(#campaign-family, #campaign-hostages) h3:first-child { margin-top: 0; }
-#campaign :is(#campaign-family, #campaign-hostages) ul { margin: 0; padding: 0; list-style: none; }
-#campaign :is(#campaign-family, #campaign-hostages) li { padding: 5px 0; display: grid; }
-#campaign :is(#campaign-family, #campaign-hostages) li + li { border-top: 1px solid #624623; }
-#campaign :is(#campaign-family, #campaign-hostages) small { color: #d7c6aa; }
+#campaign :is(#campaign-family, #campaign-hostages, #campaign-lord) h3 { font-size: 1em; margin: 10px 0 2px; color: #ffe56c; }
+#campaign :is(#campaign-family, #campaign-hostages, #campaign-lord) h3:first-child { margin-top: 0; }
+#campaign :is(#campaign-family, #campaign-hostages, #campaign-lord) ul { margin: 0; padding: 0; list-style: none; }
+#campaign :is(#campaign-family, #campaign-hostages, #campaign-lord) li { padding: 5px 0; display: grid; }
+#campaign :is(#campaign-family, #campaign-hostages, #campaign-lord) li + li { border-top: 1px solid #624623; }
+#campaign :is(#campaign-family, #campaign-hostages, #campaign-lord) small { color: #d7c6aa; }
 #campaign :is(#campaign-family, #campaign-hostages) li.held small { color: #ff8970; }
+#campaign #campaign-lord li.held small { color: #9c8b70; }
+#campaign #campaign-lord li button { justify-self: start; margin-top: 4px; padding: 3px 10px; }
+.campaign-liege { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: center; margin-bottom: 8px; }
+.campaign-liege canvas { width: 48px; height: 75px; grid-row: span 3; image-rendering: pixelated; border: 2px solid #c5a25b; }
+.campaign-liege strong { color: #fff4cf; font-size: 1.1em; }
+.campaign-liege span { color: #d7c6aa; }
 #campaign-risk { white-space: pre-line; margin-top: 8px; font-size: .92em; }
 #campaign [role=alert] { color: #ff8970; margin-top: 6px; }
 #campaign [role=alert]:empty { display: none; }

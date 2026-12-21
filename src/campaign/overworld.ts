@@ -454,5 +454,14 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void)
       onward();
     },
     colour(i: number) { return colours[i]; },
+    /** A copy of somebody's portrait, once the province's art has come. */
+    portrait(i: number) {
+      if (!art) return undefined;
+      const copy = document.createElement("canvas");
+      copy.width = 64;
+      copy.height = 100;
+      copy.getContext("2d")!.drawImage(art.portraits[i], 0, 0);
+      return copy;
+    },
   };
 }

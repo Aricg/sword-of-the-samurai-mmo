@@ -23,3 +23,6 @@ These questions need a person or a second computer. See [how to play with others
 - **Threats.** An AI who wants a hostage asks for 12 to 20 land first. Is paying ever the better choice?
 - **Encounters on the road.** They are rolled about every three cells of open country (`rollEvery` in `rules.ts`), a guess at RP's one or two in a trip.
   Are they too many? Is 8 to 12 honor worth the season and the risk? The AI meets nobody.
+- **The lord's requests.** How often he asks, how long a request stays and what it brings are guesses (`questChance` in `rules.ts`), not RP's.
+  The AI never takes one up, so players need not hurry. Do the hostage, ronin and assassin melees (missions 0x1A, 0x1B and the castle without a lord) end
+  when the deed is done? Is the enemy army (three to five quarters of one's own) a fair fight?

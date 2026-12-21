@@ -218,7 +218,11 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const bride = own!.bride, suit = option({ action: "court" }), heir = own!.family.find(r => r.heir), leave = option({ action: "retire" });
     if (bride && suit) rows.push({ order: suit.order, label: "Ask for the bride’s hand", detail: "if nobody of higher rank does: " + changes(suit.change) });
     if (heir && leave) rows.push({ order: leave.order, label: "Leave the house to " + heir.name, detail: changes(leave.change) });
-    // (the lord's requests are taken in the Lord tab: at his castle the only order against him is to take his place)
+    // (what the lord asks is done from his castle, so it is ordered here as well as in the Lord tab)
+    for (const request of own!.requests) {
+      const errand = errandOf(request.quest), o = option({ action: errand });
+      if (o) rows.push({ order: o.order, label: quests[request.quest][1], detail: (errand === "campaign" ? "your men in battle" : "your life") + ": " + (changes(o.change) || "the lord’s favor") });
+    }
     const others = households.filter(h => h !== mine), aid = own!.aid, helped = aid && option({ action: "aid", target: aid.household });
     if (aid && helped) rows.push({ order: helped.order, label: "Help defend " + family(households.find(h => h.id === aid.household)!) + " against " + aid.men + " invaders",
       detail: "all your men in battle at season’s end: " + [changes(helped.change), aid.owed && "he owes you " + aid.owed].filter(Boolean).join(", ") });

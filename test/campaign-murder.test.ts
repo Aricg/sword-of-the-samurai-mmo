@@ -161,7 +161,8 @@ test("the AI tries it once with each, and never in a player's name", () => {
         assert.deepEqual([war.target, war.aggressor !== "house-1", tried.has(war.aggressor)], ["house-1", true, false], "only his own is ever played");
         tried.add(war.aggressor);
       }
-      if (challengeOf(world) || war) callOff(world);
+      // (invaders on his estate wait for him too: campaign-invaders.test.ts)
+      for (const affair of world.affairs.filter(a => a.kind !== "bargain")) callOff(world, affair.action);
       const now = world.news.filter(n => n.round === world.round - 1);
       killed += now.filter(n => n.kind === "murdered").length;
       foiled += now.filter(n => n.kind === "foiled").length;

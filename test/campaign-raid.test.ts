@@ -144,7 +144,8 @@ test("the AI raids its neighbours, though not in a late player's name", () => {
     while (covered.round < 179) {
       resolve(covered);
       assert.notEqual(warOf(covered)?.aggressor, "house-1");
-      if (challengeOf(covered) || warOf(covered)) callOff(covered);
+      // (invaders on his estate wait for him too: campaign-invaders.test.ts)
+      for (const affair of covered.affairs.filter(a => a.kind !== "bargain")) callOff(covered, affair.action);
     }
   }
   assert.ok(raids > 100, raids + " fights");

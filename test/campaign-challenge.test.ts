@@ -7,7 +7,7 @@ import { afterEach, test } from "node:test";
 import { WebSocket } from "ws";
 import { campaignRoom, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
-import { answer, callOff, challengeOf, claim, createWorld, nextDuel, open, order, peers, release, resolve, settle, view, warOf } from "../scripts/campaign/world.ts";
+import { answer, callOff, challengeOf, claim, createWorld, nextDuel, open, order, peers, release, resolve, settle, view } from "../scripts/campaign/world.ts";
 import type { FightGame } from "../scripts/fight-engine.mjs";
 import type { Seat } from "../scripts/play-server.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
@@ -139,8 +139,8 @@ test("the AI insults, answers and fights by the same rules, but never risks a la
         answer(copy);
         if (challengeOf(copy)) callOff(copy);
       }
-      // (raids have tests of their own: campaign-raid.test.ts)
-      if (warOf(copy)) callOff(copy);
+      // (raids and invaders have tests of their own: campaign-raid.test.ts, campaign-invaders.test.ts)
+      for (const affair of copy.affairs.filter(a => a.kind !== "challenge")) callOff(copy, affair.action);
       assert.equal(head(copy, "house-1").after, undefined);
       resolve(copy);
     }

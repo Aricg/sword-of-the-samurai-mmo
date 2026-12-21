@@ -59,6 +59,22 @@ test("a household is taken over as it is, by one player only, and given back", (
   join1(world, "Bun", "house-2");
 });
 
+test("every seat has its historical house, and a player's house has his name until he leaves it", () => {
+  const world = createWorld("w", 1, "Kai"), name = (h: string) => world.households[h].name;
+  assert.deepEqual(["lord", ...houses].map(name), ["Takeda", "Baba", "Yamagata", "Kosaka", "Itagaki"]);
+  assert.equal(world.clans.clan.name, "Takeda");
+  assert.match(claim(world, "Uesugi", "house-1") as string, /already a house of Uesugi/, "no house of old elsewhere in Japan");
+  assert.match(claim(world, "yamagata", "house-1") as string, /already a house of yamagata/, "nor another's here");
+  const aki = join1(world, "Aki", "house-1");
+  join1(world, "Kosaka", "house-3");
+  const seen = view(world, aki.player, () => true, () => false, null);
+  assert.deepEqual([name("house-1"), seen.households.find(h => h.id === "house-1")!.estate], ["Aki", "Aki Estate"]);
+  assert.equal(name("house-3"), "Kosaka", "his own seat's name is his to keep");
+  release(world, aki.player);
+  assert.deepEqual([name("house-1"), world.households["house-1"].formerly], ["Baba", undefined]);
+  join1(world, "Baba", "house-1");
+});
+
 test("a round: everyone acts once, the AI for whoever has not decided", () => {
   const world = createWorld("w", 3, "Satsuma"), { player } = join1(world, "Aki", "house-1");
   join1(world, "Bun", "house-2");

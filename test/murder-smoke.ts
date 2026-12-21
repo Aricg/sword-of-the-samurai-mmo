@@ -26,7 +26,7 @@ try {
   context.setDefaultTimeout(15000);
   context.on("weberror", e => errors.push(e.error().stack ?? e.error().message));
   const [aki, bun, cho] = [await context.newPage(), await context.newPage(), await context.newPage()];
-  for (const [p, name] of [[aki, "Aki"], [bun, "Bun"], [cho, "Cho"]] as const) {
+  for (const [p, name] of [[aki, "Aki"], [bun, "Bun"], [cho, "Chiyo"]] as const) {
     p.on("dialog", d => d.accept());
     await p.goto(url);
     await p.fill("#campaign-player", name);

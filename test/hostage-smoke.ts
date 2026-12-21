@@ -43,7 +43,7 @@ try {
     return p;
   };
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
-  const aki = await enter("Aki", "house-1"), cho = await enter("Cho", "house-3");
+  const aki = await enter("Aki", "house-1"), cho = await enter("Chiyo", "house-3");
   for (const p of [aki, cho]) p.on("dialog", d => d.accept());
   const tab = (p: Page, name: string) => p.locator("#campaign-tab-" + name);
   assert.equal(await tab(aki, "hostages").textContent(), "Hostages · 2");

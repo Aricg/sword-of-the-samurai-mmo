@@ -358,7 +358,7 @@ test("anyone can kick a player, whose household goes to the AI", () => {
   assert.equal(b.now.households.find(h => h.id === "house-1")!.player, undefined);
   assert.ok(b.now.news.some(n => n.kind === "kicked" && n.player === "Aki"));
   assert.ok(!validCampaignMessage({ type: "kick" }));
-  watcher.claim("Cho", "house-1");
+  watcher.claim("Dai", "house-1");
 });
 
 test("a host that cannot save changes nothing", () => {

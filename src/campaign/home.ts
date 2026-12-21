@@ -376,10 +376,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const who = mine(n.household) ? "You" : above ? "Lord " + lord.name : name({ household: n.household, name: n.who });
     const him = "whom" in n && n.whom ? mine(n.whom.household) ? "you" : name(n.whom) : "";
     switch (n.kind) {
-      case "claimed": return n.player + " now decides for the house of " + house(n.household).name + (lord.id === state!.lord.id || above ? "." : ", under Lord " + lord.name + ".");
-      case "released": return n.player + " has given up the house of " + house(n.household).name + ".";
+      case "claimed": return n.player + " now decides for " + (n.house && n.house !== n.player ? "the house of " + n.house + ", which bears his name" : "the house of " + n.player) + (lord.id === state!.lord.id || above ? "." : ", under Lord " + lord.name + ".");
+      case "released": return n.player + " has given up his house, which is the house of " + house(n.household).name + " again.";
       case "ended": return n.house + " " + n.who + " died without an heir, and the house of " + n.house + " died with him. " + n.player + "’s game is over. The house of " + house(n.household).name + " takes its place.";
-      case "kicked": return n.player + " was kicked from the house of " + house(n.household).name + ". The AI decides for it now.";
+      case "kicked": return n.player + " was kicked from his house, which is the house of " + house(n.household).name + " again. The AI decides for it now.";
       case "covered": return n.bargain ? "You gave no answer in time, and your steward sent your visitor away." : n.war ? "You did not choose a side in time, and your men stayed at home." : n.insult ? "You did not answer the insult in time. Your steward did." : "You did not decide in time. Your steward did.";
       case "ill": return (n.daimyo ? "The daimyo" : who) + " has fallen ill.";
       case "worse": return (n.daimyo ? "The daimyo" : who) + " is getting worse.";
@@ -799,7 +799,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       ...g.members.sort((a, b) => a.rank - b.rank).map(h => {
       const item = make("li", "", h === mine ? "own" : "",
         make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over && h.decided ? "order set" : ""),
-        make("small", (h === mine ? "you" : !h.player ? "AI" : h.player + (h.here ? "" : ", offline")) + " · " +
+        make("small", (h === mine ? "you" : !h.player ? "AI" : h.here ? "player" : "player, offline") + " · " +
           (h.cell !== undefined ? "travelling" : !h.host ? "in another province" : h.host === h.id ? "at home" : "visiting " + place(location(h))) + " · " + h.years + " years" + (h.married ? ", married" : "") + (h.heir ? ", has an heir" : "")));
       item.style.setProperty("--sash", field.colour(h.look));
       return item;
@@ -867,7 +867,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         const ended = [...reply.news].reverse().find(n => n.kind === "ended" && n.player === name);
         if (ended) {
           // Game over: he begins again from the first page, under a name he types anew.
-          el("unclaimed").textContent = "You died without an heir, and the house of " + (ended.kind === "ended" ? ended.house : "") + " is no more. Your game is over. Type a name and take over a household to begin again.";
+          el("unclaimed").textContent = "You died without an heir, and the house of " + (ended.kind === "ended" ? ended.house : "") + " is no more. Your game is over. Type a family name and take over a household to begin again.";
           player.value = "";
           remember("");
         }

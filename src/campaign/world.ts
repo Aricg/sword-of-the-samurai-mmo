@@ -79,6 +79,8 @@ export type Character = { name: string; household: string;
   /** The round in which he fell, or left the house to his heir. */
   died?: number };
 export type Household = { name: string; character: string; advantage?: Advantage;
+  /** A player's house has his name: this is the one it had before, and has again once he leaves it. */
+  formerly?: string;
   /** Who decides for it. Nobody: the AI, and anyone may take it over. */
   player?: string;
   estate?: Estate;
@@ -220,7 +222,10 @@ export type News = { round: number; household: string;
   | { kind: "jilted"; by: Person }
   | { kind: "born"; child: string; son: boolean; heir?: true }
   /** Somebody took the household over, gave it up, or was kicked from it by another. */
-  | { kind: "claimed" | "released" | "kicked"; player: string }
+  | { kind: "claimed"; player: string;
+    /** What the house was called before it took his name. */
+    house?: string }
+  | { kind: "released" | "kicked"; player: string }
   /** The AI decided in his place, answered an insult for him, or kept him out of the others' war. */
   | { kind: "covered"; insult?: boolean; war?: boolean; bargain?: boolean }
   /** `daimyo`: not the lord himself, but the one above all of them. */

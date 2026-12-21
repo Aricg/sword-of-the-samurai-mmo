@@ -41,7 +41,6 @@ try {
   await bun.locator(`#campaign-gates [value="${free}"]`).click();
   await bun.locator("#campaign-departure [value=alone]").click();
   await choose(bun, "visit " + free);
-  await aki.locator("#campaign-risk").getByText("To murder him").waitFor();
   await aki.screenshot({ path: shots + "/murder-estate.png" });
   await choose(aki, "assassinate " + free);
   await aki.click('#campaign-speed [value="4"]');

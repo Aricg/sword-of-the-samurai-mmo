@@ -218,10 +218,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const bride = own!.bride, suit = option({ action: "court" }), heir = own!.family.find(r => r.heir), leave = option({ action: "retire" });
     if (bride && suit) rows.push({ order: suit.order, label: "Ask for the bride’s hand", detail: "if nobody of higher rank does: " + changes(suit.change) });
     if (heir && leave) rows.push({ order: leave.order, label: "Leave the house to " + heir.name, detail: changes(leave.change) });
-    for (const request of own!.requests) {
-      const errand = errandOf(request.quest), o = option({ action: errand });
-      if (o) rows.push({ order: o.order, label: quests[request.quest][1], detail: (errand === "campaign" ? "your men in battle" : "your life") + ": " + (changes(o.change) || "the lord’s favor") });
-    }
+    // (the lord's requests are taken in the Lord tab: at his castle the only order against him is to take his place)
     const others = households.filter(h => h !== mine), aid = own!.aid, helped = aid && option({ action: "aid", target: aid.household });
     if (aid && helped) rows.push({ order: helped.order, label: "Help defend " + family(households.find(h => h.id === aid.household)!) + " against " + aid.men + " invaders",
       detail: "all your men in battle at season’s end: " + [changes(helped.change), aid.owed && "he owes you " + aid.owed].filter(Boolean).join(", ") });
@@ -669,10 +666,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     return "";
   }
 
-  /** Who would take over his house. */
+  /** What happens if he dies: his heir takes over, or without one his game is over. */
   const successor = () => {
     const heir = state!.own?.family.find(r => r.heir);
-    return heir ? "your heir " + heir.name : "a kinsman with skills of his own";
+    return heir ? "your heir " + heir.name + " takes over the house" : "your game is over, for you have no heir";
   };
   const entry = (title: string, detail: string, held = false) => make("li", "", held ? "held" : "", make("strong", title), make("small", detail));
   const list = (items: Node[]) => make("ul", "", "", ...items);
@@ -684,7 +681,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       (held ? ". Held by " + captor(held) + ": Honor −" + honor + " until " + (kind === "son" ? "he" : "she") + " is home" : ". Honor +" + honor);
     const wife = family.some(r => r.kind === "wife"), heir = family.some(r => r.heir);
     return [family.length ? list(family.map(r => entry(r.name, about(r), !!r.held))) : make("p", "You have no family yet."),
-      make("p", !wife ? "You are unmarried. A lady looks for a husband now and then, and you need land for her father." : heir ? "" : "You have no heir. If you die, a kinsman takes over the house."),
+      make("p", !wife ? "You are unmarried. A lady looks for a husband now and then, and you need land for her father." : heir ? "" : "You have no heir. If you die, your game is over."),
       ...bride ? [make("h3", "A bride"), make("p", (castle ? "The daimyo" : "Lord " + state!.lord.name) + " looks for a husband for a lady whose father asks for land worth " + bride.dowry + ". Ask for her " +
         (castle ? "from here" : "in his castle") + " within " + bride.rounds + (bride.rounds === 1 ? " season." : " seasons."))] : []].filter(e => e.textContent);
   }
@@ -724,7 +721,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     return [head, make("h3", "Bold deeds available"), shown("deed"), make("h3", "Campaign action available"), shown("campaign")];
   }
   let lastLord = "";
-  const fate = ({ flight, lesson }: { flight: number; lesson: number }) => "The fourth wound kills, and " + successor() + " takes over the house. " +
+  const fate = ({ flight, lesson }: { flight: number; lesson: number }) => "The fourth wound kills, and " + successor() + ". " +
     "Whoever flees or surrenders lives, and loses " + flight + " honor. The winner gains " + lesson + " swordsmanship, and a loser who lives loses as much.";
   let lastActions = "", lastOpen = "";
   function render() {
@@ -799,7 +796,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         el("strangers").textContent = by ? by + " faces " + name + " and asks for your help" : title;
         el("danger").textContent = (duel ? "The fourth wound kills" + (met.foe === "brothers" ? ", and you take your wounds from one duel into the next. " : ". ")
           : "The second wound kills. " + (met.foe === "pirates" ? "Their leader wants a duel after that. " : "")) +
-          "If you fall, " + successor() + " takes over the house. If you flee, you lose " + (met.flight ? met.flight + " honor and " : "") +
+          "If you fall, " + successor() + ". If you flee, you lose " + (met.flight ? met.flight + " honor and " : "") +
           stakes.lesson + " swordsmanship. After a road fight you can still travel and train, but other orders wait until next season." +
           (helper ? " " + helper + " is beside you, and is asked to help." : "");
         el("fight").firstChild!.textContent = by ? "Fight beside him" : deed;
@@ -845,18 +842,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         small("away", "it is not your fight");
         if (called) el("rising").scrollIntoView({ block: "nearest" });
       }
-      const rows = state!.over ? [] : choices(), deeds = rows.flatMap(r => r.order === "return" ? [] : r.order.action), risky = deeds.includes("challenge");
-      const served = deeds.includes("deed") || deeds.includes("campaign"), revolt = deeds.includes("usurp"), raid = deeds.includes("raid"), murder = deeds.includes("assassinate"), night = deeds.includes("kidnap") || deeds.includes("rescue"), aiding = deeds.includes("aid");
-      el("risk").hidden = !(risky || revolt || raid || murder || night || served || aiding) || !!insulted || !!asked || !!bargain;
-      el("risk").textContent = ((revolt ? "To take his place you must beat his army of " + lord.men + " men, find him in his castle and kill him in a duel. If any of it fails you die, and " + successor() + " takes over the house. " +
-        "Each of the others can help you, help him or stay at home. If you win, the castle is yours" + (state!.tier === 1 ? ", and all the players rise with you. " : ". ") : "") + (risky ? "\nHe can ignore an insult or demand a duel. " + fate(stakes) : "") +
-        (raid ? "\nA raid is a battle of your men against his, and each of the others can send men to either of you. It can only cost him men, as it can you. Whoever leads his army off the field loses " + stakes.flight + " honor." : "") +
-        (murder ? "\nTo murder him you find his room among his guards. If he wakes, or a player decides for him, he fights you himself. Nobody learns who did it, though a guest in the house may see you. You can leave at any time, but if you fall or surrender you die and everyone knows." : "") +
-        (night ? "\nTo take somebody out of his house you get past his guards and lead them to the door. If you meet him, you may have to fight him. Only he learns that it was you. A hostage counts for your rank until he or she is home. " +
-          "Falling means death, and surrendering costs you land. Leaving without anybody costs you honor." : "") +
-        (served ? "\nWhat the lord asks you do alone, or with your own army against the enemy's. Falling means death, and " + successor() + " takes over the house. Whoever flees, or leads his army off the field, loses " + stakes.flight +
-          " honor. If you do not win, somebody else may still do it." : "") +
-        (aiding ? "\nTo help defend an estate you bring all your men, and fight the invaders beside its master and whoever else comes. Its master commands if he is a player, otherwise the first player to arrive; each other player directs his own men. You lose the men you lose, and have the honor and his debt whether the battle is won or lost. Whoever leads the army off the field loses " + stakes.flight + " honor." : "")).trim();
+      const rows = state!.over ? [] : choices();
       // A step elsewhere in the province must not replace a button under the pointer mid-click.
       const key = JSON.stringify([connected, own.order, rows]);
       if (lastActions !== key) {

@@ -117,7 +117,6 @@ try {
   await aki.locator("#campaign-departure [value=alone]").click();
   await choose(aki, "visit " + target);
   await aki.locator("#campaign-production").getByText("No production").waitFor();
-  await aki.locator("#campaign-risk").getByText("The fourth wound kills").waitFor();
   await aki.screenshot({ path: shots + "/campaign-visit.png" });
   await challenge();
   await bun.locator("#campaign-insult").waitFor();
@@ -131,7 +130,6 @@ try {
   await aki.locator("#campaign-departure [value=disguised]").click();
   await aki.locator(`#campaign-actions [value="visit ${target}"]:enabled`).waitFor();
   await aki.keyboard.press("Enter");
-  await aki.locator("#campaign-risk").getByText("The fourth wound kills").waitFor();
   await challenge();
   await bun.click("#campaign-accept");
   for (const p of [aki, bun]) await p.locator("#fight-ready").waitFor();

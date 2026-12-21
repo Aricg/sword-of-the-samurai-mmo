@@ -47,7 +47,6 @@ try {
   for (const p of [aki, cho]) p.on("dialog", d => d.accept());
   const tab = (p: Page, name: string) => p.locator("#campaign-tab-" + name);
   assert.equal(await tab(aki, "hostages").textContent(), "Hostages · 2");
-  await aki.locator("#campaign-risk").getByText("To take somebody out").waitFor();
   await aki.screenshot({ path: shots + "/hostages-orders.png", fullPage: true });
   await tab(aki, "family").click();
   await aki.locator("#campaign-family").getByText("Held by").waitFor();

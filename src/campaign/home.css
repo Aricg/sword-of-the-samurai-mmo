@@ -70,7 +70,6 @@
 .campaign-liege canvas { width: 48px; height: 75px; grid-row: span 3; image-rendering: pixelated; border: 2px solid #c5a25b; }
 .campaign-liege strong { color: #fff4cf; font-size: 1.1em; }
 .campaign-liege span { color: #d7c6aa; }
-#campaign-risk { white-space: pre-line; margin-top: 8px; font-size: .92em; }
 #campaign [role=alert] { color: #ff8970; margin-top: 6px; }
 #campaign [role=alert]:empty { display: none; }
 @media (max-width: 760px) {
@@ -82,7 +81,7 @@
 #campaign.mapped {
   width: min(1160px, 100vw);
   padding: 12px 16px;
-  grid-template: "head head" auto "province own" auto "province turn" 1fr "news rivals" auto "foot foot" auto /
+  grid-template: "head head" auto "province own" auto "province turn" auto "rivals turn" 1fr "news news" auto "foot foot" auto /
     minmax(0, 1.55fr) minmax(340px, 1fr);
   gap: 10px 14px;
   font-size: 14px;
@@ -92,7 +91,7 @@
   --paper: #ffedbc;
 }
 #campaign.mapped:has(#campaign-claim:not([hidden])) {
-  grid-template-areas: "head head" "province claim" "province rivals" "news news" "foot foot";
+  grid-template-areas: "head head" "province claim" "rivals claim" "news news" "foot foot";
 }
 #campaign.mapped #campaign-claim { grid-area: claim; }
 #campaign.mapped > header {

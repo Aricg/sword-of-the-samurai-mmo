@@ -38,7 +38,6 @@ try {
   await aki.locator("#campaign-gates [value=lord]").click();
   await aki.locator("#campaign-departure [value=troops]").click();
   await choose(aki, "visit lord");
-  await aki.locator("#campaign-risk").getByText("To take his place").waitFor();
   await aki.screenshot({ path: shots + "/" + name + "-castle.png" });
   await choose(aki, "usurp");
   await aki.click('#campaign-speed [value="4"]');

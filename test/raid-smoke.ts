@@ -39,7 +39,6 @@ try {
   await aki.locator("#campaign-departure [value=troops]").click();
   await choose(aki, "visit " + free);
   // (an AI may be out itself, or start a war of its own: the seed is one where neither happens)
-  await aki.locator("#campaign-risk").getByText("A raid is a battle").waitFor();
   await aki.screenshot({ path: shots + "/raid-estate.png" });
   await choose(aki, "raid " + free);
   await aki.click('#campaign-speed [value="4"]');

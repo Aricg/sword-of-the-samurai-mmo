@@ -299,6 +299,8 @@ body:has(#campaign:not([hidden])) {
   font: 20px/1.2 Samurai, ui-monospace, monospace;
   letter-spacing: 0;
 }
+/* An order's name reads a fifth smaller than the headings. */
+#campaign-actions button span { font-size: 16px; }
 #campaign :is(#campaign-open, #campaign-met) button small {
   font: 13px/1.45 ui-monospace, Menlo, monospace;
 }

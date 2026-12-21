@@ -848,8 +848,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (lastActions !== key) {
         lastActions = key;
         const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.value : "";
-        el("actions").replaceChildren(...rows.map(({ order, label, detail, open }, i) => {
-          const button = make("button", "", "", make("span", (i < 9 ? i + 1 : " ") + "  " + label), make("small", detail));
+        el("actions").replaceChildren(...rows.map(({ order, label, detail, open }) => {
+          const button = make("button", "", "", make("span", label), make("small", detail));
           button.value = order === "return" ? order : "target" in order ? order.action + " " + order.target : order.action;
           button.disabled = !open || !connected;
           if (order !== "return") button.ariaPressed = String(sameOrder(own.order, order));

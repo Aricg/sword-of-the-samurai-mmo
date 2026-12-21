@@ -432,7 +432,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         : "You left " + him + "’s house in the night, and he lives. Nobody else knows you were there.";
       case "asked": return askedBy(n.quest, !!n.daimyo);
       case "forgotten": return (n.daimyo ? "The daimyo" : "Lord " + lord.name) + " no longer asks for it: " + askedBy(n.quest, !!n.daimyo)[0].toLowerCase() + askedBy(n.quest, !!n.daimyo).slice(1);
-      case "served": return n.end === "won" ? who + " " + quests[n.quest][2] + (n.honor || n.land ? ", as was asked" + (mine(n.household) ? ": " + changes({ honor: n.honor, land: n.land }) + "." : ".") : ".")
+      case "served": return n.end === "won" && n.lent ? who + " brought " + (who === "You" ? "your" : "his") + " men to " + quests[n.quest][1].toLowerCase() + ", and shares in the victory" + (mine(n.household) ? ": " + changes({ honor: n.honor, land: n.land }) + "." : ".")
+        : n.end === "won" ? who + " " + quests[n.quest][2] + (n.honor || n.land ? ", as was asked" + (mine(n.household) ? ": " + changes({ honor: n.honor, land: n.land }) + "." : ".") : ".")
         : n.end === null ? "You never finished what the lord asked: " + quests[n.quest][1].toLowerCase() + "."
         : n.end === "lost" ? (who === "You" ? "Your" : who + "’s") + " army was beaten, sent to " + quests[n.quest][1].toLowerCase() + "."
         : who + (n.end === "fell" ? " fell trying to " : " gave up trying to ") + quests[n.quest][1].toLowerCase() + ".";

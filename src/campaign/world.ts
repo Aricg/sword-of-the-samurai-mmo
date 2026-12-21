@@ -187,8 +187,8 @@ export type News = { round: number; household: string;
   | { kind: "met"; foe: Foe; end: "won" | "fell" | "fled" | null }
   /** The lord, or the daimyo, asks his samurai for something, and nobody did it in time. */
   | { kind: "asked" | "forgotten"; quest: Quest; daimyo?: boolean }
-  /** He took it up, and how it ended for him. `lost`: his army was beaten, and he lives. Null: it was never finished. */
-  | { kind: "served"; quest: Quest; end: "won" | "fell" | "fled" | "lost" | null; honor?: number; land?: number }
+  /** He took it up, and how it ended for him. `lost`: his army was beaten, and he lives. Null: it was never finished. `lent`: he brought his men to another's campaign. */
+  | { kind: "served"; quest: Quest; end: "won" | "fell" | "fled" | "lost" | null; honor?: number; land?: number; lent?: true }
   /** He killed the lord and has his castle. */
   | { kind: "usurped" }
   /** A kinsman succeeded him, or his own son. */
@@ -296,6 +296,8 @@ export type Encounter = {
   people: string[];
   /** What the lord asked for, if he did: then it is no meeting on the way. Its fight is a battle for a campaign. */
   quest?: Quest;
+  /** Who commands a campaign that several brought their men to, the others' men beside his. Chosen as its battle is cast. */
+  leader?: string;
   /** He has not said yet whether he helps. */
   asked?: string;
   stage: "choose" | "melee" | "duel" | "battle";

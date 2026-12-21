@@ -419,6 +419,18 @@ export const questHonor = (c: Standing, campaign: boolean) => foeHonor(c, "sword
 export const enemyGeneralship = 64;
 /** His army is about as large as the one sent against it: three to five quarters of it. */
 export const enemyTroops = (troops: number, random: (n: number) => number) => Math.max(8, (troops * (3 + random(3))) >> 2);
+/**
+ * Whether an AI samurai takes up the lord's request this season. A bold deed: RP's rivals' roll (23F7:01CE), the same as `daredUnseen`. A campaign
+ * is not read from RP: his generalship against the enemy general's, if he has men enough to be worth sending.
+ */
+export const takesUp = (c: Standing, campaign: boolean, random: (n: number) => number) =>
+  campaign ? c.troops >= campaignMen && random(enemyGeneralship) < random(c.generalship) : daredUnseen(c, random);
+export const campaignMen = 16;
+/** Whoever brings his men to another's campaign shares in what it brings: half the honour, and a quarter of a castle's land. Not RP's, whose campaigns are fought alone. */
+export const questShare = <T extends Standing>(c: T, castle: boolean): T => {
+  const after = honored(c, questHonor(c, true) >> 1);
+  return castle ? enriched(after, castleLand >> 2) : after;
+};
 /** The melee for a bold deed: the peasants' hostage in the outpost of Ishiyama Hongan-ji, ronin in the gamblers' fight, the assassin in the lord's castle. (*reading*) */
 export const questMissions = { bandits: 0x12, hostage: 0x1a, ronin: 0x1b, assassin: 0x05 } as const;
 /** The AI thinks more of training than it brings while its skill is low. */

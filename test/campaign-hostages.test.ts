@@ -162,6 +162,8 @@ test("hostages count for the ranks, and go home to whoever is no rival any more"
   // The reign ends, and an AI takes the lord's place.
   Object.assign(head(world, d), { honor: 128, troops: 128, swordsmanship: 128, generalship: 128, land: 128 });
   while (world.tier === 1 && !world.news.some(n => n.kind === "inherited")) {
+    // (nor is he lost to what the lord asks)
+    world.requests = [];
     for (const h of [a, t, c]) order(world, h, { action: "rest" });
     resolve(world);
     while (warOf(world) || challengeOf(world)) callOff(world);

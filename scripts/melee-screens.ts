@@ -18,9 +18,9 @@ export type MeleeMap = MeleeFrame & {
 };
 export const mapPixels = 320 * 400;
 
-// Colour numbers the program's 16 colours leave free: three reds and the mark's yellow.
-const blood = 250, mark = 253;
-const colours = [[63, 0, 0], [42, 0, 0], [29, 0, 0], [63, 63, 10]];
+// Colour numbers the program's 16 colours leave free: three reds, the mark's yellow and the hired ninja's green.
+const blood = 250, mark = 253, hiredMark = 254;
+const colours = [[63, 0, 0], [42, 0, 0], [29, 0, 0], [63, 63, 10], [16, 63, 24]];
 const cell = 28, wall = 4;
 
 export class MeleeScreens {
@@ -50,7 +50,7 @@ export class MeleeScreens {
     return [this.screen(roofed(0), melee, 0), this.screen(roofed(1), melee, 1, actor?.visible ? actor : undefined)];
   }
 
-  private screen(map: Uint8Array, { views, seen }: MeleeMap, role: 0 | 1, marked?: { x: number; y: number }) {
+  private screen(map: Uint8Array, { views, seen, actors }: MeleeMap, role: 0 | 1, marked?: { x: number; y: number }) {
     const screen = new Uint8Array(screenBytes), from = views[role];
     screen.set(map.subarray(mapPixels), pixels);
     if (!seen) screen.set(map.subarray(from * 320, from * 320 + pixels));
@@ -62,6 +62,13 @@ export class MeleeScreens {
         for (let row = Math.max(from, y - wall); row < Math.min(from + 200, y + cell + wall); row++)
           screen.set(map.subarray(row * 320 + left, row * 320 + right), (row - from) * 320 + left);
       }
+    // A bar over the head of each ninja on his side: an ambush has others who look the same.
+    for (const actor of actors) {
+      if (!actor?.hired?.[role]) continue;
+      const row = actor.y - from - 7;
+      for (let y = Math.max(0, row); y < Math.min(200, row + 2); y++)
+        for (let x = Math.max(0, actor.x); x < Math.min(320, actor.x + 7); x++) screen[y * 320 + x] = hiredMark;
+    }
     if (!marked) return screen;
     const top = marked.y - from, below = top < 10;
     for (let k = 0; k < 4; k++)

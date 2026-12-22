@@ -7,7 +7,7 @@ import { BattleView } from "../battle/view.ts";
 import { wasd } from "../keyboard.ts";
 import { buttons, duelHelp, meleeHelp, painter } from "../fight/pad.ts";
 import { grounds, screenBytes } from "../fight/protocol.ts";
-import type { BattleControl, EncounterInput, EncounterResult, StepId } from "./encounter.ts";
+import { ninjaCost, type BattleControl, type EncounterInput, type EncounterResult, type StepId } from "./encounter.ts";
 import { encounterPath, type BattleMessage, type EncounterMessage, type EncounterReply, type EncounterState, type Person } from "./protocol.ts";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -66,6 +66,13 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       el(id).blur();
       action();
     };
+
+  /** One more ninja at each click, then none again. */
+  const hire = document.createElement("button");
+  hire.onclick = () => {
+    hire.blur();
+    send({ ninjas: ((me()?.ninjas ?? 0) + 1) % (state!.ninjaLimit! + 1) });
+  };
 
   /** Takes him home soon after it is over, unless its next step comes first. The map there shows RP's picture for how it ended. */
   let ended: ReturnType<typeof setTimeout> | undefined;
@@ -140,7 +147,7 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
       }
       el("setup").hidden = el("lan-join").hidden = true;
       canvas.hidden = false;
-      el("fight-options").replaceChildren();
+      el("fight-options").replaceChildren(hire);
     }
     state = data;
     seq = Math.max(seq, data.seq);
@@ -236,6 +243,10 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     el("fight-actions").hidden = phase !== "fight" || !own || kind === "battle" || fallen();
     el("fight-back-home").hidden = !visit || (!!own && phase !== "over");
     el("fight-leave").hidden = !!visit;
+    const hired = own?.ninjas ?? 0, most = state!.ninjaLimit ?? 0;
+    hire.hidden = kind !== "melee" || !own || own.part === "guards";
+    hire.disabled = !most;
+    hire.textContent = "Ninja: " + (most ? hired + " of " + most + " · " + (hired ? hired * ninjaCost + " honor" : ninjaCost + " honor each") : "not enough honor");
     el("fight-ready").textContent = own?.ready ? "Ready · Undo ↵" : "Ready ↵";
     el("fight-pause").textContent = (paused ? "Resume" : "Pause") + " ↵";
     (el("fight-pause") as HTMLButtonElement).disabled = !!away.length;

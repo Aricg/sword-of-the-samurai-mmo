@@ -27,6 +27,7 @@ bool melee_versus, melee_versus_native, melee_versus_alone, melee_versus_defende
 int melee_versus_play = PLAY_TOGETHER, melee_versus_mission = 0x1A, melee_versus_level = 1;
 int melee_versus_wounded;
 int melee_versus_ai;
+int melee_versus_ninjas[2];
 uint32_t melee_versus_ai_seed[2];
 
 enum { LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, STRIKE = 16, ROWS = 98, COLUMNS = 77, CELLS = 154 };
@@ -49,12 +50,13 @@ EM_JS(void, web_melee_end, (const int16_t *s), { Module.onMeleeEnd(HEAP16.slice(
 EM_JS(void, web_melee_frame, (const uint8_t *pixels, const uint8_t *palette, int floor, int paused, int first, int second,
                               const uint8_t *seen, int active, int visible, const uint8_t *xs, const uint8_t *ys,
                               const uint8_t *wounds, int houses, const int16_t *rects, const uint8_t *roofs,
-                              int inside0, int inside1), {
+                              int inside0, int inside1, int hired0, int hired1), {
   const actors = [];
   for (let i = 0; i < 7; i++)
     actors.push(active & (1 << i) ? {
       x: HEAPU16[(xs >> 1) + i], y: HEAPU16[(ys >> 1) + i],
-      wounds: HEAPU8[wounds + i], visible: !!(visible & (1 << i))
+      wounds: HEAPU8[wounds + i], visible: !!(visible & (1 << i)),
+      hired: [!!(hired0 & (1 << i)), !!(hired1 & (1 << i))]
     } : null);
   const list = [];
   for (let k = 0, at = roofs; k < houses; k++) {
@@ -155,12 +157,23 @@ static void swap(int a, int b, int n)
     d[b + k] = t;
   }
 }
+static void swap_records(int e)  // entity 0's and another's
+{
+  for (int k = 0; k < COUNT(records8); k++) swap(records8[k], records8[k] + e, 1);
+  for (int k = 0; k < COUNT(records16); k++) swap(records16[k], records16[k] + 2 * e, 2);
+  for (int k = 0; k < COUNT(arrows16); k++)
+    swap(arrows16[k], arrows16[k] + 2 * e, 2), swap(arrows16[k] + 14, arrows16[k] + 14 + 2 * e, 2);
+}
+static void copy_records(int to, int from)
+{
+  uint8_t *d = ds();
+  for (int k = 0; k < COUNT(records8); k++) d[records8[k] + to] = d[records8[k] + from];
+  for (int k = 0; k < COUNT(records16); k++) set_word(records16[k] + 2 * to, word(records16[k] + 2 * from));
+  for (int k = 0; k < COUNT(arrows16); k++) set_word(arrows16[k] + 2 * to, word(arrows16[k] + 2 * from));
+}
 static void exchange(void)
 {
-  for (int k = 0; k < COUNT(records8); k++) swap(records8[k], records8[k] + SECOND, 1);
-  for (int k = 0; k < COUNT(records16); k++) swap(records16[k], records16[k] + 2 * SECOND, 2);
-  for (int k = 0; k < COUNT(arrows16); k++)
-    swap(arrows16[k], arrows16[k] + 2 * SECOND, 2), swap(arrows16[k] + 14, arrows16[k] + 14 + 2 * SECOND, 2);
+  swap_records(SECOND);
   uint8_t *d = ds(), *o = others;
   for (int k = 0; k < COUNT(own); k++)
     for (int i = 0; i < own[k].n; i++, o++)
@@ -177,27 +190,33 @@ static void exchange(void)
 static uint16_t ways[CELLS];
 static int waysTo = -1, waysAge;
 static uint8_t *way_map(void) { return ds() + 0x914C + ds()[0x7D88] * 0x134; }
-static void find_ways(int elapsed)
+static void ways_to(int cell, uint16_t *found)
 {
   static uint8_t kept[0x10000];
   uint8_t *d = ds();
+  memcpy(kept, d, sizeof kept);
+  call(0xC722, 0, cell);
+  memcpy(found, way_map(), CELLS * sizeof *found);
+  memcpy(d, kept, sizeof kept);
+}
+static void find_ways(int elapsed)
+{
+  const uint8_t *d = ds();
   int to = d[0x3558] << 8 | d[0xAE64 + SECOND];
   waysAge += elapsed;
   if (to == waysTo && waysAge < 120) return;
   waysTo = to;
   waysAge = 0;
-  memcpy(kept, d, sizeof kept);
-  call(0xC722, 0, d[0xAE64 + SECOND]);
-  memcpy(ways, way_map(), sizeof ways);
-  memcpy(d, kept, sizeof kept);
+  ways_to(d[0xAE64 + SECOND], ways);
 }
-static void trade_ways(void)
+static void trade_ways_for(uint16_t *other)
 {
   uint16_t t[CELLS];
   memcpy(t, way_map(), sizeof t);
-  memcpy(way_map(), ways, sizeof t);
-  memcpy(ways, t, sizeof t);
+  memcpy(way_map(), other, sizeof t);
+  memcpy(other, t, sizeof t);
 }
+static void trade_ways(void) { trade_ways_for(ways); }
 static int distance(int a, int b)
 {
   const uint8_t *d = ds();
@@ -246,28 +265,28 @@ static int around(uint16_t *tiles, int from)
     }
   return n;
 }
-static bool free_tile(int tile, int apart)
+static bool free_tile(int self, int tile, int apart)
 {
   const uint8_t *d = ds();
   int x = tile % COLUMNS, y = tile / COLUMNS;
   if (x < 4 || x > COLUMNS - 5 || y < 4 || y > ROWS - 4) return false;
   for (int e = 0; e < 7; e++)
-    if (e != SECOND && d[0xAE6B + e] && abs(d[0x7776 + e] - x) < apart && abs(d[0x79EE + e] - y) < apart) return false;
+    if (e != self && d[0xAE6B + e] && abs(d[0x7776 + e] - x) < apart && abs(d[0x79EE + e] - y) < apart) return false;
   return true;
 }
-static void put_near(int tile)
+static void put_near(int e, int tile)
 {
   static uint16_t tiles[ROWS * COLUMNS];
   int n = around(tiles, tile), k = 1;
-  while (k < n - 1 && !free_tile(tiles[k], 5)) k++;
-  put(SECOND, tiles[k]);
+  while (k < n - 1 && !free_tile(e, tiles[k], 5)) k++;
+  put(e, tiles[k]);
 }
-static void put_beside(void) { put_near(word(0x894E)); }
+static void put_beside(void) { put_near(SECOND, word(0x894E)); }
 static void put_far(void)
 {
   static uint16_t tiles[ROWS * COLUMNS];
   int n = around(tiles, word(0x894E)), k = n - 1 - n / 4 * melee_call(0x170E, 100, 0, 0, 0) / 100;
-  while (k > 1 && !free_tile(tiles[k], 8)) k--;
+  while (k > 1 && !free_tile(SECOND, tiles[k], 8)) k--;
   put(SECOND, tiles[k]);
 }
 
@@ -278,15 +297,13 @@ static void put_in_way(void)
 {
   const uint8_t *d = ds();
   int floor = d[0x3558], up = word(0x3544 + 2 * floor), down = floor ? word(0x354A + 2 * floor) : d[0x9AF7];
-  put_near(floor == d[0x7364] ? word(0x9B72) : middle(up == d[0xAE64] ? down : up));
+  put_near(SECOND, floor == d[0x7364] ? word(0x9B72) : middle(up == d[0xAE64] ? down : up));
 }
 
 static void begin(void)
 {
   uint8_t *d = ds();
-  for (int k = 0; k < COUNT(records8); k++) d[records8[k] + SECOND] = d[records8[k]];
-  for (int k = 0; k < COUNT(records16); k++) set_word(records16[k] + 2 * SECOND, word(records16[k]));
-  for (int k = 0; k < COUNT(arrows16); k++) set_word(arrows16[k] + 2 * SECOND, word(arrows16[k]));
+  copy_records(SECOND, 0);
   uint8_t *o = others;
   for (int k = 0; k < COUNT(own); k++) memcpy(o, d + own[k].at, own[k].n), o += own[k].n;
   d[0x757E + SECOND] = 0;
@@ -582,6 +599,266 @@ static int samurai_fn(uint32_t addr)
   return cheats_melee_fn(addr);
 }
 
+// ---- hired ninja
+
+// Up to three of the program's own ninja fight for a samurai, in enemies' slots. The program's enemies only know entity
+// 0 as their target: for a ninja's turn his quarry (or, with nobody to fight, the samurai he follows) takes that place,
+// and for the turn of an enemy who has a ninja nearer than any samurai, that ninja does.
+enum { HIRED_LAST = 5, NINJA_CLASS = 2, KEEP_NEAR = 8, SEES = 20 };
+static int hired[7];        // 1 + the role he serves, 0 for everybody else
+static int hiredWounds[7];
+static bool hiredPlaced;    // they stand on this floor
+static int guise;           // whose place entity 0 has for this turn, 0 for his own
+static bool resting;        // he stays where he is
+static bool mourning;       // one of them dies: no enemy is afraid
+static uint16_t hiredWays[7][CELLS];
+static int hiredTo[7], hiredSince[7];
+
+// The one the mission is about: the tax collector, the lord, the hostage.
+static bool sought(int e)
+{
+  const uint8_t *d = ds();
+  uint8_t mission = d[0x3450];
+  return e == 6 && (mission == 6 || d[0x34CA + mission] || d[0x351E + mission]);
+}
+static int real(int e) { return !guise ? e : !e ? guise : e == guise ? 0 : e; }
+static bool samurai(int e) { return !e || (second && e == SECOND); }
+static bool hostile(int a, int b)  // by their own slots
+{
+  int side[2];
+  for (int k = 0; k < 2; k++)
+  {
+    int e = k ? b : a;
+    side[k] = hired[e] ? enemies() ? hired[e] - 1 : 0 : samurai(e) ? enemies() ? role_at(e) : 0 : master() < 0 ? 2 : master();
+  }
+  return side[0] != side[1];
+}
+static bool sight(int a, int b)
+{
+  const uint8_t *d = ds();
+  if (d[0xAE64 + a] == d[0xAE64 + b]) return true;  // (in one cell, as the program has it, whatever stands between them)
+  if (distance(a, b) > SEES) return false;  // (who sees somebody goes straight for him, and farther off there is always something in between)
+  int x = d[0x7776 + a], y = d[0x79EE + a], dx = d[0x7776 + b] - x, dy = d[0x79EE + b] - y;
+  int n = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+  for (int k = 1; k < n; k++)
+    if (!d[0x5B0 + (y + dy * k / n) * COLUMNS + x + dx * k / n]) return false;
+  return true;
+}
+// Ninja are never hit by what is thrown at them (1000:0D04): they go for each other with the sword.
+static bool meets(int a, int b)
+{
+  return sight(a, b) && !(ds()[0x9E24 + a] && ds()[0x9E24 + b] && distance(a, b) > 12);
+}
+static int leader_of(int n)
+{
+  int slot = slot_of(hired[n] - 1);
+  return slot < 0 ? 0 : slot;
+}
+
+static void hire(void)
+{
+  int e = HIRED_LAST;
+  for (int role = 0; role < 2; role++)
+    for (int k = 0; k < melee_versus_ninjas[role] && e > 2 && !(role && melee_versus_play == PLAY_GUARDS); k++) hired[e--] = role + 1;
+}
+static void place_hired(void)
+{
+  uint8_t *d = ds();
+  if (hiredPlaced) return;
+  hiredPlaced = true;
+  for (int e = 1; e < 7; e++)
+  {
+    if (!hired[e]) continue;
+    int at = leader_of(e);
+    copy_records(e, at);
+    static const uint16_t none[] = { 0x3568, 0x72D0, 0x735D, 0x757E, 0x774F, 0x8134, 0x85FE, 0x8947, 0x8B36, 0x9AF0, 0x9B06, 0x9CE2,
+      0x9D86, 0x9D97, 0x9DDC, 0xAE3E, 0xAE45, 0xAEAC, 0xAEFC, 0x9D90 };
+    for (int k = 0; k < COUNT(none); k++) d[none[k] + e] = 0;
+    for (int timer = 0x58; timer <= 0xD6; timer += 14) set_word(timer + 2 * e, 0);
+    d[0xAE6B + e] = d[0x9E24 + e] = d[0x9B8D + e] = d[0x9DD5 + e] = 1;
+    d[0x734C + e] = 2;
+    d[0x7353 + e] = NINJA_CLASS;
+    d[0xAE4C + e] = e & 1;
+    d[0x9E18 + e] = (uint8_t)hiredWounds[e];
+    hiredTo[e] = -1;
+    put_near(e, word(0x894E + 2 * at));
+  }
+}
+static void leave_floor(void)
+{
+  uint8_t *d = ds();
+  for (int e = 1; e < 7; e++)
+    if (hired[e]) hiredWounds[e] = d[0x9E18 + e], d[0xAE6B + e] = 0;  // (the floor is remembered without them)
+  hiredPlaced = false;
+}
+
+/** Whom a ninja goes for: the nearest enemy he or the alarm has found, not far from his samurai. 0 is an answer: -1 is nobody. */
+static int quarry(int n, int leader)
+{
+  const uint8_t *d = ds();
+  int best = -1, least = 1 << 30;
+  for (int e = 0; e < 7; e++)
+  {
+    uint8_t state = d[0x734C + e];
+    if (e == n || !d[0xAE6B + e] || !hostile(n, e) || d[0x9E18 + e] > 1 || sought(e)) continue;
+    if (!samurai(e) && (!state || state == 4 || d[0x735D + e])) continue;
+    int far = distance(n, e);
+    bool seen = sight(n, e);
+    if (d[0x9E24 + e] && !d[0x9B8D + e] && far > SEES) continue;  // concealed
+    if (castle() ? !seen && !(d[0x3434] && far < 25) : distance(leader, e) > 50) continue;
+    if (!seen) far += 15;
+    if (far < least) least = far, best = e;
+  }
+  return best;
+}
+
+// Entity 0 is `e` until the next call with the same one. The program aims where its player lately was.
+static void pose(int e)
+{
+  static uint8_t before[17];
+  uint8_t *d = ds();
+  if (!e) return;
+  swap_records(e);
+  if (guise)
+  {
+    guise = 0;
+    memcpy(d + 0x357A, before, sizeof before);
+    return;
+  }
+  guise = e;
+  memcpy(before, d + 0x357A, sizeof before);
+  for (int k = 0; k < 8; k++) set_word(0x357A + 2 * k, word(0x894E));
+}
+
+static void ninja_turn(int n)
+{
+  uint8_t *d = ds();
+  if (d[0x9E18 + n] > 1 || !d[0x734C + n])
+  {
+    uint8_t felled = d[0x7340];
+    mourning = true;
+    call(0x1230, n, 0);
+    mourning = false;
+    d[0x7340] = felled;
+    if (!d[0xAE6B + n]) hired[n] = 0;
+    return;
+  }
+  int leader = leader_of(n), foe = quarry(n, leader), to = foe < 0 ? leader : foe;
+  bool sees = foe >= 0 && meets(n, foe);
+  resting = foe < 0 && (distance(n, leader) <= KEEP_NEAR || d[0xAE64 + n] == d[0xAE64 + leader]);
+  int cell = d[0xAE64 + to], age = ticks - hiredSince[n];
+  if (!sees && !resting && (hiredTo[n] < 0 || age > 120 || (cell != hiredTo[n] && age > 10)))
+  {
+    ways_to(cell, hiredWays[n]);
+    hiredTo[n] = cell;
+    hiredSince[n] = ticks;
+  }
+  int wounds = d[0x9E18 + to];
+  uint8_t reached = d[0x9E20];
+  d[0x734C + n] = 2;
+  d[0x9D90 + n] = sees;
+  d[0x72D0 + n] = 1;  // (he does not stop at corpses)
+  d[0x9E20] = 0xFF;   // (nor where somebody was)
+  set_word(0x66 + 2 * n, 0);
+  if (foe < 0) d[0xAE3E + n] = d[0x9CE2 + n] = 0;
+  pose(to);
+  trade_ways_for(hiredWays[n]);
+  call(0x1230, n, 0);
+  trade_ways_for(hiredWays[n]);
+  pose(to);
+  resting = false;
+  d[0x9E20] = reached;
+  d[0x734C + n] = 2;
+  d[0x72D0 + n] = d[0x774F + n] = 0;
+  d[0x9B8D + n] = d[0x9DD5 + n] = 1;  // his own side sees him, and is not alarmed by him
+  if (!samurai(to) && d[0x9E18 + to] > wounds && d[0x734C + to] == 1) d[0x734C + to] = 2;
+}
+
+// An enemy with a ninja in sight who is nearer than the samurai he is after.
+static bool turn_on_ninja(int e)
+{
+  uint8_t *d = ds();
+  if (!e || samurai(e) || !d[0xAE6B + e] || d[0x734C + e] != 2 || d[0x9E18 + e] > 1 || d[0x735D + e] || sought(e)) return false;
+  int best = 0, least = 1 << 30;
+  for (int k = 0; k < 7; k++)
+    if (samurai(k) && hostile(e, k) && distance(e, k) < least) least = distance(e, k);
+  for (int k = 1; k < 7; k++)
+    if (hired[k] && d[0xAE6B + k] && d[0x9E18 + k] < 2 && hostile(e, k) && distance(e, k) < least && meets(e, k))
+      least = distance(e, k), best = k;
+  if (!best) return false;
+  uint8_t saw = d[0x9D90 + e];
+  d[0x9D90 + e] = 1;
+  set_word(0x66 + 2 * e, 0);
+  pose(best);
+  call(0x1230, e, 0);
+  pose(best);
+  d[0x9D90 + e] = saw;
+  return true;
+}
+
+// 1 when the function is skipped, 0 when the original runs, -1 when it is not about them.
+static int ninja_fn(uint32_t addr)
+{
+  uint8_t *d = ds();
+  int a, b, n = 0;
+  if (!melee_versus_ninjas[0] && !melee_versus_ninjas[1]) return -1;
+  switch (addr)
+  {
+  case 0x10001230:
+    if (hired[arg(0)]) ninja_turn(arg(0));
+    else if (!turn_on_ninja(arg(0))) break;
+    return skip();
+  case 0x100071FC: leave_floor(); break;
+  case 0x100045CA:
+  case 0x10007238:  // the floor's guards: not in their slots
+    for (int e = 1; e < 7; e++)
+      if (hired[e]) d[0xAE6B + e] = 1;
+    break;
+  case 0x1000734A:
+  case 0x1000475E:
+  case 0x100048AA:
+  case 0x10008014:  // off the map
+    if (hired[arg(0)]) return skip();
+    break;
+  case 0x10003320:  // the hunters' ways go around whoever stands there: not around ninja, who stand by the samurai
+    if (arg(1) != 100) break;
+    for (int e = 1; e < 7; e++)
+      if (d[0xAE6B + e] && d[0xAE64 + e] == arg(0)) n |= hired[e] ? 1 : 2;
+    if (n == 1) return skip();
+    break;
+  case 0x10001CA2:
+  case 0x10001CE4:  // fear
+    if (mourning || hired[arg(0)]) return skip();
+    break;
+  case 0x10004DC0:
+    for (int e = 1; e < 7; e++) n += !hired[e] && !samurai(e) && d[0xAE6B + e];
+    return answer(n);
+  case 0x10001F1E:  // may these two pass each other?
+    a = real(arg(0)), b = real(arg(1));
+    if (!(hired[a] || hired[b]) || hostile(a, b)) break;
+    // (one ninja only another who comes towards him: they would all stand in one place)
+    if (samurai(a) || samurai(b) || abs(d[0x7596 + arg(0)] - d[0x7596 + arg(1)]) == 4) return answer(1);
+    break;
+  case 0x1000A6FC:
+  case 0x10000D04:
+    a = real(arg(0)), b = real(arg(1));
+    if (!guise && !hired[a] && !hired[b]) break;
+    return hostile(a, b) ? cheats_melee_fn(addr) : answer(0);
+  case 0x10001938:  // samurai and ninja take blows alike, others as they do from behind
+    a = real(arg(0));
+    if (!guise && !hired[a]) break;
+    R.dx = 0;
+    return answer(samurai(a) || hired[a] ? 3 : 0);
+  case 0x1000B706:  // (they fight on where no samurai looks)
+    if (guise || hired[arg(0)]) return answer(1);
+    break;
+  case 0x1000B11A:
+    if (resting && hired[arg(0)]) return skip();
+    break;
+  }
+  return -1;
+}
+
 // ---- a samurai against the guards
 
 // The guard under control (1-6, 0 none). The number of the assignment goes with his controls, so that a key meant
@@ -607,9 +884,7 @@ static void assign(int e)
 static bool hunting(int e)
 {
   const uint8_t *d = ds();
-  uint8_t mission = d[0x3450];
-  return e && d[0xAE6B + e] && d[0x734C + e] == 2 && d[0x9E18 + e] < 2 && !d[0x735D + e] &&
-         !(e == 6 && (mission == 6 || d[0x34CA + mission] || d[0x351E + mission]));
+  return e && d[0xAE6B + e] && d[0x734C + e] == 2 && d[0x9E18 + e] < 2 && !d[0x735D + e] && !hired[e] && !sought(e);
 }
 static bool knows(int e)
 {
@@ -735,7 +1010,6 @@ static int controls(int role, int strike)
   bool mine = against && master() == role;  // the guards
   MeleeAiView v = { .role = role, .ticks = ticks, .seen = hide ? seen[role][d[0x3558] % 3] : NULL,
                     .mission = !against || (defended() && role == 0), .intruder = hide };
-  uint8_t mission = d[0x3450];
   for (int e = 1; e < 7; e++)
   {
     bool other = second && e == SECOND;
@@ -743,9 +1017,9 @@ static int controls(int role, int strike)
     if (!melee_visible(d, e) || !melee_houses_see(0, e) || (hide && !v.seen[d[0xAE64 + e]])) continue;
     int y = word(0x730C + 2 * e) - view_of(0);
     if (y < 0 || y >= 200) continue;
-    if (other ? !against : mine) v.friends |= (uint8_t)(1 << e);
-    // (not the one the mission is about: hunting(), below)
-    else if (other || !(e == 6 && (mission == 6 || d[0x34CA + mission] || d[0x351E + mission]))) v.foes |= (uint8_t)(1 << e);
+    if (hired[e] ? !against || hired[e] == role + 1 : other ? !against : mine) v.friends |= (uint8_t)(1 << e);
+    // (not the one the mission is about)
+    else if (other || !sought(e)) v.foes |= (uint8_t)(1 << e);
   }
   // Two allies: a human leads, or one of two AIs: whoever is in front, where they cannot pass each other.
   static int leads;
@@ -820,7 +1094,10 @@ void melee_versus_frame(void)
     active |= 1 << e;
     if (melee_visible(d, e)) visible |= 1 << e;
   }
-  int views[2];
+  int views[2], friends[2] = { 0, 0 };
+  for (int e = 1; e < 7; e++)
+    for (int role = 0; role < 2; role++)
+      if (hired[e] && active >> e & 1 && (allies() || hired[e] == role + 1)) friends[role] |= 1 << e;
   for (int role = 0; role < 2; role++)
   {
     int e = melee_versus_play == PLAY_GUARDS ? 0 : slot_of(role);
@@ -841,7 +1118,7 @@ void melee_versus_frame(void)
     inside[role] = e < 0 || (role && melee_versus_play == PLAY_GUARDS && !guard) ? 0 : melee_house_of(e);
   }
   web_melee_frame(map, asm_dac[0], d[0x3558], !d[0x57], views[0], views[1], hide ? known[0] : NULL, active, visible,
-                  d + 0x72D8, d + 0x730C, d + 0x9E18, houses, rects, roofs, inside[0], inside[1]);
+                  d + 0x72D8, d + 0x730C, d + 0x9E18, houses, rects, roofs, inside[0], inside[1], friends[0], friends[1]);
 }
 
 // Nobody left to fight, where that is the end of it (1000:4712).
@@ -849,7 +1126,7 @@ static bool cleared(void)
 {
   const uint8_t *d = ds();
   for (int e = 1; e < 7; e++)
-    if (d[0xAE6B + e] && !(second && e == SECOND)) return false;
+    if (d[0xAE6B + e] && !(second && e == SECOND) && !hired[e]) return false;
   return (!castle() || !intrusion() || d[0x3450] == 0x15) && word(0x3438 + 2 * d[0x3558]) >= word(0x343E + 2 * d[0x3558]);
 }
 
@@ -864,6 +1141,7 @@ void melee_versus_setup(void)
   shared_set_w(0x28, 0);
   shared_set_w(0x2E, 1);
   for (int role = 0; role < 2; role++) melee_ai_start(role, melee_versus_ai_seed[role], 0);
+  hire();
 }
 
 int melee_versus_fn(uint32_t addr)
@@ -927,5 +1205,9 @@ int melee_versus_fn(uint32_t addr)
     return skip();
   }
   }
-  return melee_versus_play == PLAY_GUARDS ? guards_fn(addr) : samurai_fn(addr);
+  int done = ninja_fn(addr);
+  if (done >= 0) return done;
+  done = melee_versus_play == PLAY_GUARDS ? guards_fn(addr) : samurai_fn(addr);
+  if (addr == 0x100044A4) place_hired();  // (once the samurai stand)
+  return done;
 }

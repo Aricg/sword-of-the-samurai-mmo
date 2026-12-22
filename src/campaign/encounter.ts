@@ -23,6 +23,8 @@ export type Participant = {
   controller: Controller;
   /** Brought from an earlier step. */
   wounded?: boolean;
+  /** What a player may spend on ninja. Without it they cost him nothing. */
+  honor?: number;
 };
 
 /** One attempt at one step of one action. A restarted step keeps its seed and counts up its attempts. */
@@ -36,7 +38,23 @@ export type MeleeStep = { kind: "melee"; mission: number; difficulty: number;
   /** Two enemies by themselves. */
   alone?: boolean;
   /** Whom the mission may ask to duel at its end. */
-  lord?: string };
+  lord?: string;
+  /** How many ninja each character has hired. */
+  ninjas?: Record<string, number> };
+
+/** The honour a ninja costs, paid once the melee is over. */
+export const ninjaCost = 2;
+/** They take enemies' places in the program, of which there are six (native/melee_versus.c): three for a samurai by himself, two if there is another. */
+const ninjaSlots = { one: 3, two: 2 };
+/** How many ninja he may hire for this step. The guards' director has his guards. */
+export function ninjaLimit({ participants, setup }: Pick<EncounterRequest, "participants" | "setup">, character: string): number {
+  const samurai = participants.filter(p => p.part !== "guards"), hirers = samurai.filter(p => p.controller.by === "human");
+  const own = hirers.find(p => p.character === character);
+  if (setup.kind !== "melee" || !own) return 0;
+  const most = Math.floor((samurai.length > 1 ? ninjaSlots.two : ninjaSlots.one) / hirers.length);
+  // (he keeps a point of honour)
+  return own.honor === undefined ? most : Math.max(0, Math.min(most, Math.floor((own.honor - 1) / ninjaCost)));
+}
 /** Men a household brings to a side, its commander's own or lent to him. */
 export type Force = { owner: string; side: string; troops: number };
 export type BattleStep = { kind: "battle";
@@ -70,6 +88,8 @@ export type EncounterResult = StepId & {
   /** The side that had its way, or null: a draw, or a mission given up with nobody to gain by it. */
   winner: string | null;
   participants: ParticipantResult[];
+  /** Who has hired how many ninja, for which he pays now. */
+  ninjas?: Record<string, number>;
   /** A melee's men without a character. */
   guards?: { felled: number; total: number };
   escaped?: boolean;
@@ -119,7 +139,7 @@ export function validControl(input: unknown): input is BattleControl {
  * assignment they are meant for, from the guards' director, who can also `cycle` to another guard.
  */
 export type EncounterInput = StepId & { seq: number; character: string } &
-  ({ held: number; tapped: number; guard?: number } | { battle: BattleControl } | { act: "ready" | "pause" | "surrender" | "cycle" });
+  ({ held: number; tapped: number; guard?: number } | { battle: BattleControl } | { ninjas: number } | { act: "ready" | "pause" | "surrender" | "cycle" });
 
 /** The one step under way, and what has been settled: each result counts once. One encounter at a time. */
 export class EncounterLedger {
@@ -152,6 +172,8 @@ export class EncounterLedger {
     if (who.part === "ally" && !(battle && "battle" in input && validControl(input.battle) && input.battle.type === "command")) return false;
     if ("act" in input) {
       if (!(input.act === "cycle" ? who.part === "guards" : input.act === "ready" ? !battle : input.act === "pause" || input.act === "surrender")) return false;
+    } else if ("ninjas" in input) {
+      if (!count(input.ninjas) || input.ninjas > ninjaLimit(this.#open, input.character)) return false;
     } else if (battle ? !("battle" in input) || !validControl(input.battle)
         : !("held" in input) || !bits(input.held) || !bits(input.tapped) || (input.guard !== undefined && !count(input.guard))) return false;
     if (!Number.isSafeInteger(input.seq) || input.seq <= this.seq(input.character)) return false;

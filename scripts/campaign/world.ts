@@ -1,7 +1,7 @@
 // The campaign's one world: how it begins, who has which household, and what a round does to everyone. Nothing here knows
 // of connections, clocks or files (campaign-room.ts, save.ts), and all its chance comes from the world's seed.
 import { createHash, randomBytes } from "node:crypto";
-import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
+import { characterSeed, ninjaCost, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
 import { actions, advantages, balanced, campaigns, deeds, errandOf, sameOrder, tasks, terms, warSteps, type Abduction, type Errand, type Quest, type Request, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Introduction, type Kin, type News, type Order, type Profile, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
 import { given, historical, houses as seats, moreGiven, women } from "./houses.ts";
@@ -786,8 +786,10 @@ export function decideUnseen(world: World, which?: number) {
 export function nextFight(world: World, ai: (player: string) => boolean, action?: number): EncounterRequest {
   const affair = affairOf(world, action)!;
   if (affair.kind === "bargain") throw new Error("Nobody fights over a bargain.");
-  if (affair.kind === "encounter") return nextMeeting(world, affair, ai);
-  return affair.kind === "challenge" ? nextDuel(world, ai, affair.action) : nextStep(world, affair, ai);
+  const request = affair.kind === "encounter" ? nextMeeting(world, affair, ai) : affair.kind === "challenge" ? nextDuel(world, ai, affair.action) : nextStep(world, affair, ai);
+  // (what he can spend on ninja)
+  if (request.setup.kind === "melee") for (const p of request.participants) if (p.controller.by === "human") p.honor = head(world, p.household).honor;
+  return request;
 }
 export function nextDuel(world: World, ai: (player: string) => boolean, which?: number): EncounterRequest {
   const challenge = challengeOf(world, which)!, { action, challenger, target } = challenge;
@@ -803,7 +805,12 @@ export function nextDuel(world: World, ai: (player: string) => boolean, which?: 
     })) } };
 }
 /** Applies a fight's result, once: false for any but the attempt under way. */
-export function settle(world: World, result: StepId & Pick<EncounterResult, "winner" | "participants" | "forces" | "duel">): boolean {
+export function settle(world: World, result: StepId & Pick<EncounterResult, "winner" | "participants" | "forces" | "duel" | "ninjas">): boolean {
+  // Ninja are paid whatever comes of it, by whoever hired them and not by his heir. (A result that does not count leaves no trace: the caller drops this world.)
+  for (const { household, character } of result.participants) {
+    const hired = result.ninjas?.[character];
+    if (hired && world.households[household]?.character === character) alter(world, household, c => shamed(c, hired * ninjaCost));
+  }
   const challenge = affairOf(world, Number(result.action));
   if (!challenge || challenge.kind === "bargain") return false;
   if (challenge.kind === "encounter") return settleMeeting(world, challenge, result);

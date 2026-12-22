@@ -33,6 +33,8 @@ export interface MeleeActor {
   y: number;
   wounds: number;
   visible: boolean;
+  /** A ninja who fights for role 0, for role 1 (the play server's melees). */
+  hired?: [boolean, boolean];
 }
 
 export interface MeleeFrame {

@@ -3,7 +3,7 @@
 import { WebSocket } from "ws";
 import type { Side } from "../../src/battle/model.ts";
 import { encodeFrame, opposite } from "../../src/battle/skirmish.ts";
-import { EncounterLedger, type EncounterInput, type EncounterRequest, type EncounterResult, type Participant } from "../../src/campaign/encounter.ts";
+import { EncounterLedger, ninjaLimit, type EncounterInput, type EncounterRequest, type EncounterResult, type Participant } from "../../src/campaign/encounter.ts";
 import type { BattleMessage, EncounterMessage, EncounterState } from "../../src/campaign/protocol.ts";
 import type { FightGame } from "../fight-engine.mjs";
 import type { Room } from "../play-server.ts";
@@ -98,11 +98,12 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       if (socket.readyState !== WebSocket.OPEN || barred(player)) continue;
       const own = mine(player), { wounds = visibleWounds(request, own, came), ...status } = own && views.get(own.character)?.status || {};
       const state: EncounterState = { type: "state", player, character: own?.character, relieved: step.relieved.has(player) || undefined, id: { world, action, encounter, step: n, attempt },
-        kind: setup.kind, mission: setup.kind === "melee" ? setup.mission : undefined, phase, paused,
+        kind: setup.kind, mission: setup.kind === "melee" ? setup.mission : undefined, ninjaLimit: own && ninjaLimit(request, own.character), phase, paused,
         people: participants.map(p => {
           const name = playerOf(p), seat = step!.plan.seats.indexOf(p.character);
           return { character: p.character, name: p.name, household: p.household, side: p.side, part: p.part, color: colors[p.character], player: name,
             here: !name || players.has(name) || fallen(p), ready: !name || !!players.get(name)?.ready, seat: seat < 0 ? undefined : seat,
+            ninjas: setup.kind === "melee" && own?.side === p.side ? setup.ninjas?.[p.character] : undefined,
             wounds: result ? result.participants.find(r => r.character === p.character)!.wounds : wounds[p.character] };
         }),
         seq: own ? ledger.seq(own.character) : 0, ...status, result: result ?? (last?.action === action ? last : undefined) };
@@ -158,6 +159,8 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       return broken(why);
     }
     now.running.result.then(async result => {
+      const { setup } = now.request;
+      if (setup.kind === "melee" && setup.ninjas) result.ninjas = setup.ninjas;
       if (step !== now || !ledger.settle(result)) return;
       await now.settle(result);
       if (step !== now) return now.finish(result);
@@ -196,6 +199,12 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       else return step.paused ? undefined : running.cycle(character);
       return publish();
     }
+    if ("ninjas" in input) {
+      const { setup } = step.request;
+      if (phase !== "gathering" || setup.kind !== "melee") return;
+      setup.ninjas = { ...setup.ninjas, [character]: input.ninjas };
+      return publish();
+    }
     if (phase !== "fight" || !running) return;
     if ("battle" in input) return running.command(character, input.battle);
     if (step.paused) return;
@@ -206,6 +215,8 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
   function standIn(p: Participant) {
     step!.relieved.add(playerOf(p)!);
     p.controller = { by: "ai" };
+    const { setup } = step!.request;
+    if (step!.phase === "gathering" && setup.kind === "melee") delete setup.ninjas?.[p.character];
     if (step!.phase === "gathering") step!.plan = plan(step!.request, false, step!.colors);
     else step!.running?.standIn(p.character);
   }

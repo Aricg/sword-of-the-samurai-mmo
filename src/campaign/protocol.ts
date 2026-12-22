@@ -22,6 +22,8 @@ export type Person = {
   seat?: number;
   /** Null: not for this player to know. */
   wounds: number | null;
+  /** The ninja he has hired: told to his own side. */
+  ninjas?: number;
 };
 export type EncounterState = {
   type: "state";
@@ -33,6 +35,8 @@ export type EncounterState = {
   id: StepId;
   kind: EncounterRequest["setup"]["kind"];
   mission?: number;
+  /** The most ninja he may hire. */
+  ninjaLimit?: number;
   phase: "gathering" | "fight" | "over" | "stopped";
   paused: boolean;
   people: Person[];

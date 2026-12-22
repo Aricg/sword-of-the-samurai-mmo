@@ -1,6 +1,6 @@
 --- meleeexe_core.c
 +++ meleeexe_core.c
-@@ -43922,2 +43922,52 @@
+@@ -43922,2 +43922,54 @@
  // main (1000:0010), entered with its return address on the stack
  void ml_main_body(void) { a_1000_0010(); }
 +
@@ -23,7 +23,9 @@
 +  case 0x5950: a_1000_5950(); break;
 +  case 0x6DE8: a_1000_6de8(); break;
 +  case 0x734A: a_1000_734a(); break;
++  case 0x7496: a_1000_7496(); break;
 +  case 0x7788: a_1000_7788(); break;
++  case 0x79F0: a_1000_79f0(); break;
 +  case 0x7F78: a_1000_7f78(); break;
 +  case 0x81A2: a_1000_81a2(); break;
 +  case 0x83CE: a_1000_83ce(); break;

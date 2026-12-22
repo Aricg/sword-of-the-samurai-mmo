@@ -16,6 +16,17 @@ test("three hired ninja stand by their samurai, in slots of their own", { skip }
   assert.ok(near.every(n => n.state === 2 && Math.abs(n.x - samurai.x) + Math.abs(n.y - samurai.y) < 100));
 });
 
+test("a samurai keeps his bow beside his own ninja and the other player, until an enemy is close", { skip }, async () => {
+  const bow = 2, setup = { mission: 0x12, level: 1, seed: 1, nativeGuards: true };
+  for (const company of [{ play: 2, ninjas: [3, 0] }, { play: 0 }, { play: 0, ninjas: [1, 1] }] as const) {
+    const { states } = await melee({ ...setup, ...company } as Parameters<typeof melee>[0], idle, idle, 1);
+    const { actors, slots } = states.at(-1)!;
+    for (const slot of slots.filter(slot => slot >= 0)) assert.equal(actors[slot].weapon, bow, JSON.stringify(company));
+  }
+  const { states } = await melee({ ...setup, play: 2 }, idle, idle, 4);
+  assert.equal(states.at(-1)!.actors[0].weapon, 0);
+});
+
 test("honour and company limit how many he hires", () => {
   const limit = (honor: number | undefined, ...others: ReturnType<typeof someone>[]) =>
     ninjaLimit(request([someone("aki", "a", human("p1"), { honor }), ...others], village), "aki");

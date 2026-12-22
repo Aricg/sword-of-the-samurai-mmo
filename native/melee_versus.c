@@ -1144,6 +1144,19 @@ void melee_versus_setup(void)
   hire();
 }
 
+// A samurai draws his sword, faces round and stands ready for whoever he sees close by: not for his own side, be it the
+// other player, hired ninja or the owner's guards.
+static int among_friends(int routine)
+{
+  uint8_t *d = ds(), saw[7];
+  memcpy(saw, d + 0x9D90, sizeof saw);
+  for (int e = 1; e < 7; e++)
+    if (d[0xAE6B + e] && !hostile(0, e)) d[0x9D90 + e] = 0;
+  int ax = call(routine, 0, 0);
+  memcpy(d + 0x9D90, saw, sizeof saw);
+  return answer(ax);
+}
+
 int melee_versus_fn(uint32_t addr)
 {
   uint8_t *d = ds();
@@ -1168,6 +1181,8 @@ int melee_versus_fn(uint32_t addr)
     d[0x398F] = controls(role_at(0), 1) != 0;
     if (d[0x398F] && seated && exchanged) stand_up();
     break;
+  case 0x10007496:
+  case 0x100079F0: return among_friends((int)(addr & 0xFFFF));
   case 0x10003BB8:  // once a pass
   {
     int elapsed = (uint16_t)(word(0x53) - lastTick);

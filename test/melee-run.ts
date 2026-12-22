@@ -7,7 +7,7 @@ export const skip = !existsSync("OpenSamurai-data/MELEE.EXE") && "needs the game
 export const game = skip ? undefined : loadFights("OpenSamurai-data");
 export const left = 1, right = 2, up = 4, down = 8, strike = 16;
 export const ishiyama = 0x1a, gamblers = 0x1b;
-export type Actor = { state: number; x: number; y: number; facing: number; wounds: number; recovery: number; striking: number };
+export type Actor = { state: number; x: number; y: number; facing: number; wounds: number; recovery: number; striking: number; weapon: number };
 /** `slots` and `wounds` by role: -1 once one of two allies has fallen. `actors` by the program's slots. */
 export type Melee = { t: number; wounds: [number, number]; felled: number; guard: number; assignment: number; choices: number;
   alarm: number; floor: number; fast: boolean; slots: [number, number]; seated: boolean; actors: Actor[] };
@@ -42,8 +42,8 @@ export async function melee(setup: MeleeSetup, samurai: Player, defender: Player
       states.push({ t: (now - start) / 1000, wounds: [s[0], s[1]], felled: s[2], guard: s[3], assignment: s[4],
         choices: s[5], alarm: s[6], floor: s[7], fast: !s[11], slots: [s[13], s[14]], seated: !!s[15],
         actors: Array.from({ length: 7 }, (_, e) => {
-          const [state, x, y, facing, wounds, recovery, striking] = s.slice(16 + e * 8);
-          return { state, x, y, facing, wounds, recovery, striking };
+          const [state, x, y, facing, wounds, recovery, striking, weapon] = s.slice(16 + e * 8);
+          return { state, x, y, facing, wounds, recovery, striking, weapon };
         }) });
     },
     end(results) { end = [...results]; },

@@ -19,5 +19,6 @@ Pick the closest task below and read its `SKILL.md`. Open a second skill only wh
 | More players, offices, promotion, ending | [samurai-promotion](.agents/skills/samurai-promotion/SKILL.md) |
 | Maps, movement, provinces, roadside encounters | [samurai-travel](.agents/skills/samurai-travel/SKILL.md) |
 | Campaign page, tabs, text, news, navigation | [samurai-campaign-ui](.agents/skills/samurai-campaign-ui/SKILL.md) |
+| Writing, changing or running any test | [samurai-testing](.agents/skills/samurai-testing/SKILL.md) |
 
 Keep `OpenSamurai/`, `OpenSamurai-data/` and `TacticalBlocksMk2/` as local references. Put native changes in `native/`. Use temporary campaign saves for tests. See [README.md](README.md) for setup and shared checks.

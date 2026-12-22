@@ -395,6 +395,27 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     }
   });
 
+  /** Whose profile is open. Anything that names somebody opens it with a `data-profile`. */
+  let profiled = "";
+  const dialog = el("profile") as HTMLDialogElement;
+  page.addEventListener("click", e => {
+    const id = (e.target as Element).closest<HTMLElement>("[data-profile]")?.dataset.profile;
+    if (!id || !state?.profiles[id]) return;
+    profiled = id;
+    showProfile();
+    if (!dialog.open) dialog.showModal();
+  });
+  el("profile-close").onclick = () => dialog.close();
+  dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
+  // (the map and the numbered orders listen to the whole window)
+  dialog.onkeydown = e => e.stopPropagation();
+  const naming = (id: string, text: string) => {
+    const button = make("button", text, "campaign-who");
+    button.dataset.profile = id;
+    button.title = "Stats, family and hostages";
+    return button;
+  };
+
   const place = (name: string) => name.endsWith(" Castle") ? name : "the " + name;
   const lordOf = (household: string) => state!.lords.find(l => l.id === state!.households.find(h => h.id === household)!.lord)!;
   const family = (h: HouseholdView) => h.name + " " + h.character;
@@ -729,7 +750,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   /** His lord, and what he asks for now. A lord is asked by the daimyo, who has no picture here. */
   function liege({ requests }: NonNullable<CampaignView["own"]>, castle: boolean): Node[] {
     const { lord, households } = state!, picture = castle ? undefined : field.portrait(lord.look);
-    const head = make("div", "", "campaign-liege", ...picture ? [picture] : [], make("strong", castle ? "The daimyo" : "Lord " + lord.name),
+    const head = make("div", "", "campaign-liege", ...picture ? [picture] : [], castle ? make("strong", "The daimyo") : make("strong", "", "", naming(lord.id, "Lord " + lord.name)),
       make("span", castle ? "whom all the lords serve" : (lord.clan ? "of Clan " + lord.clan + " · " : "") + lord.seat), make("span", castle ? "" : lord.men + " men"));
     const where = castle ? "from your own castle" : "in " + lord.seat;
     const shown = (errand: "deed" | "campaign") => {
@@ -752,7 +773,28 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     };
     return [head, make("h3", "Bold deeds available"), shown("deed"), make("h3", "Campaign action available"), shown("campaign")];
   }
-  let lastLord = "";
+  const bars = (his: Skills) => skills.flatMap(([s, label]) => {
+    const bar = make("i");
+    bar.style.setProperty("--of", his[s] / 1.28 + "%");
+    return [make("dt", label), bar, make("dd", String(his[s]))];
+  });
+  /** Fills in the profile, again whenever the campaign moves on while it is open. */
+  function showProfile() {
+    const { profiles, households, lords, tier } = state!, his = profiles[profiled];
+    if (!his) return dialog.close();
+    const h = households.find(h => h.id === profiled), lord = lords.find(l => l.id === profiled), picture = field.portrait((h ?? lord!).look);
+    const title = make("h2", lord ? "Lord " + lord.name : family(h!));
+    title.id = "campaign-profiled";
+    const about = [his.years + " years", h && (ranks[h.rank - 1] ?? h.rank + "th") + (h.castle ? " among the lords" : " in rank"), h && (h.player ? h.id === state!.own?.household ? "you" : "played by " + h.player : "AI")];
+    el("profile-head").replaceChildren(...picture ? [picture] : [], title, make("span", about.filter(Boolean).join(" · ")),
+      make("span", lord ? (lord.clan ? "Clan " + lord.clan + " · " : "") + lord.seat : "serves Lord " + lordOf(profiled).name));
+    el("profile-skills").replaceChildren(...bars(his.skills));
+    el("profile-measure").hidden = !(lord && tier === 2);
+    el("profile-family").replaceChildren(his.family.length ? list(his.family.map(r => entry(r.name, relation(r) + (r.kind === "wife" ? "" : ", " + Math.floor(r.age / 10) + " years") +
+      (r.held ? ". Held hostage by " + master(r.held) : ""), !!r.held))) : make("p", "He has no family yet."));
+    el("profile-hostages").replaceChildren(his.hostages.length ? list(his.hostages.map(r => entry(r.name, relation(r) + " of " + master(r.household)))) : make("p", "He holds nobody."));
+  }
+  let lastLord = "", lastRoster = "", pressing = false;
   const fate = ({ flight, lesson }: { flight: number; lesson: number }) => "The fourth wound kills, and " + successor() + ". " +
     "Whoever flees or surrenders lives, and loses " + flight + " honor. The winner gains " + lesson + " swordsmanship, and a loser who lives loses as much.";
   let lastActions = "", lastOpen = "";
@@ -760,6 +802,11 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const { own, households, lord, lords, year, turn, turns, news, here, province } = state!, mine = households.find(h => h.id === own?.household);
     const location = (h: HouseholdView) => lords.find(l => l.id === h.host)?.seat ?? (      !page.classList.contains("mapped") ? h.at : households.find(other => other.id === h.host)!.name + " estate");
     page.hidden = !!bout;
+    // (a fight, or a question with a deadline, must not wait behind somebody's profile)
+    const pressed = !!own && !!(own.insulted || own.bargain || own.met || own.asked);
+    if (dialog.open && (bout || (pressed && !pressing))) dialog.close();
+    pressing = pressed;
+    if (dialog.open) showProfile();
     field.update(state!, connected && !bout);
     document.title = (mine ? family(mine) + " · " : "") + "OpenSamurai campaign";
     el("title").textContent = here + " Province";
@@ -788,11 +835,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         lastLord = lordKey;
         el("lord").replaceChildren(...liege(own, !!mine.castle));
       }
-      el("skills").replaceChildren(...skills.flatMap(([s, label]) => {
-        const bar = make("i");
-        bar.style.setProperty("--of", own.skills[s] / 1.28 + "%");
-        return [make("dt", label), bar, make("dd", String(own.skills[s]))];
-      }));
+      el("skills").replaceChildren(...bars(own.skills));
       el("question").textContent = state!.over ? "The campaign is over" : own.order ? "Order for season’s end" : state!.planning > state!.round ? "Next season" :
         mine.cell !== undefined ? own.options.some(o => o.order.action === "challenge") ? "Meeting on the road" : here !== province ? "In " + here + " Province" : "On the road" :
         mine.host === mine.id ? mine.castle ? "At your castle" : "At your estate" : location(mine);
@@ -908,17 +951,26 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     }
     el("standing").textContent = state!.tier === 2 ? "The lords and their samurai" : lords.length > 1 ? "The lords’ samurai" : "The lord’s samurai";
     const realm = [lord, ...lords.filter(l => l !== lord && l.id !== lord.id)];
-    const groups = realm.map(l => ({ title: lords.length > 1 ? "Under Lord " + l.name + " of " + l.seat : "", members: households.filter(h => h.lord === l.id && !h.castle) }));
-    if (state!.tier === 2) groups.unshift({ title: "Lords under the daimyo", members: households.filter(h => h.castle) });
-    el("households").replaceChildren(...groups.filter(g => g.members.length).flatMap(g => [...g.title ? [make("li", g.title, "lord")] : [],
+    const groups = realm.map(l => ({ lord: l.id, title: lords.length > 1 ? "Under Lord " + l.name + " of " + l.seat : "", members: households.filter(h => h.lord === l.id && !h.castle) }));
+    if (state!.tier === 2) groups.unshift({ lord: "", title: "Lords under the daimyo", members: households.filter(h => h.castle) });
+    const roll = groups.filter(g => g.members.length).flatMap(g => [...g.title ? [make("li", "", "lord", g.lord ? naming(g.lord, g.title) : document.createTextNode(g.title))] : [],
       ...g.members.sort((a, b) => a.rank - b.rank).map(h => {
       const item = make("li", "", h === mine ? "own" : "",
-        make("span", String(h.rank)), make("strong", family(h)), make("span", h.player && !state!.over && h.decided ? "order set" : ""),
+        make("span", String(h.rank)), make("strong", "", "", naming(h.id, family(h))), make("span", h.player && !state!.over && h.decided ? "order set" : ""),
         make("small", (h === mine ? "you" : !h.player ? "AI" : h.here ? "player" : "player, offline") + " · " +
           (h.cell !== undefined ? "travelling" : !h.host ? "in another province" : h.host === h.id ? "at home" : "visiting " + place(location(h))) + " · " + h.years + " years" + (h.married ? ", married" : "") + (h.heir ? ", has an heir" : "")));
       item.style.setProperty("--sash", field.colour(h.look));
+      item.dataset.profile = h.id;
       return item;
-    })]));
+    })]);
+    // (rebuilt only when it changes, so that a name stays under the pointer)
+    const rollKey = roll.map(item => item.outerHTML).join("");
+    if (rollKey !== lastRoster) {
+      lastRoster = rollKey;
+      const focus = el("households").contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.profile : undefined;
+      el("households").replaceChildren(...roll);
+      if (focus) el("households").querySelector<HTMLButtonElement>(`button[data-profile="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+    }
     const played = households.filter(h => h.player && h !== mine);
     (el("restart") as HTMLButtonElement).disabled = !connected;
     el("kicks").replaceChildren(...played.length ? played.map(h => {

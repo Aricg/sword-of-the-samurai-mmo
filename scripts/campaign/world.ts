@@ -2,7 +2,7 @@
 // of connections, clocks or files (campaign-room.ts, save.ts), and all its chance comes from the world's seed.
 import { createHash, randomBytes } from "node:crypto";
 import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
-import { actions, advantages, balanced, campaigns, deeds, errandOf, sameOrder, tasks, terms, warSteps, type Abduction, type Errand, type Quest, type Request, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Introduction, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
+import { actions, advantages, balanced, campaigns, deeds, errandOf, sameOrder, tasks, terms, warSteps, type Abduction, type Errand, type Quest, type Request, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Introduction, type Kin, type News, type Order, type Profile, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
 import { given, historical, houses as seats, moreGiven, women } from "./houses.ts";
 import { canStep, duration, exitAt, gateAt, landAt, near, seatOf, type Roads, type TravelMode } from "../../src/campaign/travel.ts";
@@ -1944,6 +1944,12 @@ export function view(world: World, player: string | undefined, here: (player: st
         ...asks ? { by: asks.people[0], action: asks.action } : { helper: helperOf(world, own, foe, here) } } },
       ...spent(c, round) && { travelled: { fights: mostFights - travels(c, round).fights } } };
   };
+  const everyone = [...new Set([...houses, ...lords(world)])];
+  const profile = (id: string): Profile => {
+    const his = head(world, id);
+    return { years: Math.floor(his.age / 10), skills: skillsOf(his), family: his.family,
+      hostages: everyone.flatMap(household => head(world, household).family.filter(r => r.held === id).map(r => ({ ...kin(r), household }))) };
+  };
   return {
     type: "state", world: world.id, province: world.province, here: where, round: world.round, over: world.over, tier: world.tier, names: Object.fromEntries(Object.entries(world.households).map(([id, h]) => [id, h.name])), remaining, planning: planning(world),
     ...world.clock && { clock: { ...world.clock, running: remaining !== null && !world.affairs.length && !world.resolving && !world.over && !!world.clock.speed } },
@@ -1951,6 +1957,7 @@ export function view(world: World, player: string | undefined, here: (player: st
     year: Math.floor(world.round / roundsInYear) + 1, turn: world.round % roundsInYear + 1, turns: roundsInYear,
     lord: realm.find(l => l.id === served)!, lords: realm,
     victor: world.victor,
+    profiles: Object.fromEntries(everyone.map(id => [id, profile(id)])),
     households: houses.map(id => {
       const h = world.households[id], his = head(world, id), p = h.player;
       const cell = whereabouts(world, id) === where ? his.walk?.cell : undefined;

@@ -430,6 +430,8 @@ export type HouseholdView = { id: string; name: string; character: string; years
   decided: boolean;
   /** Of a household to be taken over. */
   advantage?: Advantage };
+/** What anybody can look up about a samurai or a lord: himself, his family, and those of other families who are in his hands. */
+export type Profile = { years: number; skills: Skills; family: Relative[]; hostages: (Kin & { household: string })[] };
 /** One of them. `queued`: the host has no room for its fight yet. */
 export type AffairView = {
   challenge?: Pick<Challenge, "action" | "challenger" | "target" | "stage"> & { queued?: true };
@@ -454,6 +456,8 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   elsewhere: AffairView[];
   victor?: string;
   households: HouseholdView[];
+  /** Of every household and every lord. Who holds a hostage is no secret here, though the news of the night tells only the two families. */
+  profiles: Record<string, Profile>;
   /** Whoever has a household. */
   own?: { household: string; skills: Skills; order?: Order;
     estate?: Estate & { home: boolean; decreeUsed: boolean; yields: Partial<Effort> };

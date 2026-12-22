@@ -286,7 +286,7 @@
     <canvas id="campaign-portrait" width="64" height="100" hidden></canvas>
     <h2 id="campaign-name"></h2>
     <p id="campaign-about"></p>
-    <dl id="campaign-skills"></dl>
+    <dl id="campaign-skills" class="campaign-skills"></dl>
   </section>
   <section id="campaign-turn" aria-labelledby="campaign-question">
     <div id="campaign-insult" role="group" aria-labelledby="campaign-insulted" hidden>
@@ -363,6 +363,16 @@
     <h2 id="campaign-told">News</h2>
     <ul id="campaign-messages"></ul>
   </section>
+  <dialog id="campaign-profile" aria-labelledby="campaign-profiled">
+    <button id="campaign-profile-close" aria-label="Close">×</button>
+    <div id="campaign-profile-head"></div>
+    <dl id="campaign-profile-skills" class="campaign-skills"></dl>
+    <p id="campaign-profile-measure">A lord’s land and men count five times a samurai’s.</p>
+    <h3>Family</h3>
+    <div id="campaign-profile-family"></div>
+    <h3>Hostages in his house</h3>
+    <div id="campaign-profile-hostages"></div>
+  </dialog>
   <footer><button id="campaign-release">Give up this household</button> <a href="./">Leave</a></footer>
 </main>
 

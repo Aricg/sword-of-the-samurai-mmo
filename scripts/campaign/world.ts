@@ -2,12 +2,12 @@
 // of connections, clocks or files (campaign-room.ts, save.ts), and all its chance comes from the world's seed.
 import { createHash, randomBytes } from "node:crypto";
 import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, type Fate, type Part, type Participant, type StepId } from "../../src/campaign/encounter.ts";
-import { actions, advantages, balanced, campaigns, deeds, errandOf, sameOrder, tasks, terms, warSteps, type Abduction, type Errand, type Quest, type Request, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
+import { actions, advantages, balanced, campaigns, deeds, errandOf, sameOrder, tasks, terms, warSteps, type Abduction, type Errand, type Quest, type Request, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Introduction, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
 import { given, historical, houses as seats, moreGiven, women } from "./houses.ts";
 import { canStep, duration, exitAt, gateAt, landAt, near, seatOf, type Roads, type TravelMode } from "../../src/campaign/travel.ts";
 import { aidDebt, besetChance, besetLoss, heldOff, invaders, castleLand, deedSwordsman, enemyGeneralship, enemyTroops, questChance, questFavor, questHonor, questDuel, questMissions, questShare, takesUp, assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
-  reignLength, roadHonor, rollCharacter, rollEvery, score, shamed, strangerSkill, takesBack, takesSide, taught, teaChance, teaRegard, tempted, wedded, worth, type Ties } from "./rules.ts";
+  reignLength, reputation, roadHonor, rollCharacter, rollEvery, score, shamed, distinction, strangerSkill, takesBack, takesSide, taught, teaChance, teaRegard, tempted, wedded, worth, type Ties } from "./rules.ts";
 
 /**
  * RP's player acts every other turn and each rival every sixth, all of them ageing a tenth of a year a turn. Here a round
@@ -1844,6 +1844,22 @@ const lookOf = (household: string) => {
   const [kind, n = "1"] = household.split("-");
   return kind === "lord" ? mostHouses - Number(n) : (Number(n) - 1) % mostHouses;
 };
+/** RP's introduction to his lord's samurai, or to the other lords: everyone in the order of rank, himself in his place (1568:1172). */
+export function introductions(world: World, household: string): Introduction[] {
+  const all = peers(world, household), ranks = assess(heads(world, all), reignOf(world, household), tiesOf(world, all)).map(r => r.rank);
+  const title = isLord(world, household) ? "lord" : "samurai", warriors = title === "lord" ? "samurai" : "warriors", domain = title === "lord" ? "domain" : "fief";
+  return all.map((id, i) => ({ id, rank: ranks[i] })).sort((a, b) => a.rank - b.rank).map(({ id }, place) => {
+    const c = head(world, id), name = world.households[id].name + " " + c.name, { fief, honor, manner } = reputation(c);
+    const men = measured(world, id, 1).troops, force = men + " " + (men === 1 && warriors === "warriors" ? "warrior" : warriors), known = manner + " " + title;
+    const text = id === household ? `You have a ${fief} ${domain}, and command ${men} samurai. You are known as a ${title === "lord" ? "lord" : "warrior"} of ${honor} honor.` : [
+      `${name} is a ${title} of great renown. He controls a ${fief} ${domain}, and commands ${force}; he is known throughout the province as ${known} of ${honor} honor.`,
+      `${name} is a promising ${title} who has a ${fief} ${domain} and ${force}. He is ${known} of ${honor} honor.`,
+      `${name} is ${known} of no great distinction and ${honor} honor who controls a ${fief} ${domain} and ${force}.`,
+      `${name} is a disappointing ${title} of ${honor} honor. He is known as ${known} who rules a ${fief} ${domain} and commands ${force}.`,
+    ][distinction(place, all.length)];
+    return { look: lookOf(id), text };
+  });
+}
 /** What this player may know, or somebody who has no household yet. */
 export function view(world: World, player: string | undefined, here: (player: string) => boolean, covered: (player: string) => boolean,
   remaining: number | null, queued: (action: number) => boolean = () => false, roads?: Roads): CampaignView {

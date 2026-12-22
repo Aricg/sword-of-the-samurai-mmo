@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { foes, type Relative } from "../src/campaign/world.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
-import { encountered, battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, praise, ransom, ransomFor, takesBack, worthRisk, murderShame, raided, refusalCost, refuses, shamed, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
+import { encountered, battleUnseen, blessed, commanded, assess, fertile, inherit, wedded, decide, favored, challengerWins, foreseeChallenge, foreseeMurder, foreseeNight, foreseeRaid, firstOfKin, guarded, hostageWorth, kidnapDebt, kidnapShame, enriched, moved, paid, praise, ransom, ransomFor, takesBack, worthRisk, murderShame, raided, refusalCost, refuses, reputation, shamed, distinction, grow, msRandom, perform, reignLength, rollCharacter, score, type Rival, type Standing, type Ties } from "../scripts/campaign/rules.ts";
 
 const game = process.env.OPENSAMURAI_GAME || "OpenSamurai-data", missing = [game + "/RP.EXE", "OpenSamurai/source/rp_core.c"].find(f => !existsSync(f));
 const skip = missing && "needs " + missing;
@@ -404,4 +404,18 @@ test("an AI risks his life for a bold deed only while his chances beat the share
     assert.ok(at(swordsmanship, most), `${swordsmanship}: ${most}`);
     assert.ok(!at(swordsmanship, most + 1), `${swordsmanship}: ${most + 1}`);
   }
+});
+
+test("rivals are introduced in RP's order and words", { skip }, () => {
+  const cases = Array.from({ length: 200 }, () => [person(), person(), person(), person()]);
+  const land = 24, amount = 17, temper = 37, at = 0x80aa;
+  const answers = ask(cases.flatMap(all => [...roster(all), "c 0x15681172", "w 0x6318 1", `w 0x7b34 ${all[1].land}`,
+    ...[land, amount, temper].flatMap(word => [`c 0x1eaa0d9c ${word}`, `b ${at} 24`])]));
+  const said = (row: number[]) => String.fromCharCode(...row.slice(0, row.indexOf(0)));
+  cases.forEach((all, n) => {
+    const [[, lord, ...windows], , fief, , honor, , manner] = answers.slice(7 * n);
+    const order = assess(all, 0).map(({ rank }, i) => ({ rank, i })).sort((a, b) => a.rank - b.rank).map(r => r.i);
+    assert.deepEqual([lord, ...windows], [0x119, ...order.map((i, place) => i ? 0x11a + distinction(place, 4) : 0x133)]);
+    assert.deepEqual(reputation(all[1]), { fief: said(fief), honor: said(honor), manner: said(manner) });
+  });
 });

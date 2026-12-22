@@ -4,7 +4,7 @@ import { windows as art, roadside, brides } from "./windows.ts";
 import { joinEncounter } from "./client.ts";
 import { overworld, type Scene } from "./overworld.ts";
 import type { EncounterState } from "./protocol.ts";
-import { allocate, balanced, campaignFightPath, campaignPath, foes, sameOrder, speeds, tasks, type Action, type Effort, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Kin, type News, type Order, type Person, type Quest, type Skills, type Stand, errandOf } from "./world.ts";
+import { allocate, balanced, campaignFightPath, campaignPath, foes, sameOrder, speeds, tasks, type Action, type Effort, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Introduction, type Kin, type News, type Order, type Person, type Quest, type Skills, type Stand, errandOf } from "./world.ts";
 
 const el = (id: string) => document.getElementById("campaign-" + id)!;
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = "", ...children: Node[]) {
@@ -71,9 +71,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       el("actions").querySelector<HTMLButtonElement>('[value^="visit "], [value=home]')?.focus();
     }
   }, () => {
-    if (preview) preview = undefined;
+    if (introduction.length) introduction.shift();
+    else if (preview) preview = undefined;
     else pending.shift();
-    field.show(pending[0]);
+    field.show(waiting());
   });
 
   /** What his part of the page shows: what he can do, his family, or who is held where. */
@@ -277,6 +278,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   function choose(order: Order | "return") {
     if (order === "return") {
       if (connected) {
+        introduction = [];
         pending.length = 0;
         preview = undefined;
         field.show(undefined);
@@ -577,9 +579,12 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   }
   // Remember the previous news feed, including repeated visits in the same season.
   // A reconnect starts with a public view, then the household's private history.
-  let heard: string[] = [], heardBy: string | undefined, welcome = false;
+  let heard: string[] = [], heardBy: string | undefined, welcome: Introduction[] | undefined;
   const pending: Scene[] = [];
   let preview: Scene | undefined;
+  /** His lord's welcome, and everybody he is introduced to. The news of a running campaign waits behind it. */
+  let introduction: Scene[] = [];
+  const waiting = () => introduction[0] ?? preview ?? pending[0];
   function scene(): Scene | undefined {
     const { own, news, households, lord } = state!, me = households.find(h => h.id === own?.household);
     const keys = news.map(n => JSON.stringify(n));
@@ -587,10 +592,15 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       pending.length = 0;
       preview = undefined;
       if (welcome && me && own) {
-        welcome = false;
-        preview = { portrait: me.castle ? me.look : lord.look, text: me.castle
-          ? "You take command of " + lord.seat + ". Your samurai await your orders."
-          : "Lord " + lord.name + " welcomes you to " + lord.seat + ". You take your place among his samurai." };
+        // (RP's own words. Whoever is his lord's only samurai, or the only lord, has nobody to meet)
+        const others = welcome.length > 1, clan = lord.clan ? "the " + lord.clan + " clan" : "my house";
+        introduction = [{ portrait: me.castle ? me.look : lord.look, text: me.castle
+          ? "You take command of " + lord.seat + "." + (others ? " The daimyo introduces you to his other lords. “You now join the ranks of my trusted lieutenants,” he says. “I depend on all of you to work together.” The other lords eye you speculatively."
+            : " Your samurai await your orders.")
+          : "Lord " + lord.name + ", whom you will serve, welcomes you to " + lord.seat + " and into the ranks of his samurai. He says, “Your father served " + clan + " well. I am sure you will live up to his name." +
+            (others ? " Please be introduced to my other samurai.” Each rival inspects you closely as you meet him." : "”") },
+          ...welcome.map(({ look, text }) => ({ portrait: look, text }))];
+        welcome = undefined;
       }
     } else {
       let overlap = Math.min(heard.length, keys.length);
@@ -617,7 +627,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       const window = state!.war.kind === "raid" ? art.siege : state!.war.kind === "usurpation" ? art.assault : art.night;
       return { window, text: el("risen").textContent!, choice: true };
     }
-    return preview ?? pending[0];
+    return waiting();
   }
   const changes = (change: Partial<Skills>) =>
     skills.flatMap(([s]) => change[s] ? [skillNames[s] + " " + (change[s]! > 0 ? "+" : "−") + Math.abs(change[s]!)] : []).join(", ");
@@ -951,7 +961,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (reply.type === "art") return field.art(reply);
       if (reply.type === "error") return end(reply.message);
       if (reply.type === "welcome") {
-        welcome = true;
+        welcome = reply.introductions;
         return stored.set(keyOf(state!.world, name), secret = reply.credential);
       }
       if (reply.type === "refused") {

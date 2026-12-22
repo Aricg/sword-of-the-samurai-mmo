@@ -11,7 +11,7 @@ import type { Room } from "../play-server.ts";
 import type { Atlas } from "./map.ts";
 import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, elapse, encounterOf, face, fights as takesPart, gateOf, help, householdOf, meet, muster, nextChange, nextFight, order, peers, planning, playerWith, position, release, resolve, settle, stand, startClock, travel, unasked, unseen, view, walk, warOf, whereabouts } from "./world.ts";
+import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, elapse, encounterOf, face, fights as takesPart, gateOf, help, householdOf, introductions, meet, muster, nextChange, nextFight, order, peers, planning, playerWith, position, release, resolve, settle, stand, startClock, travel, unasked, unseen, view, walk, warOf, whereabouts } from "./world.ts";
 
 export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage>;
   /** Closes the room and sends everyone on it away, telling them why. */
@@ -349,7 +349,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       const claimed = commit(w => claim(w, message.name, message.household));
       if (typeof claimed === "string") return claimed;
       seat(socket, claimed.player);
-      send(socket, { type: "welcome", credential: claimed.credential });
+      send(socket, { type: "welcome", credential: claimed.credential, introductions: introductions(world, message.household) });
     } else if (message.type === "effort" || message.type === "speed") {
       if (!player || world.over) return;
       const household = householdOf(world, player)!;

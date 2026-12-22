@@ -112,6 +112,17 @@ export function assess(all: readonly Standing[], reign: number, ties?: Ties): { 
   });
 }
 
+const fiefs = [[4, "tiny"], [12, "very small"], [24, "small"], [40, "moderate"], [60, "large"], [92, "very large"], [128, "vast"]] as const;
+const honors = ["no", "very little", "little", "barely adequate", "satisfactory", "commendable", "great", "extreme", "unsurpassed"];
+/** RP's words for somebody's land (1EAA:10AC), honour (DS:12D8) and temperament (DS:0A9A). */
+export const reputation = (c: Rival) => ({ fief: fiefs.find(([most]) => c.land <= most)![1], honor: honors[c.honor >> 4],
+  manner: ["a cautious", "a", "an aggressive"][c.temperament + 1] });
+/**
+ * Which of RP's four descriptions introduces the one in this place among so many (1568:1172, DS:05CA): of great renown, promising,
+ * of no great distinction, disappointing. It has one for each of its four. Of more, all between the second and the last are of no distinction.
+ */
+export const distinction = (place: number, of: number) => place < 2 ? place : place > 2 && place === of - 1 ? 3 : 2;
+
 /** A lord's reign in RP's steps of fifteen turns: he falls ill six before its end (1568:013E). */
 export const reignLength = 24;
 /**

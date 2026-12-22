@@ -490,10 +490,12 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   /** Milliseconds to the next season or the deadline for an answer, if running. */
   remaining: number | null;
   news: News[] };
+/** What a new player is told of one of those he competes with, or of himself. `look`: whose portrait goes with it. */
+export type Introduction = { look: number; text: string };
 export type CampaignReply = CampaignView
   | ProvinceMap
   | WindowArt
-  | { type: "welcome"; credential: string }
+  | { type: "welcome"; credential: string; introductions: Introduction[] }
   /** What he asked for was not done. He stays connected. */
   | { type: "refused"; message: string; forget?: boolean }
   | { type: "error"; message: string };

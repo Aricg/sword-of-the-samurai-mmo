@@ -30,9 +30,17 @@ async function enter(name: string) {
   await p.fill("#campaign-player", name);
   await p.locator("#campaign-open button").first().click();
   await p.locator("#campaign-own").waitFor();
-  // The lord's welcome covers the map until it is clicked.
+  // The lord's welcome covers the map, and then everybody he introduces, a click each.
   await p.locator("#campaign-province.introduction").waitFor();
-  await p.locator("#campaign-map").click();
+  const told: string[] = [], { households, own } = await state(p);
+  while (await p.locator("#campaign-province.introduction").count()) {
+    told.push(await p.locator("#campaign-location").innerText());
+    if (told.length < 3) await p.screenshot({ path: shots + "/introduction-" + name + "-" + told.length + ".png" });
+    await p.locator("#campaign-map").click();
+  }
+  assert.match(told[0], /introduced to my other samurai/);
+  assert.equal(told.length, 1 + households.length);
+  for (const h of households) assert.equal(told.filter(t => t.startsWith(h.id === own!.household ? "You have" : h.name + " " + h.character)).length, 1, h.name);
   await p.locator("#campaign-province:not(.illustrated)").waitFor();
   return p;
 }

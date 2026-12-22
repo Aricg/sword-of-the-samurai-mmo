@@ -1,6 +1,6 @@
 // The campaign's arithmetic as RP.EXE has it (OpenSamurai/source/rp_core.c, whose addresses are given), for any number of
 // rivals with none of them singled out as the player. test/campaign-rules.test.ts compares it with the original's code.
-import { foes, type Action, type Advantage, type Foe, type Relative } from "../../src/campaign/world.ts";
+import { foes, type Action, type Advantage, type Foe, type Quest, type Relative } from "../../src/campaign/world.ts";
 import type { TravelMode } from "../../src/campaign/travel.ts";
 
 /** What the rules count of a character, each from 1 to 128. Honour stops at 112 without a family. */
@@ -466,8 +466,10 @@ export const questShare = <T extends Standing>(c: T, castle: boolean): T => {
   const after = honored(c, questHonor(c, true) >> 1);
   return castle ? enriched(after, castleLand >> 2) : after;
 };
-/** The melee for a bold deed: the peasants' hostage in the outpost of Ishiyama Hongan-ji, ronin in the gamblers' fight, the assassin in the lord's castle. (*reading*) */
-export const questMissions = { bandits: 0x12, hostage: 0x1a, ronin: 0x1b, assassin: 0x05 } as const;
+/** The bold deeds RP fights as one duel, against the same skill (177D:0002): the swordsman and the cornered assassin. */
+export const questDuel = (quest: Quest) => quest === "swordsman" || quest === "assassin";
+/** The melee for the others: the peasants' hostage in the outpost of Ishiyama Hongan-ji, ronin in the gamblers' fight. (*reading*) */
+export const questMissions = { bandits: 0x12, hostage: 0x1a, ronin: 0x1b } as const;
 /** The AI thinks more of training than it brings while its skill is low. */
 function foresee(c: Rival, action: Action): Rival | undefined {
   const after = perform(c, action), skill = action === "kenjutsu" ? "swordsmanship" : action === "drill" ? "generalship" : undefined;

@@ -6,7 +6,7 @@ import { actions, advantages, balanced, campaigns, deeds, errandOf, sameOrder, t
 import { provinces, type Province } from "./provinces.ts";
 import { given, historical, houses as seats, moreGiven, women } from "./houses.ts";
 import { canStep, duration, exitAt, gateAt, landAt, near, seatOf, type Roads, type TravelMode } from "../../src/campaign/travel.ts";
-import { aidDebt, besetChance, besetLoss, heldOff, invaders, castleLand, deedSwordsman, enemyGeneralship, enemyTroops, questChance, questFavor, questHonor, questMissions, questShare, takesUp, assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
+import { aidDebt, besetChance, besetLoss, heldOff, invaders, castleLand, deedSwordsman, enemyGeneralship, enemyTroops, questChance, questFavor, questHonor, questDuel, questMissions, questShare, takesUp, assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
   reignLength, roadHonor, rollCharacter, rollEvery, score, shamed, strangerSkill, takesBack, takesSide, taught, tempted, wedded, worth, type Ties } from "./rules.ts";
 
 /**
@@ -824,9 +824,9 @@ export function callOff(world: World, action?: number) {
 }
 const bouts = ["first", "second", "third"];
 /** Who speaks for them in a duel. */
-function strangerName(world: World, { action, foe, step }: Encounter) {
+function strangerName(world: World, { action, foe, step, quest }: Encounter) {
   const name = given[msRandom(stepSeed(world.seed, action, foe === "brothers" ? step : 0))(given.length)];
-  return name + (foe === "brothers" ? ", the " + bouts[step] + " brother" : foe === "monk" ? ", a monk" : foe === "pirates" ? ", the pirates’ leader" : ", a travelling samurai");
+  return name + (quest === "assassin" ? ", the assassin" : foe === "brothers" ? ", the " + bouts[step] + " brother" : foe === "monk" ? ", a monk" : foe === "pirates" ? ", the pirates’ leader" : ", a travelling samurai");
 }
 /** Against a gang both go in, and one of them fights their leader. */
 function nextMeeting(world: World, encounter: Encounter, ai: (player: string) => boolean): EncounterRequest {
@@ -940,12 +940,12 @@ function serve(world: World, household: string, errand: Errand) {
   people.sort((x, y) => standing(world, y, people) - standing(world, x, people));
   const foe = ({ bandits: "bandits", swordsman: "swordsman", hostage: "kidnappers", ronin: "ronin", assassin: "ninja" } as Record<Quest, Foe>)[quest] ?? "bandits";
   world.affairs.push({ kind: "encounter", action: ++world.challenges, foe, quest, people, step: 0, attempts: 0, wounded: [], cast: [],
-    stage: errand === "campaign" ? "battle" : quest === "swordsman" ? "duel" : "melee", gains: Object.fromEntries(people.map(h => [h, questHonor(head(world, h), errand === "campaign")])) });
+    stage: errand === "campaign" ? "battle" : questDuel(quest) ? "duel" : "melee", gains: Object.fromEntries(people.map(h => [h, questHonor(head(world, h), errand === "campaign")])) });
   // As with duels, nobody watches the AI's households fight.
   if (unseen(world, () => false, world.challenges)) decideUnseen(world, world.challenges);
 }
 const questObjectives: Record<Quest, string> = { bandits: "drive the bandits from the villages", swordsman: "meet the swordsman", hostage: "free the peasants’ hostage", ronin: "drive off the ronin",
-  assassin: "find the assassin in the castle", castle: "take the enemy castle", pass: "clear the pass", invasion: "destroy the invasion force", monks: "defeat the warrior-monks" };
+  assassin: "kill the cornered assassin", castle: "take the enemy castle", pass: "clear the pass", invasion: "destroy the invasion force", monks: "defeat the warrior-monks" };
 const enemyNames: Partial<Record<Quest, string>> = { castle: "The enemy castle’s garrison", pass: "The enemy in the pass", invasion: "The invasion force", monks: "The warrior-monks" };
 function nextQuest(world: World, encounter: Encounter, ai: (player: string) => boolean): EncounterRequest {
   const { action, quest, people, stage, step } = encounter, seed = stepSeed(world.seed, action, step);
@@ -965,7 +965,8 @@ function nextQuest(world: World, encounter: Encounter, ai: (player: string) => b
       commanders: { [character]: { generalship: c.generalship }, enemy: { generalship: enemyGeneralship } },
       forces: [...forces, { owner: "enemy", side: "enemy", troops: enemyTroops(troops, msRandom(seed)) }],
       ...quest === "monks" && { irregulars: ["enemy"] } };
-  } else if (stage === "duel") {
+  } else if (questDuel(quest!)) {
+    // (by the quest, as a save from when the assassin was hunted through the castle still says melee)
     participants.push({ household: "stranger", character: "stranger", name: strangerName(world, encounter), side: "strangers", part: "fighter", controller: { by: "ai" } });
     setup = { kind: "duel", background: 2, fighters: { [character]: { swordsmanship: c.swordsmanship, temperament: c.temperament }, stranger: { swordsmanship: deedSwordsman } } };
   } else setup = { kind: "melee", mission: questMissions[quest as keyof typeof questMissions], difficulty: 1 };

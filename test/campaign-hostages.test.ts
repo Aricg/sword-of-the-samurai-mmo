@@ -22,7 +22,7 @@ function ready(players: string[], families: Record<string, Relative[]> = { [t]: 
     ids[h] = claimed.player;
   }
   for (const h of houses) Object.assign(head(world, h), { honor: 60, troops: 60, swordsmanship: 60, generalship: 60, land: 60, temperament: 0, family: families[h] ?? [] });
-  head(world, a).at = head(world, t).at;
+  Object.assign(head(world, a), { at: head(world, t).at, travelMode: "troops" });
   return { world, seen: (h: string) => view(world, ids[h], () => true, nobody, 1) };
 }
 function go(world: World, action: "kidnap" | "rescue" | "raid", others: (h: string) => Order = () => ({ action: "rest" })) {

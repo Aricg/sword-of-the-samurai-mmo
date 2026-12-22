@@ -107,6 +107,7 @@ test("a wood names its cell, and RP's terrain still sets the pace", () => {
 test("enter only at the right gate, on either of its cells, and only then act there", () => {
   for (const end of [24, 44]) {
     const w = createWorld("w", 2, "Omi"), map = crossroads(), visit = { action: "visit", target: b } as const;
+    head(w, a).travelMode = "troops";
     const available = () => offered(w, a, visit, map);
     assert.ok(!available());
     assert.equal(walk(w, map, a, 21, end), false);

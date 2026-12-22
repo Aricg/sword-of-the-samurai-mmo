@@ -29,6 +29,7 @@ function begun(rides: Record<string, string>, deeds: Record<string, Order>, betw
   for (const h of houses) Object.assign(head(world, h), { honor: 60, troops: 60, swordsmanship: 60, generalship: 60, land: 60, temperament: 0 });
   for (const h of peers(world)) order(world, h, rides[h] ? { action: "visit", target: rides[h] } : { action: "rest" });
   resolve(world);
+  for (const h of houses) if (deeds[h]?.action === "raid") head(world, h).travelMode = "troops";
   between(world);
   for (const h of peers(world)) order(world, h, deeds[h] ?? { action: "rest" });
   resolve(world);

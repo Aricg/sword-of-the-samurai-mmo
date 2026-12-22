@@ -27,6 +27,7 @@ function raiding(raider: string, target: string, players = houses) {
   assert.ok(!open(world, raider, { action: "raid", target }));
   all({ action: "visit", target });
   resolve(world);
+  head(world, raider).travelMode = "troops";
   all({ action: "raid", target });
   return { world, ids };
 }
@@ -106,6 +107,7 @@ test("any player may join a raid between the next lord's AI samurai, on either s
   for (const h of all) Object.assign(head(world, h), { honor: 60, troops: 60, swordsmanship: 60, generalship: 60, land: 60, temperament: 0 });
   const round = (first: Order) => { for (const h of all) order(world, h, h === "house-6" ? first : { action: "rest" }); resolve(world); };
   round({ action: "visit", target: "house-7" });
+  head(world, "house-6").travelMode = "troops";
   assert.ok(open(world, "house-6", { action: "raid", target: "house-7" }));
   round({ action: "raid", target: "house-7" });
   assert.deepEqual([warOf(world)?.aggressor, warOf(world)?.target], ["house-6", "house-7"]);

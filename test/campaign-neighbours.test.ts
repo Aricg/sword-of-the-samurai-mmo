@@ -86,6 +86,7 @@ test("a player insults another lord's samurai, whose lord favours nobody for it"
 test("in a raid on a neighbour, players may help whoever they like, and the AI its lord's samurai only", () => {
   const { world } = campaign(6);
   round(world, { "house-1": { action: "visit", target: "house-5" } });
+  head(world, "house-1").travelMode = "troops";
   round(world, { "house-1": { action: "raid", target: "house-5" } });
   const war = warOf(world)!;
   assert.deepEqual([war.target, unasked(world)], ["house-5", ["house-2", "house-3", "house-4", "house-6"]]);

@@ -33,6 +33,7 @@ async function measure(deed: "challenge" | "raid", pairs: number) {
     resolve(world);
   };
   each(i => ({ action: "visit", target: houses[i + 1] }));
+  if (deed === "raid") for (const h of houses) world.characters[world.households[h].character].travelMode = "troops";
   each(i => ({ action: deed, target: houses[i + 1] }));
   for (let n = 0; n < 99 && world.affairs.length < pairs; n++) {
     for (const a of world.affairs) if (a.kind === "raid") for (const h of unasked(world, a)) stand(world, h, "away", false, a.action);

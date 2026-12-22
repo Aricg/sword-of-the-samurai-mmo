@@ -423,6 +423,8 @@ export function offered(world: World, household: string, order: Order, roads?: R
   }
   return open(world, household, order, planning(world));
 }
+/** Whether he set out at the head of his men, without whom he takes no castle and raids no estate. */
+const leads = (c: Character) => c.travelMode === "troops" && c.troops > 0;
 /** What he could do if his turn came now. `round`: the one the order is for. */
 export function open(world: World, household: string, order: Order, round = world.round): boolean {
   if (world.over) return false;
@@ -436,7 +438,7 @@ export function open(world: World, household: string, order: Order, round = worl
   if (spent(c, round) && !["rest", "visit", "home"].includes(order.action)) return false;
   // (a lord who is a player rides out like the others, and is safe while he does)
   // (and his place is taken by force only by one who came with his men)
-  if (order.action === "usurp") return lord !== household && c.travelMode === "troops" && c.troops > 0 && c.at === castle && head(world, lord).at === castle && !head(world, lord).walk;
+  if (order.action === "usurp") return lord !== household && leads(c) && c.at === castle && head(world, lord).at === castle && !head(world, lord).walk;
   if (order.action === "visit" && order.target === lord) return lord !== household && c.at !== castle;
   // (RP offers the lord's murder only to one who came to the castle in disguise)
   if (order.action === "assassinate" && order.target === lord)
@@ -459,7 +461,7 @@ export function open(world: World, household: string, order: Order, round = worl
     // (what a player thinks of him is that player's own affair)
     if (order.action === "tea") return there && !world.households[order.target].player && peers(world, household).includes(order.target);
     // (RP lets an estate be raided in its master's absence, for half the raider's honour. Whoever is held there is not freed by it but killed.)
-    return order.action === "visit" ? estate !== c.at : there && (order.action === "challenge" || estate === c.at);
+    return order.action === "visit" ? estate !== c.at : there && (order.action === "challenge" || (estate === c.at && (order.action !== "raid" || leads(c))));
   }
   if (order.action === "home") return !home;
   if (order.action === "court") return c.at === (isLord(world, household) ? homeOf(world, household) : castle) && world.brides.some(b => b.court === courtOf(world, household) && canWed(world, household, b));

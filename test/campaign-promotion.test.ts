@@ -156,7 +156,7 @@ test("a raid between lords is fought in their measure, and their samurai can len
   Object.assign(head(world, samurai), { troops: 50 });
   // (the AI's samurai stay at home)
   for (const h of peers(world)) if (!world.households[h].player) Object.assign(head(world, h), { temperament: 0, honor: 50 });
-  head(world, a).at = office(world, b).seat;
+  Object.assign(head(world, a), { at: office(world, b).seat, travelMode: "troops" });
   round(world, { [a]: { action: "raid", target: b } });
   assert.ok(unasked(world).includes(samurai));
   for (const h of unasked(world)) stand(world, h, h === samurai ? "assault" : "away");
@@ -225,7 +225,7 @@ test("a samurai who leads an AI lord's men, or fights beside them, loses no more
     Object.assign(head(world, a), { troops: 30 });
     Object.assign(head(world, b), { troops: 20 });
     Object.assign(head(world, samurai), { troops: 12 });
-    head(world, a).at = office(world, b).seat;
+    Object.assign(head(world, a), { at: office(world, b).seat, travelMode: "troops" });
     if (leads) assert.equal(release(world, ids[master]) ?? "", "");
     round(world, { [a]: { action: "raid", target: b } });
     for (const h of unasked(world)) stand(world, h, h === samurai ? side : "away");

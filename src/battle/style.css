@@ -137,16 +137,3 @@
 .fighters > div { display: grid; grid-template-columns: 1fr 1fr auto; align-items: baseline; }
 .fighters span { letter-spacing: .15em; }
 #fight a { color: #ffe56c; overflow-wrap: anywhere; }
-
-/* How a campaign's fight ended, over everything until he goes home. */
-#fight-end {
-  position: fixed; inset: 0; z-index: 10; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  background: #000000e0; color: #fff4cf; text-align: center; line-height: 1.4;
-  font: bold clamp(13px, 1.05vw, 16px)/1.4 ui-monospace, Menlo, monospace;
-}
-#fight-end canvas { width: min(90vw, 106.6667vh); image-rendering: pixelated; }
-#fight-end h2 { margin: 0; font-size: 2em; color: #ffe56c; }
-#fight-end p { max-width: min(640px, 90vw); color: #dfcc9e; }
-#fight-end small { color: #ffe56c; font-size: 1.1em; animation: fight-end-blink 1.2s ease-in-out infinite alternate; }
-@keyframes fight-end-blink { from { opacity: 1; } to { opacity: .45; } }

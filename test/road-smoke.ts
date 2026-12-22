@@ -73,7 +73,6 @@ try {
   aki.on("dialog", d => void d.accept());
   await aki.locator("#fight-resign").click();
   await phase(aki, "over");
-  for (const p of [aki, bun]) await p.locator("#fight-end").click();
   for (const p of [aki, bun]) await p.locator("#campaign-messages").getByText("You ran away from the bullies").waitFor();
   const { own, encounter, round } = await state(aki);
   assert.deepEqual([own!.skills.honor, (await state(bun)).own!.skills.honor], [44, 60]);

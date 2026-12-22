@@ -1,5 +1,5 @@
 // The host confirms each step. Only the path yet to walk, held keys and the animation between cells live here.
-import { canStep, col, duration, exitAt, ferry, gateAt, near, route, row, seatOf, terrain, travelModes, type Gate, type ProvinceMap, type TravelMode, type WindowArt } from "./travel.ts";
+import { canStep, col, duration, exitAt, ferry, gateAt, landAt, near, route, row, seatOf, travelModes, type Gate, type ProvinceMap, type TravelMode, type WindowArt } from "./travel.ts";
 import { windows } from "./windows.ts";
 import { escort, stamp, travellerArt } from "./travellers.ts";
 import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
@@ -101,7 +101,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
   const homeName = (h: HouseholdView) => state.lords.find(l => l.id === h.id)?.seat ?? h.name + " estate";
   const describe = (c: number) => {
     const gate = gateAt(map, c), exit = exitAt(map, c);
-    return gate ? gateName(gate) : exit ? "The way to " + exit.province : terrain(map.tiles[c]);
+    return gate ? gateName(gate) : exit ? "The way to " + exit.province : landAt(map, c);
   };
   const nearby = () => mine?.cell === undefined ? [] : state.households.filter(h => h !== mine && h.cell !== undefined && near(h.cell, mine!.cell!));
   function caption() {
@@ -416,7 +416,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
     if (showing() && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement) && (e.code === "Escape" || !(e.target instanceof HTMLButtonElement)) &&
       (Object.hasOwn(keys, e.code) || ["Escape", "Enter", "Space"].includes(e.code)) && !document.getElementById("campaign")!.hidden) {
       e.preventDefault();
-      dismiss();
+      // (a key still held from a fight must not turn away the picture of how it ended)
+      if (!e.repeat) dismiss();
       return;
     }
     if (!map || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
@@ -478,8 +479,6 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
       el("province").hidden = false;
     },
     cancel() { pending = undefined; stop(); },
-    /** RP's window picture, once his art has come. */
-    picture: (window: number) => pictures.get(window),
     art(data: WindowArt) {
       if (data.font && !Array.from(document.fonts).some(face => face.family === "Samurai")) {
         const face = new FontFace("Samurai", "url(data:font/otf;base64," + data.font + ")");

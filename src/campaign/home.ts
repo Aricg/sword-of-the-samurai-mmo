@@ -322,7 +322,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const { own } = state!;
     if (own?.fight && !bout && secret && own.fight !== left) {
       bout = new AbortController();
-      joinEncounter(params, () => {}, code, { path: campaignFightPath, credential: secret, signal: bout.signal, leave: comeBack, picture: field.picture });
+      joinEncounter(params, () => {}, code, { path: campaignFightPath, credential: secret, signal: bout.signal, leave: comeBack });
     } else if (bout && !own?.fight) {
       // (how it ended is told on the other connection, perhaps a little later)
       const { signal } = bout;

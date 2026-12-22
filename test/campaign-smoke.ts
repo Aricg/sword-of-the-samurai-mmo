@@ -102,6 +102,10 @@ try {
 
   // Aki walks to Bun and insults him: first he pretends not to hear, then he demands a duel.
   const all = [aki, bun, chie, dai], target = (await state(bun)).own!.household;
+  /** Turns away the pictures that cover the map and its gates. */
+  const uncover = async (p: Page) => {
+    while (await p.locator("#campaign-province.illustrated").count()) await p.locator("#campaign-map").click();
+  };
   const choose = async (p: Page, value: string) => {
     await p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   };
@@ -126,6 +130,9 @@ try {
   await bun.click("#campaign-refuse");
   await Promise.all(all.map(p => round(p, 2)));
   await chie.locator("#campaign-messages").getByText("pretended not to hear").waitFor();
+  // The picture of the refusal covers the gates until he turns it away.
+  await aki.locator("#campaign-province.illustrated").waitFor();
+  await uncover(aki);
   await aki.locator(`#campaign-gates [value="${target}"]`).click();
   await aki.locator("#campaign-departure [value=disguised]").click();
   await aki.locator(`#campaign-actions [value="visit ${target}"]:enabled`).waitFor();
@@ -155,9 +162,9 @@ try {
   await aki.locator("#fight-phase").getByText("Victory").waitFor();
   assert.equal((await fight(bun)).result!.winner, (await state(aki)).own!.household);
   await aki.screenshot({ path: shots + "/campaign-duel-over.png" });
-  await aki.keyboard.press("Enter");
-  await bun.click("#fight-end");
+  // Both are taken home, where the map shows how it ended.
   for (const p of [aki, bun]) await p.locator("#campaign-own").waitFor();
+  for (const p of [aki, bun]) await p.locator("#campaign-province.illustrated").waitFor();
   await Promise.all(all.map(p => round(p, 3)));
   assert.equal((await state(bun)).own!.skills.honor, Math.max(1, honor - 32));
   assert.equal((await state(chie)).own!.estate!.effort.recruit, 100, "she adjusted effort during the duel");
@@ -170,7 +177,7 @@ try {
   await aki.screenshot({ path: shots + "/campaign.png" });
   // On Tosa's map Aki steps east, reconnects on the road, then meets Bun coming north.
   assert.equal(await aki.locator('#campaign-actions [value^="visit "]').count(), 0);
-  if (await aki.locator("#campaign-gates").isHidden()) await aki.locator("#campaign-map").click();
+  await uncover(aki);
   await aki.keyboard.press("ArrowRight");
   await aki.locator("#campaign-departure").waitFor();
   assert.ok((await state(aki)).own!.estate!.home);
@@ -181,6 +188,7 @@ try {
   await aki.reload();
   await east(aki);
   await aki.locator("#campaign-own").waitFor();
+  await uncover(bun);
   const field = (await bun.locator("#campaign-map").boundingBox())!;
   await bun.mouse.click(field.x + field.width * 5.5/20, field.y + field.height * 5.5/20);
   await bun.locator("#campaign-departure [value=disguised]").click();
@@ -196,6 +204,7 @@ try {
   await Promise.all(all.map(p => round(p, 4)));
   assert.equal((await state(bun)).households[1].cell, 105);
   assert.equal((await state(aki)).households[0].host, (await state(aki)).own!.household);
+  await uncover(bun);
   // Quick successive key taps each get a step, even when the first one is still animating.
   await bun.keyboard.press("s");
   await bun.keyboard.press("w");

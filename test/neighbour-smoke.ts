@@ -40,10 +40,15 @@ try {
     await p.locator("#campaign-own").waitFor();
   }
   const [aki, , , , emi] = pages;
+  /** Turns away the pictures that cover the map and its gates. */
+  const uncover = async (p: Page) => {
+    while (await p.locator("#campaign-province.illustrated").count()) await p.locator("#campaign-map").click();
+  };
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   const round = (n: number) => Promise.all(pages.map(p => p.waitForFunction(n => (window.openSamurai as unknown as { campaign(): CampaignView }).campaign().round === n, n)));
   const home = (await state(emi)).own!.household;
   assert.deepEqual([home, (await state(emi)).lord.id], ["house-5", "lord-2"]);
+  await uncover(aki);
   await aki.locator("#campaign-gates [value=lord-2]").click();
   await aki.locator("#campaign-departure [value=alone]").click();
   await aki.locator(`#campaign-actions [value="visit ${home}"]:enabled`).waitFor();
@@ -55,7 +60,7 @@ try {
   await aki.click('#campaign-speed [value="4"]');
   await emi.locator("#campaign-insult").waitFor();
   assert.equal(await emi.locator("#campaign-sliders input:enabled").count(), 3);
-  await emi.locator("#campaign-location").getByText("You · Date estate").waitFor();
+  await emi.locator("#campaign-about").getByText("at home").waitFor();
   await emi.screenshot({ path: shots + "/neighbour-insult.png", fullPage: true });
   await emi.click("#campaign-accept");
   for (const p of [aki, emi]) await p.locator("#fight-ready").waitFor();
@@ -64,7 +69,7 @@ try {
   emi.once("dialog", d => d.accept());
   await emi.click("#fight-resign");
   await aki.locator("#fight-phase").getByText("Victory").waitFor();
-  for (const p of [aki, emi]) await p.click("#fight-end");
+  for (const p of [aki, emi]) await p.locator("#campaign-own").waitFor();
   await round(1);
   await emi.locator("#campaign-messages").getByText("surrendered").waitFor();
   await emi.setViewportSize({ width: 390, height: 844 });

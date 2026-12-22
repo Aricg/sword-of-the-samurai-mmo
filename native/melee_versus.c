@@ -403,19 +403,38 @@ static void copy_map(uint8_t *map)
   }
 }
 
-// 1000:902E copies a part of a page to another (what is behind a fighter, before he is drawn elsewhere), through the driver's
-// slot 18 and the VGA's registers, byte by byte: over a third of a melee's work. The same, a row at a time. False where it is to do it
-// itself: onto the shown page, of which it copies only the part in view.
+// The program draws through its graphics driver, which works on the VGA's registers byte by byte: most of a melee's time, if
+// the VGA has to be played as well. These two do the same straight to the planes. They leave it to the program (false) where
+// the driver is another one, and leave the registers as the driver does.
+static bool own_driver(int slot) { return vga.planar && *(const uint16_t *)(ds() + 0x46CC + 5 * slot + 3) != 0x19BD; }
+// The driver's writes to the VGA's ports also tell the timer chip how late it is (pit.c: lastT), which decides when its next
+// interrupt comes: without one, the game's clock goes differently.
+static void driver_ports(void)
+{
+  asm_port_out(0x3C4, 2);
+  asm_port_out(0x3CE, 8);
+}
+static int view_height(void) { return ds()[0x35D4 + ds()[0x4C]] + 200; }  // of the shown page, page 0
+static bool shown_only(int to) { return !to && ds()[0x4C] != 2; }          // to page 0: only the part in view
+
+// 1000:902E copies a part of a page to another.
 static bool copy_part(void)
 {
   const int16_t *a = (const int16_t *)far_ptr(R.ss, (uint16_t)(R.sp + 2));
   int from = a[0], to = a[5];
-  if ((from != 0 && from != 2 && from != 4) || (to != 2 && to != 4)) return false;
+  if ((from != 0 && from != 2 && from != 4) || (to != 0 && to != 2 && to != 4) || !own_driver(18)) return false;
   int x = a[1] < 0 ? 0 : a[1] > 319 ? 319 : a[1], y = a[2] < 0 ? 0 : a[2] > 399 ? 399 : a[2];
   int w = a[3] > 320 - x ? 320 - x : a[3], h = a[4] > 399 - y ? 399 - y : a[4];
   set_word(0x35B0, from);
   set_word(0x35C2, to);
   set_word(0x8B34, word(0x8B34) + 1);
+  if (shown_only(to))
+  {
+    int top = word(0x50), bottom = top + view_height();
+    y = a[2] < top ? top : a[2];
+    h = a[4] > bottom - y ? bottom - y : a[4];
+    if (a[2] + a[4] <= top) return true;
+  }
   if (w <= 0 || h <= 0) return true;
   int first = x >> 3, last = (x + w - 1) >> 3;
   uint8_t left = (uint8_t)(0xFF >> (x & 7)), right = (uint8_t)(0xFF80 >> ((x + w - 1) & 7));
@@ -430,12 +449,72 @@ static bool copy_part(void)
       memmove(target + first + 1, source + first + 1, (size_t)(last - first - 1));
       target[last] = (uint8_t)((target[last] & ~right) | (source[last] & right));
     }
-  // (and the registers as the driver leaves them: all planes written, the first one read)
+  // (all planes written, the first one read)
+  driver_ports();
   vga.seq[2] = 0x0F;
   vga.gc[4] = 0;
   if (last > first + 1) vga.gc[8] = 0xFF;
   *far_ptr(0x4887, 0x1C76) = 0x0F;
   *far_ptr(0x4887, 0x1C78) = 0;
+  return true;
+}
+
+// 1000:8DDE draws a sprite on a page, all but its colour 0. A sprite: its width and height, then for each row how many bytes
+// it has, how many are left out before them, and the bytes, of eight pixels in four planes.
+static bool draw_sprite(void)
+{
+  const int16_t *a = (const int16_t *)far_ptr(R.ss, (uint16_t)(R.sp + 2));
+  int to = a[0], y = a[3];
+  if ((to != 0 && to != 2 && to != 4) || !own_driver(7)) return false;
+  bool part = shown_only(to);
+  int top = part ? word(0x50) : 0, lowest = part ? view_height() - 1 : 399;
+  set_word(0x358C, to);
+  set_word(0x358C + 4, top);
+  set_word(0x358C + 8, lowest);
+  y -= part ? top : 0;
+  int x = a[2], furthest = (int16_t)word(0x358C + 6), aside = (int16_t)word(0x358C + 2);
+  const uint8_t *sprite = far_ptr(word(0x8DC2 + 2 * (uint16_t)a[1]), 0);
+  int w = *(const uint16_t *)sprite, h = *(const uint16_t *)(sprite + 2);
+  int first = x < 0 ? 0 : x, last = x + w - 1 > furthest ? furthest : x + w - 1;
+  if (first > last || y > lowest || y + h <= 0) return true;
+  uint8_t clip[42] = { 0 };  // the pixels of a row that may change
+  for (int k = first + aside; k <= last + aside; k++)
+    if (k >= 0 && k < 320) clip[k >> 3] |= (uint8_t)(0x80 >> (k & 7));
+  const uint8_t *data = sprite + 4;
+  for (int row = 0; row < h && y + row <= lowest; row++)
+  {
+    int n = *(const uint16_t *)data, start = *(const uint16_t *)(data + 2);
+    data += 4;
+    if (y + row >= 0)
+    {
+      uint32_t line = page(to) + (uint32_t)(top + y + row) * 40;
+      for (int k = 0; k < n; k++)
+      {
+        const uint8_t *four = data + 4 * k;
+        uint8_t solid = four[0] | four[1] | four[2] | four[3];
+        if (!solid) continue;
+        int at = x + aside + 8 * (start + k), off = at & 7;
+        at >>= 3;
+        for (int half = 0; half < 2; half++)  // (the two bytes of the page it lies across)
+        {
+          if (at + half < 0 || at + half >= 40) continue;
+          uint8_t mask = (uint8_t)(half ? solid << (8 - off) : solid >> off) & clip[at + half];
+          if (!mask) continue;
+          for (int p = 0; p < 4; p++)
+          {
+            uint8_t *target = &vga.plane[p][(line + (uint32_t)(at + half)) & 0xFFFF];
+            *target = (uint8_t)((*target & ~mask) | ((half ? four[p] << (8 - off) : four[p] >> off) & mask));
+          }
+        }
+      }
+    }
+    data += 4 * n;
+  }
+  driver_ports();
+  vga.seq[2] = 0x0F;
+  vga.gc[8] = 0xFF;
+  *far_ptr(0x4887, 0x1C72) = 0xFF;
+  *far_ptr(0x4887, 0x1C76) = 0x0F;
   return true;
 }
 
@@ -1207,8 +1286,23 @@ static int among_friends(int routine)
   return answer(ax);
 }
 
+// The routines that anything here or in cheats.c asks about: the program enters thousands a second, nearly all of them others.
+static bool hooked(uint32_t addr)
+{
+  static const uint32_t all[] = {
+#include "../build/melee_hooks.h"
+  };
+  static uint8_t bits[0x2000];
+  static bool ready;
+  if (!ready)
+    for (size_t k = 0; k < sizeof all / sizeof *all; k++) bits[(uint16_t)all[k] >> 3] |= (uint8_t)(1 << (all[k] & 7));
+  ready = true;
+  return bits[(uint16_t)addr >> 3] >> (addr & 7) & 1;
+}
+
 int melee_versus_fn(uint32_t addr)
 {
+  if (!hooked(addr)) return 0;
   uint8_t *d = ds();
   if (through && addr == 0x10000000u + (uint32_t)through)
   {
@@ -1218,6 +1312,7 @@ int melee_versus_fn(uint32_t addr)
   if (melee_places_fn(addr) || melee_houses_fn(addr)) return 1;
   switch (addr)
   {
+  case 0x10008DDE: return draw_sprite() ? skip() : 0;
   case 0x1000902E: return copy_part() ? skip() : 0;
   case 0x10009F8A:  // the samurai's direction is read
   {

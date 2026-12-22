@@ -23,6 +23,20 @@ const blood = 250, mark = 253, hiredMark = 254;
 const colours = [[63, 0, 0], [42, 0, 0], [29, 0, 0], [63, 63, 10], [16, 63, 24]];
 const cell = 28, wall = 4;
 
+/** Puts a roof over the map's rows in view. A forest's is as large as the map and mostly clear: four pixels at a time. */
+function cover(map: Uint8Array, { x, y, width, height, pixels: roof }: NonNullable<MeleeMap["roofs"]>[number], from: number, to: number) {
+  const four = width % 4 || roof.byteOffset % 4 ? undefined : new Uint32Array(roof.buffer, roof.byteOffset, roof.length >> 2);
+  for (let row = Math.max(0, from - y); row < Math.min(height, to - y); row++)
+    for (let column = 0, at = row * width, on = (y + row) * 320 + x; column < width; column++) {
+      if (four && !(column & 3) && four[(at + column) >> 2] === 0xffffffff) {
+        column += 3;
+        continue;
+      }
+      const c = roof[at + column];
+      if (c !== 0xff) map[on + column] = c;
+    }
+}
+
 export class MeleeScreens {
   private readonly trail = new MeleeTrail();
 
@@ -34,20 +48,17 @@ export class MeleeScreens {
     this.trail.mark(melee, (x, row, shade) => { map[row * 320 + x] = blood + shade; }, 400);
     const actor = guard ? melee.actors[guard] : undefined;
     // (over the trail: blood in a house is seen from inside it)
-    const roofed = (role: 0 | 1) => {
-      if (!melee.roofs?.some((_, k) => k !== melee.inside?.[role])) return map;
-      const covered = map.slice();
-      for (const [k, { x, y, width, height, pixels: roof }] of melee.roofs.entries()) {
-        if (k === melee.inside?.[role]) continue;
-        for (let row = 0; row < height; row++)
-          for (let column = 0; column < width; column++) {
-            const c = roof[row * width + column];
-            if (c !== 0xff) covered[(y + row) * 320 + x + column] = c;
-          }
-      }
-      return covered;
+    const { roofs, inside, views } = melee, open = [0, 1].map(role => roofs?.[inside?.[role] ?? -1] ? inside![role] : -1);
+    const covered = (role: 0 | 1, from: number, to: number) => {
+      if (!roofs?.some((_, k) => k !== open[role])) return map;
+      const above = map.slice();
+      for (const [k, roof] of roofs.entries()) if (k !== open[role]) cover(above, roof, from, to);
+      return above;
     };
-    return [this.screen(roofed(0), melee, 0), this.screen(roofed(1), melee, 1, actor?.visible ? actor : undefined)];
+    // (the same for both, unless one of them is in a house)
+    const first = covered(0, Math.min(...views), Math.max(...views) + 200);
+    const second = open[0] === open[1] ? first : covered(1, views[1], views[1] + 200);
+    return [this.screen(first, melee, 0), this.screen(second, melee, 1, actor?.visible ? actor : undefined)];
   }
 
   private screen(map: Uint8Array, { views, seen, actors }: MeleeMap, role: 0 | 1, marked?: { x: number; y: number }) {

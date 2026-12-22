@@ -62,6 +62,12 @@ $(OBJ)/meleeexe_core.o: $(MELEE)/.ready native/melee_versus.h $(wildcard $(SOURC
 	emcc $(CFLAGS) -I native -c $(MELEE)/meleeexe_core.c -o $@
 $(OBJ)/host.o $(OBJ)/melee_versus.o $(OBJ)/melee_houses.o $(OBJ)/melee_places.o: native/melee_versus.h
 $(OBJ)/melee_places.o: native/melee_art.h
+# Every routine of the program that a hook names, for melee_versus.c's hooked()
+HOOKS := $(wildcard native/melee_*.c) $(SOURCE)/cheats.c
+build/melee_hooks.h: $(HOOKS)
+	@mkdir -p build
+	grep -ohE '0x1000[0-9A-Fa-f]{4}' $(HOOKS) | sort -u | sed 's/$$/,/' > $@
+$(OBJ)/melee_versus.o: build/melee_hooks.h
 $(OBJ)/melee_ai.o $(OBJ)/melee_versus.o: native/melee_ai.h
 
 # Travel uses RP’s own private drawing and catalog routines.

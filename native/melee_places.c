@@ -240,6 +240,9 @@ int melee_places_fn(uint32_t addr)
   if (!melee_place) return 0;
   switch (addr)
   {
+  case 0x10000252:  // the mission's kind of ground is read: here it is the village's, whatever the mission
+    ds()[0x3452 + ds()[0x3450]] = 2;
+    return 0;
   case 0x1000CF68:  // the village's stream, its houses, its well and its crates and bushes
   case 0x1000D07E:
   case 0x1000D32C:

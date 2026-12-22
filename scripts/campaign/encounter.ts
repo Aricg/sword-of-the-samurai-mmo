@@ -82,7 +82,7 @@ function seat(request: EncounterRequest, swap: boolean): Plan {
   const guards = participants.filter(p => p.part === "guards"), samurai = participants.filter(p => p.part !== "guards");
   check(samurai.length && samurai.length <= 2 && guards.length <= 1 && participants.length <= 2,
     "A melee takes one or two samurai, or one against whoever directs the guards.");
-  const common = { mission: setup.mission, level: setup.difficulty, seed, lord: !!setup.lord };
+  const common = { mission: setup.mission, level: setup.difficulty, seed, lord: !!setup.lord, ...setup.place && { place: setup.place } };
   const ai = (...seated: Participant[]) => seated.map(p => by(p) === "ai" ? characterSeed(seed, p.character) : undefined);
   const wounds = (a: Participant, b?: Participant) => +!!a.wounded | +!!b?.wounded << 1;
   if (samurai.length === 1) {

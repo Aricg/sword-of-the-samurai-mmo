@@ -333,18 +333,18 @@ export function walk(world: World, roads: Roads, household: string, from: number
   else if (!to && cell === seatOf(roads, gateTo(world.holdings[c.at]))) enterHolding(world, household, world.holdings[c.at].household);
   else c.walk = { cell, gate, to };
   // (RP's rivals only hear of bandits, and the AI is not stopped by any here)
-  if (player && c.walk) roam(world, c, duration(roads, from, cell), roads.tiles[cell]);
+  if (player && c.walk) roam(world, c, duration(roads, from, cell), roads, cell);
   return true;
 }
 const travels = (c: Character, round: number) => c.road?.round === round ? c.road : { round, rolls: 0, fights: 0, walked: c.road?.walked ?? 0 };
 /** Now and then he meets somebody on his way. */
-function roam(world: World, c: Character, walked: number, tile: number) {
+function roam(world: World, c: Character, walked: number, roads: Roads, cell: number) {
   const road = c.road = travels(c, planning(world));
   road.walked += walked;
   if (road.walked < rollEvery) return;
   road.walked -= rollEvery;
-  const foe = encountered(tile, msRandom(characterSeed(world.seed, [world.households[c.household].character, "road", road.round, road.rolls++].join(" "))));
-  if (foe && road.fights < mostFights) c.walk!.foe = foe;
+  const foe = encountered(roads.tiles[cell], msRandom(characterSeed(world.seed, [world.households[c.household].character, "road", road.round, road.rolls++].join(" "))));
+  if (foe && road.fights < mostFights) Object.assign(c.walk!, { foe, ...["Forest", "Wooded hills"].includes(landAt(roads, cell)) && { forest: true } });
 }
 /** RP's trips take a turn, and so does one with a fight here: nothing is left of the season but to wait, or to enter somewhere. */
 const spent = (c: Character, round: number) => travels(c, round).fights > 0;
@@ -360,9 +360,11 @@ function helperOf(world: World, household: string, foe: Foe, here: (player: stri
 export function face(world: World, household: string, fight: boolean, here: (player: string) => boolean): boolean {
   const c = head(world, household), foe = c.walk?.foe;
   if (!foe || !canWalk(world, household)) return false;
+  const { forest } = c.walk!;
   delete c.walk!.foe;
+  delete c.walk!.forest;
   if (!fight || travels(c, planning(world)).fights >= mostFights) return true;
-  const asked = helperOf(world, household, foe, here), encounter: Encounter = { kind: "encounter", action: ++world.challenges, foe, people: [], stage: "choose", step: 0, attempts: 0, wounded: [], cast: [], gains: {} };
+  const asked = helperOf(world, household, foe, here), encounter: Encounter = { kind: "encounter", action: ++world.challenges, foe, people: [], stage: "choose", step: 0, attempts: 0, wounded: [], cast: [], gains: {}, ...forest && { forest } };
   world.affairs.push(encounter);
   enlist(world, encounter, household);
   if (asked) encounter.asked = asked;
@@ -836,7 +838,9 @@ function nextMeeting(world: World, encounter: Encounter, ai: (player: string) =>
     return { household, character, name: name + " " + world.characters[character].name, side: "travellers", part: "fighter",
       controller: player && !ai(player) ? { by: "human", player } : { by: "ai" }, wounded: wounded.includes(household) };
   });
-  let setup: EncounterRequest["setup"] = { kind: "melee", mission: gangs[foe]!, difficulty: 1 };
+  // (the bandits' and the pirates' own missions are in their strongholds: in the forest the bandits fight as the ronin do, but the pirates' leader waits in his)
+  const forest = encounter.forest && foe !== "pirates";
+  let setup: EncounterRequest["setup"] = { kind: "melee", mission: gangs[forest && foe === "bandits" ? "ronin" : foe]!, difficulty: 1, ...forest && { place: 1 } };
   if (stage !== "melee") {
     const { character, swordsmanship, temperament } = { ...head(world, first), character: world.households[first].character };
     participants.push({ household: "stranger", character: "stranger", name: strangerName(world, encounter), side: "strangers", part: "fighter", controller: { by: "ai" } });

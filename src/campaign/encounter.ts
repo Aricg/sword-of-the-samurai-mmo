@@ -31,6 +31,8 @@ export type DuelStep = { kind: "duel"; background: 0 | 1 | 2;
   /** Swordsmanship alone sets an AI's skill; his temperament (RP's shared+312) how bold he is. */
   fighters: Record<string, { swordsmanship: number; temperament?: number }> };
 export type MeleeStep = { kind: "melee"; mission: number; difficulty: number;
+  /** One of our own places instead of the mission's (native/melee_places.c). */
+  place?: number;
   /** Two enemies by themselves. */
   alone?: boolean;
   /** Whom the mission may ask to duel at its end. */

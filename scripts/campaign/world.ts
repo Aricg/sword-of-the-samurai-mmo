@@ -5,7 +5,7 @@ import { characterSeed, stepSeed, type EncounterRequest, type EncounterResult, t
 import { actions, advantages, balanced, campaigns, deeds, errandOf, sameOrder, tasks, terms, warSteps, type Abduction, type Errand, type Quest, type Request, type Advantage, type Affair, type AffairView, type Bargain, type Bride, type CampaignView, type Challenge, type Character, type Effort, type Encounter, type Foe, type Kin, type News, type Order, type Relative, type Skills, type Stand, type Task, type Terms, type War, type World } from "../../src/campaign/world.ts";
 import { provinces, type Province } from "./provinces.ts";
 import { given, historical, houses as seats, moreGiven, women } from "./houses.ts";
-import { canStep, duration, exitAt, gateAt, near, seatOf, terrain, type Roads, type TravelMode } from "../../src/campaign/travel.ts";
+import { canStep, duration, exitAt, gateAt, landAt, near, seatOf, type Roads, type TravelMode } from "../../src/campaign/travel.ts";
 import { aidDebt, besetChance, besetLoss, heldOff, invaders, castleLand, deedSwordsman, enemyGeneralship, enemyTroops, questChance, questFavor, questHonor, questMissions, questShare, takesUp, assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
   reignLength, roadHonor, rollCharacter, rollEvery, score, shamed, strangerSkill, takesBack, takesSide, taught, tempted, wedded, worth, type Ties } from "./rules.ts";
 
@@ -1906,7 +1906,7 @@ export function view(world: World, player: string | undefined, here: (player: st
       const h = world.households[id], his = head(world, id), p = h.player;
       const cell = whereabouts(world, id) === where ? his.walk?.cell : undefined;
       return { id, name: h.name, character: his.name, years: Math.floor(his.age / 10), married: his.family.some(r => r.kind === "wife"), children: his.family.filter(r => r.kind !== "wife").length, heir: !!heirOf(his), estate: placeName(world, homeOf(world, id)), lord: lordOf(world, id), gate: gateOf(world, id), ...isLord(world, id) && { castle: true as const }, look: lookOf(id),
-        at: his.walk ? cell === undefined ? "Another province" : his.walk.province ?? (roads ? terrain(roads.tiles[cell]) : "On the road") : placeName(world, his.at),
+        at: his.walk ? cell === undefined ? "Another province" : his.walk.province ?? (roads ? landAt(roads, cell) : "On the road") : placeName(world, his.at),
         host: his.walk ? "" : world.holdings[his.at].household, cell, rank: ranks[id],
         travelMode: cell !== undefined ? his.travelMode ?? "alone" : id === own ? his.travelMode : undefined,
         player: p && world.players[p].name, here: !!p && here(p), covered: !!p && covered(p), decided: !!world.orders[id],

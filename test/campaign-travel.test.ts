@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { provinceMaps } from "../scripts/campaign/map.ts";
 import { provinces } from "../scripts/campaign/provinces.ts";
 import { answer, claim, createWorld, nextDuel, offered, order, peers, position, release, resolve, travel, view, walk, whereabouts } from "../scripts/campaign/world.ts";
-import { canStep, duration, exitAt, ferry, gateAt, near, route, type Roads } from "../src/campaign/travel.ts";
+import { canStep, duration, exitAt, ferry, gateAt, landAt, near, route, type Roads } from "../src/campaign/travel.ts";
 import type { World } from "../src/campaign/world.ts";
 
 const skip = !existsSync("OpenSamurai-data/RP.CAT") && "needs the game's files";
@@ -27,6 +27,13 @@ test("all 48 maps have four reachable estates and up to four castles, including 
     assert.equal(Buffer.from(map.portraits, "base64").length, 16*64*100);
     assert.equal(map.tiles.length, 400);
     pictures.add(map.picture);
+    // Every province has both kinds of wood, and they are never on a road, at a gate or under an arrow.
+    const woods = Object.entries(map.woods!);
+    assert.deepEqual([...new Set(woods.map(([, wood]) => wood))].sort(), ["Bamboo", "Forest"], province);
+    for (const [cell, wood] of woods) {
+      assert.equal(landAt(map, +cell), wood);
+      assert.ok(map.tiles[+cell] !== 0x34 && !gateAt(map, +cell) && !exitAt(map, +cell), province + " " + cell);
+    }
     assert.equal(new Set(map.exits!.map(e => JSON.stringify(e.sign))).size, map.exits!.length, province);
     for (const exit of map.exits!) {
       ways.add(province + " " + exit.province);
@@ -86,6 +93,16 @@ test("no edge wrap, impassable sea, faster roads and slower hills", () => {
   map.tiles[22] = 0x34;
   map.tiles[23] = 8;
   assert.ok(duration(map, 22, 23) < duration(map, 21, 22) && duration(map, 23, 24) > duration(map, 21, 22));
+});
+test("a wood names its cell, and RP's terrain still sets the pace", () => {
+  const w = createWorld("w", 2, "Omi"), map = crossroads(), p = claim(w, "Aki", a);
+  assert.ok(typeof p !== "string");
+  const pace = duration(map, 22, 23);
+  map.woods = { 22: "Forest", 23: "Bamboo" };
+  assert.deepEqual([22, 23, 25].map(cell => landAt(map, cell)), ["Forest", "Bamboo", "Open country"]);
+  assert.equal(duration(map, 22, 23), pace);
+  assert.ok(walk(w, map, a, 21, 22, { mode: "alone" }));
+  assert.equal(view(w, p.player, () => true, () => false, null, undefined, map).households[0].at, "Forest");
 });
 test("enter only at the right gate, on either of its cells, and only then act there", () => {
   for (const end of [24, 44]) {

@@ -6,7 +6,9 @@ export type TravelMode = typeof travelModes[number];
 export type Gate = { x: number; y: number; cell: number; household: string };
 /** The way to a neighbouring province: the cells under its arrow, where RP's traveller comes out of it first, and its painted name. */
 export type Exit = { province: string; cells: number[]; sign?: { x: number; y: number; w: number; h: number } };
-export type Roads = { tiles: number[]; gates: Gate[]; exits?: Exit[] };
+/** What we have planted on RP's maps. It changes only what a cell is called: RP's terrain below it still decides the pace and whom one meets. */
+export type Wood = "Forest" | "Bamboo";
+export type Roads = { tiles: number[]; gates: Gate[]; exits?: Exit[]; woods?: Record<number, Wood> };
 /** Sent on joining, on entering a province, and when another lord's castle is added. Indexed pixels, the VGA palette, and only the frames used on this page. */
 export type ProvinceMap = Roads & { type: "province"; picture: string; walkers: string; portraits: string; palette: string;
   /** Away from the campaign's province: the neighbour through which the way back is shortest. */
@@ -45,6 +47,9 @@ export function terrain(tile: number) {
     default: return "Open country";
   }
 }
+
+/** What the ground of a cell is called, for whoever stands on it or points at it. */
+export const landAt = ({ tiles, woods }: Roads, cell: number) => woods?.[cell] ?? terrain(tiles[cell]);
 
 export function canStep(roads: Roads, from: number, to: number) {
   const { tiles } = roads;

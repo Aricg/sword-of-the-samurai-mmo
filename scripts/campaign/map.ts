@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Exit, ProvinceMap } from "../../src/campaign/travel.ts";
 import { hostModule } from "../host-module.ts";
 import { provinces } from "./provinces.ts";
+import { plant, woodsOf } from "./woods.ts";
 
 /** RP's terrain has a number for each province, under the arrows that lead there. Their names are painted blue on white, each by its arrow. */
 function exitsOf(tiles: number[], picture: Uint8Array): Exit[] {
@@ -82,7 +83,9 @@ export async function provinceMaps(dir: string, province: string, seed: number):
         const distance = (c: number) => Math.hypot(c % 20 * 16 + 8 - x, Math.floor(c / 20) * 10 + 5 - y);
         return { x, y, cell: cells.sort((a, b) => distance(a) - distance(b))[0], household: i < 4 ? "house-" + (i + 1) : i === 4 ? "lord" : "lord-" + (i - 3) };
       });
-      maps.push({ type: "province", tiles, gates, exits: exitsOf(tiles, screen), picture: encode(picture), ...kept });
+      const planted = picture.slice();
+      plant(province, planted);
+      maps.push({ type: "province", tiles, gates, exits: exitsOf(tiles, screen), woods: woodsOf(province, tiles, picture), picture: encode(planted), ...kept });
     }
   } });
   for (const name of ["MISC.EXE", "NSOUND.SAM", "MGRAPHIC.EXE", "FONTS.SAM", "START.CAT", "RP.CAT", "RP.EXE"]) {

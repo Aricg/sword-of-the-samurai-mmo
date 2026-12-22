@@ -1,5 +1,5 @@
 // The host confirms each step. Only the path yet to walk, held keys and the animation between cells live here.
-import { canStep, col, duration, exitAt, ferry, gateAt, near, route, row, seatOf, terrain, travelModes, type Gate, type ProvinceMap, type TravelMode, type WindowArt } from "./travel.ts";
+import { canStep, col, duration, exitAt, ferry, gateAt, landAt, near, route, row, seatOf, travelModes, type Gate, type ProvinceMap, type TravelMode, type WindowArt } from "./travel.ts";
 import { windows } from "./windows.ts";
 import { escort, stamp, travellerArt } from "./travellers.ts";
 import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
@@ -101,7 +101,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
   const homeName = (h: HouseholdView) => state.lords.find(l => l.id === h.id)?.seat ?? h.name + " estate";
   const describe = (c: number) => {
     const gate = gateAt(map, c), exit = exitAt(map, c);
-    return gate ? gateName(gate) : exit ? "The way to " + exit.province : terrain(map.tiles[c]);
+    return gate ? gateName(gate) : exit ? "The way to " + exit.province : landAt(map, c);
   };
   const nearby = () => mine?.cell === undefined ? [] : state.households.filter(h => h !== mine && h.cell !== undefined && near(h.cell, mine!.cell!));
   function caption() {

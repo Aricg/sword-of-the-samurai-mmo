@@ -6,7 +6,7 @@ OBJ := build/obj
 OUT := src/generated/opensamurai.mjs
 
 GAME := $(wildcard $(SOURCE)/*.c)
-OBJS := $(patsubst $(SOURCE)/%.c,$(OBJ)/%.o,$(GAME)) $(OBJ)/host.o $(OBJ)/compat.o $(OBJ)/fieldwork.o $(OBJ)/duel_versus.o $(OBJ)/melee_versus.o $(OBJ)/melee_ai.o $(OBJ)/melee_houses.o
+OBJS := $(patsubst $(SOURCE)/%.c,$(OBJ)/%.o,$(GAME)) $(OBJ)/host.o $(OBJ)/compat.o $(OBJ)/fieldwork.o $(OBJ)/duel_versus.o $(OBJ)/melee_versus.o $(OBJ)/melee_ai.o $(OBJ)/melee_houses.o $(OBJ)/melee_places.o
 
 CFLAGS := -std=gnu11 -O2 -Wall -Wfatal-errors -I $(SOURCE) -Wno-unused-function
 # (see native/compat.c)
@@ -60,7 +60,8 @@ $(MELEE)/.ready: native/melee.patch $(SOURCE)/meleeexe_core.c
 $(OBJ)/meleeexe_core.o: $(MELEE)/.ready native/melee_versus.h $(wildcard $(SOURCE)/*.h)
 	@mkdir -p $(OBJ)
 	emcc $(CFLAGS) -I native -c $(MELEE)/meleeexe_core.c -o $@
-$(OBJ)/host.o $(OBJ)/melee_versus.o $(OBJ)/melee_houses.o: native/melee_versus.h
+$(OBJ)/host.o $(OBJ)/melee_versus.o $(OBJ)/melee_houses.o $(OBJ)/melee_places.o: native/melee_versus.h
+$(OBJ)/melee_places.o: native/melee_art.h
 $(OBJ)/melee_ai.o $(OBJ)/melee_versus.o: native/melee_ai.h
 
 # Travel uses RP’s own private drawing and catalog routines.

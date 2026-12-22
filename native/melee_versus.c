@@ -834,7 +834,7 @@ void melee_versus_frame(void)
   // The roofs of the houses, and the one each player is in (his own opens to him): the directed guard's for role 1.
   static int16_t rects[8 * 24];
   static uint8_t roofs[320 * 400];
-  int houses = melee_houses_roofs(map, rects, roofs, sizeof roofs), inside[2];
+  int houses = melee_place ? melee_places_leaves(map, rects, roofs, sizeof roofs) : melee_houses_roofs(map, rects, roofs, sizeof roofs), inside[2];
   for (int role = 0; role < 2; role++)
   {
     int e = melee_versus_play == PLAY_GUARDS ? role ? guard : 0 : slot_of(role);
@@ -874,7 +874,7 @@ int melee_versus_fn(uint32_t addr)
     through = 0;
     return 0;
   }
-  if (melee_houses_fn(addr)) return 1;
+  if (melee_places_fn(addr) || melee_houses_fn(addr)) return 1;
   switch (addr)
   {
   case 0x10009F8A:  // the samurai's direction is read

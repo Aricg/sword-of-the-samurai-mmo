@@ -56,9 +56,9 @@ export function runDuel(game, { background = 0, wounded = 0, seed = 1, ai = [], 
  * native/melee_versus.c's report() tells, `end` the results of web_melee_end, `frame` the whole map, 320x400, and
  * who is on it, hidden ones too. It can be left out. So can `taken()`, the roles the AI goes on with: 1 role 0, 2 role 1.
  */
-export function runMelee(game, { mission = 0x1a, play = 0, level = 1, alone = false, defended = false, lord = false, blue = false, seed = 1, nativeGuards = false, wounded = 0, ai = [] },
+export function runMelee(game, { mission = 0x1a, place = 0, play = 0, level = 1, alone = false, defended = false, lord = false, blue = false, seed = 1, nativeGuards = false, wounded = 0, ai = [] },
     { clock, controls, cycle, taken, step, end, frame }) {
-  return run(game, "melee", ["/MELEE=" + mission, "/PLAY=" + play, "/LEVEL=" + level, "/SEED=" + seed, "/WOUNDED=" + wounded,
+  return run(game, "melee", ["/MELEE=" + mission, "/PLACE=" + place, "/PLAY=" + play, "/LEVEL=" + level, "/SEED=" + seed, "/WOUNDED=" + wounded,
     ...alone ? ["/ALONE"] : [], ...defended ? ["/DEFENDED"] : [], ...lord ? ["/LORD"] : [], ...blue ? ["/BLUE"] : [], ...nativeGuards ? ["/NATIVEGUARDS"] : [],
     ...[0, 1].flatMap(i => ai[i] === undefined ? [] : ["/SAMURAI" + i + "=" + ai[i]])],
     { clock, onMeleeControls: controls, onMeleeCycle: cycle, onMeleeTaken: taken, onMeleeState: step, onMeleeEnd: end, onMeleeFrame: frame });

@@ -8,7 +8,7 @@
 // main(argc, argv): /game [/NT] [/CAREER] [/FIELDWORK] [/AA|/AI|/AT|/AN]
 // /VERSUS=background [/WOUNDED=bits] [/AI0=skill,bias,seed] [/AI1=...] [/TURNED]: one duel between two fighters, the
 // bottom one (0) and the top one (1), human unless /AI says so (native/duel_versus.c)
-// /MELEE=mission [/PLAY=0-2] [/LEVEL=0-3] [/ALONE] [/DEFENDED] [/LORD] [/BLUE] [/NATIVEGUARDS] [/SAMURAI0=seed] [/SAMURAI1=seed] (an AI's): one melee of two players (native/melee_versus.c)
+// /MELEE=mission [/PLACE=1] [/PLAY=0-2] [/LEVEL=0-3] [/ALONE] [/DEFENDED] [/LORD] [/BLUE] [/NATIVEGUARDS] [/SAMURAI0=seed] [/SAMURAI1=seed] (an AI's): one melee of two players (native/melee_versus.c)
 // /CAREER: straight to Career Choices, without the title, its music and the credits (for development)
 #include <emscripten.h>
 #include <stdbool.h>
@@ -375,6 +375,7 @@ int main(int argc, char **argv)
       if (!ai->on) { web_quit(-1); return 1; }
     }
     else if (!strncasecmp(argv[k], "/MELEE=", 7)) melee_versus = true, melee_versus_mission = atoi(argv[k] + 7);
+    else if (!strncasecmp(argv[k], "/PLACE=", 7)) melee_place = atoi(argv[k] + 7) % PLACES;
     else if (!strncasecmp(argv[k], "/LEVEL=", 7)) melee_versus_level = atoi(argv[k] + 7) & 3;
     else if (!strncasecmp(argv[k], "/PLAY=", 6)) melee_versus_play = atoi(argv[k] + 6) % 3;
     else if (!strncasecmp(argv[k], "/SAMURAI0=", 10) || !strncasecmp(argv[k], "/SAMURAI1=", 10))

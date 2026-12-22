@@ -5,7 +5,7 @@ import { Worker } from "node:worker_threads";
 import { WebSocket } from "ws";
 import type { Side } from "../src/battle/model.ts";
 import { colors, opposite } from "../src/battle/skirmish.ts";
-import { modes, optionName, places, Play, sides, type FightInput, type FightMessage, type FightState, type MeleeOutcome, type Mode }
+import { modes, optionName, placeOf, places, Play, sides, type FightInput, type FightMessage, type FightState, type MeleeOutcome, type Mode }
   from "../src/fight/protocol.ts";
 import type { FightGame } from "./fight-engine.mjs";
 import { MeleeScreens, type MeleeMap } from "./melee-screens.ts";
@@ -38,7 +38,7 @@ export function validFightInput(input: unknown): input is FightInput {
 // The options' values as the native programs number them (native/host.c's arguments).
 const setups = {
   duel: ([arena]: number[]) => ({ background: [2, 1, 0][arena] }),
-  melee: (options: number[]) => ({ play: options[0], mission: places[options[1]].mission, level: [1, 2, 3, 0][options[2]],
+  melee: (options: number[]) => ({ play: options[0], mission: places[options[1]].mission, place: placeOf(places[options[1]]), level: [1, 2, 3, 0][options[2]],
     alone: !!options[3], blue: sides("melee", options)[0] === "A" }),
 };
 

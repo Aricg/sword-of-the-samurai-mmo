@@ -15,7 +15,7 @@ export type DuelSetup = { background?: number; wounded?: number; seed?: number; 
  * bandits; defended: two enemies in a castle, whose lord the second one defends; lord: whom the mission is after is at home; blue: role 0 wears blue; nativeGuards: the defender directs nobody; wounded: 1 the samurai in
  * role 0 starts with a wound, 2 the one in role 1; ai: by role, the seed of a samurai played by the AI.
  */
-export type MeleeSetup = { mission?: number; play?: number; level?: number; alone?: boolean; defended?: boolean; lord?: boolean; blue?: boolean; seed?: number;
+export type MeleeSetup = { mission?: number; place?: number; play?: number; level?: number; alone?: boolean; defended?: boolean; lord?: boolean; blue?: boolean; seed?: number;
   nativeGuards?: boolean; wounded?: number; ai?: (number | undefined)[] };
 export function loadFights(gameDir: string): FightGame;
 export function runDuel(game: FightGame, setup: DuelSetup, host: {

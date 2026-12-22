@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mapPixels, MeleeScreens, type MeleeMap } from "../scripts/melee-screens.ts";
-import { pixels, places } from "../src/fight/protocol.ts";
+import { pixels, placeOf, places } from "../src/fight/protocol.ts";
 import { down, gamblers, gap, idle, left, melee, right, skip, strike, toward, up, wanderer, type Melee, type Player }
   from "./melee-run.ts";
 
@@ -27,8 +27,9 @@ test("each player moves his own samurai, and only him", { skip }, async () => {
 });
 
 test("everywhere two allies start together and two enemies apart", { skip }, async () => {
-  for (const { mission, ground } of places) {
-    const [allies, enemies] = await Promise.all([0, 1].map(play => melee({ mission, play }, idle, idle, 0.5)));
+  for (const at of places) {
+    const { mission, ground } = at, place = placeOf(at);
+    const [allies, enemies] = await Promise.all([0, 1].map(play => melee({ mission, place, play }, idle, idle, 0.5)));
     const [together, apart] = [allies, enemies].map(({ states }) => gap(samurai(states[0], 0), samurai(states[0], 1)));
     assert.ok(together >= 12 && together <= 40, mission + " together: " + together);
     assert.ok(apart > 90, mission + " apart: " + apart);

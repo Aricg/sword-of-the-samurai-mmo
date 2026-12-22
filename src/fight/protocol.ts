@@ -5,7 +5,8 @@ export const playPath = "/play/1";
 /** What the lobby lets either player choose: the first value, then the next at each click. */
 type Option = { name: string; values: readonly string[] };
 export const Play = { Together: 0, Against: 1, Guards: 2 } as const;
-/** The melees: the program's mission, and the ground: a castle to enter, one's own house at night, or the open. */
+/** The melees: the program's mission, and the ground: a castle to enter, one's own house at night, or the open. `place`: one of ours
+ * in place of the mission's own map (native/melee_places.c). */
 export const places = [
   { name: "The lord's castle", mission: 0x05, ground: "castle" },
   { name: "Night attack at home", mission: 0x0c, ground: "home" },
@@ -17,7 +18,9 @@ export const places = [
   { name: "The pirates' stronghold", mission: 0x16, ground: "castle" },
   { name: "Outpost of Ishiyama Hongan-ji", mission: 0x1a, ground: "castle" },
   { name: "The gamblers", mission: 0x1b, ground: "open" },
+  { name: "Bandits in the forest", mission: 0x12, ground: "open", place: 1 },
 ] as const;
+export const placeOf = (at: (typeof places)[number]) => "place" in at ? at.place : 0;
 /** And where only the campaign goes. */
 export const grounds = [...places, { name: "A rival's house", mission: 0x01, ground: "castle" }, { name: "A rival's house", mission: 0x07, ground: "castle" },
   { name: "A rival's house", mission: 0x08, ground: "castle" }, { name: "Night attack at home", mission: 0x0d, ground: "home" },

@@ -435,6 +435,9 @@ export function open(world: World, household: string, order: Order, round = worl
   // (a lord who is a player rides out like the others, and is safe while he does)
   if (order.action === "usurp") return lord !== household && c.at === castle && head(world, lord).at === castle && !head(world, lord).walk;
   if (order.action === "visit" && order.target === lord) return lord !== household && c.at !== castle;
+  // (RP offers the lord's murder only to one who came to the castle in disguise)
+  if (order.action === "assassinate" && order.target === lord)
+    return lord !== household && c.travelMode === "disguised" && c.at === castle && inHouse(world, lord);
   // (a campaign takes his men)
   if (order.action === "deed" || order.action === "campaign")
     return c.at === (isLord(world, household) ? homeOf(world, household) : castle) && !!requestFor(world, household, order.action) && (order.action === "deed" || c.troops > 0);
@@ -524,20 +527,22 @@ function next(world: World): string | undefined {
     for (const h of touched) taken.add(h);
   }
 }
-/** The households that cannot do anything else while it lasts. The fight for the castle can end the reign: nothing else goes on beside it. */
+/** Whether it is against a lord by one of his own samurai, by force or by night, and not by another lord. */
+const endsReign = (world: World, { kind, aggressor, target }: War) => kind === "usurpation" || (kind === "murder" && isLord(world, target) && !isLord(world, aggressor));
+/** The households that cannot do anything else while it lasts. The lord's death ends the reign: nothing else goes on beside an attempt on him. */
 function reserved(world: World, affair: Affair): string[] {
   if (affair.kind === "challenge") return [affair.challenger, affair.target];
   if (affair.kind === "bargain") return [affair.aggressor, affair.target];
   if (affair.kind === "encounter") return [...affair.people, ...affair.asked ? [affair.asked] : []];
-  if (affair.kind === "usurpation") return [affair.target, ...peers(world)];
+  if (endsReign(world, affair)) return [affair.target, ...peers(world)];
   return peers(world).filter(h => partisan(affair, h) || (affair.stage === "choose" && mayHelp(world, affair, h)));
 }
 /** The households his turn has to do with. */
 function touches(world: World, household: string, order?: Order): string[] {
   const touched = [household];
   const aim = (order: Order) => {
-    if (order.action === "usurp") touched.push(...peers(world));
-    else if ("target" in order) touched.push(order.target);
+    if (order.action === "usurp" || (order.action === "assassinate" && order.target === lordOf(world, household))) touched.push(...peers(world));
+    if ("target" in order) touched.push(order.target);
   };
   if (order) aim(order);
   // (as in act())
@@ -551,7 +556,7 @@ const bornTo = (world: World, household: string) => isLord(world, household) ? l
 /** Whether he counts in a lord's measure, five men for a samurai's one. RP's lords, whom nobody plays, do not. */
 const great = (world: World, household: string) => world.tier === 2 && isLord(world, household);
 /** The measure a war is fought in (RP's ranks): 2, the lords', if it is between them. */
-const scaleOf = (world: World, { kind, target }: War) => kind !== "usurpation" && great(world, target) ? 2 : 1;
+const scaleOf = (world: World, war: War) => !endsReign(world, war) && great(world, war.target) ? 2 : 1;
 /** Him in that measure, and his men, and how many of his own are gone if so many of those are. */
 const measured = (world: World, household: string, scale: 1 | 2) => {
   const c = head(world, household), big = great(world, household);
@@ -1359,7 +1364,7 @@ function decideStep(world: World, war: War) {
   } else if (kind === "murder") {
     // (one roll for all of it, the duel included)
     const killer = world.households[leader].character, victim = world.households[target].character;
-    won = challengerWins(world.characters[killer], world.characters[victim], random);
+    won = challengerWins(measured(world, leader, scaleOf(world, war)), measured(world, target, scaleOf(world, war)), random);
     fell.push(won ? victim : killer);
     if (!participants.some(p => p.character === victim)) participants.push({ household: target, character: victim, side: "defense", part: "owner", controller: { by: "ai" } });
   } else if (setup.kind === "melee") {
@@ -1476,17 +1481,19 @@ function endRaid(world: World, war: War, { winner, participants }: Parameters<ty
 }
 /**
  * A step of a murder (1B28:0952, and 119E:148E for whoever wakes to one). The dead man's house goes on without knowing who did it.
- * A murderer who falls is known to all. One who leaves in time goes free, but not if he gives himself up.
+ * A murderer who falls is known to all. One who leaves in time goes free, but not if he gives himself up, nor from the lord's castle, where
+ * RP ends the game for whoever runs away. The lord's death brings the ordinary succession, whoever killed him.
  */
 function settleMurder(world: World, war: War, result: Parameters<typeof settle>[1], unseen: boolean) {
   const { aggressor, leader, target, stands, stage } = war, people = result.participants, won = result.winner === "assault";
   const fate = (household: string) => people.find(p => p.household === household)?.fate;
-  const gang = [leader, ...peers(world).filter(h => h !== leader && stands[h] === "assault")], caught = (h: string) => fate(h) === "fell" || fate(h) === "surrendered";
+  const gang = [leader, ...peers(world).filter(h => h !== leader && stands[h] === "assault")], regicide = endsReign(world, war);
+  const caught = (h: string) => fate(h) === "fell" || fate(h) === "surrendered" || (regicide && fate(h) === "withdrew");
   const guards = people.find(p => p.household !== target && stands[p.household] === "defense");
   // (whom the program kills in his sleep is none of the participants)
   const killed = fate(target) === "fell" || (stage === "melee" && won && !fate(target) && !result.duel && guards?.fate !== "surrendered");
   // As in RP, each fight teaches whoever lives through it.
-  if (!unseen) for (const p of people) if (p !== guards && p.fate !== "fell" && !(p.fate === "surrendered" && gang.includes(p.household)))
+  if (!unseen) for (const p of people) if (p !== guards && p.fate !== "fell" && !(gang.includes(p.household) && caught(p.household)) && peers(world).includes(p.household))
     alter(world, p.household, c => taught(c, result.winner === (gang.includes(p.household) ? "assault" : "defense") ? duelLesson : -duelLesson));
   const left = gang.filter(h => !caught(h));
   if (stage === "melee" && won && !killed && !fate(target) && left.length) {
@@ -1515,6 +1522,7 @@ function settleMurder(world: World, war: War, result: Parameters<typeof settle>[
   }
   enterHolding(world, aggressor);
   for (const household of dead) succeed(world, household);
+  if (killed && regicide) return reignEnds(world, war);
   if (killed) succeed(world, target);
   close(world, war);
 }
@@ -1607,7 +1615,7 @@ function reignEnds(world: World, war: War, victor?: string) {
   if (victor) {
     for (const household of peers(world)) if (household !== victor && stands[household] === "assault") shift(world, "debt", household, victor, debtFor(lent[household]));
     tell(world, { kind: "usurped", household: victor });
-  } else tell(world, { kind: "died", household: target });
+  } else if (war.kind !== "murder") tell(world, { kind: "died", household: target });
   close(world, war);
   const heir = victor ?? firstOf(world, target);
   if (!victor) tell(world, { kind: "inherited", household: heir });
@@ -1845,7 +1853,7 @@ export function view(world: World, player: string | undefined, here: (player: st
   const fighting = own && affair && fights(affair, own) && !queued(affair.action);
   const bride = own ? world.brides.find(b => b.court === courtOf(world, own) && !c!.family.some(r => r.kind === "wife")) : undefined;
   /** Everything he can do, with what it would change. */
-  const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" }, { action: "usurp" }, { action: "court" }, { action: "retire" }, { action: "deed" }, { action: "campaign" }, ...world.beset ? [{ action: "aid" as const, target: world.beset.household }] : [], ...houses.includes(served) ? [] : [{ action: "visit" as const, target: served }],
+  const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" }, { action: "usurp" }, { action: "court" }, { action: "retire" }, { action: "deed" }, { action: "campaign" }, ...world.beset ? [{ action: "aid" as const, target: world.beset.household }] : [], ...houses.includes(served) ? [] : (["visit", "assassinate"] as const).map(action => ({ action, target: served })),
     ...(["visit", "challenge", "raid", "assassinate", "kidnap", "rescue", ...terms] as const).flatMap(action => houses.map(target => ({ action, target })))];
   const options = (own: string, c: Character) => orders.flatMap((order): NonNullable<CampaignView["own"]>["options"] => {
     if (!offered(world, own, order, roads)) return [];

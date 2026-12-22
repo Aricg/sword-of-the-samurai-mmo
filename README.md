@@ -68,6 +68,8 @@ In **Orders**, divide 100% of your effort between recruiting, practicing kenjuts
 
 On your first step from home, choose how to travel on the map. Press **1** to go alone, **2** to travel in disguise or **3** to lead your troops. **Esc** cancels the trip before you leave. In roadside fights you gain or lose full honor alone, none in disguise and half with troops. Visits and border crossings keep your choice until you return home.
 
+If you enter your lord's castle in disguise, **Orders** also offers to assassinate him. If he dies, his highest-ranked samurai succeeds him. If you fall, surrender or flee, it costs your life.
+
 The clock keeps running when you travel. All three tasks stop as soon as you leave home and resume from the same progress once you enter your own estate or castle. If you disconnect while others keep playing, your household keeps its location and allocation.
 
 **Raise taxes** or **Give land to the peasants** takes effect immediately, once per season between them. Other orders such as a challenge or raid take effect at season’s end. Select a pending order again to withdraw it.

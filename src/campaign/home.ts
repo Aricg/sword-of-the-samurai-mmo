@@ -208,7 +208,9 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     // (no order, only a walk: he is asked at his gate whether to go in)
     if (mapped && !home && !option({ action: "home" })) rows.push({ order: "return", label: "Return home", detail: "walk to your own gate" });
     if (option({ action: "usurp" })) rows.push({ order: { action: "usurp" }, label: "Take Lord " + state!.lord.name + "’s place by force", detail: "all your men, and your life" });
-    else if (home) for (const action of ["give", "rents"] as const) {
+    const murder = option({ action: "assassinate", target: state!.lord.id });
+    if (murder) rows.push({ order: murder.order, label: "Assassinate Lord " + state!.lord.name, detail: "your life, even if you flee. If he dies, his first samurai succeeds him: " + changes(murder.change) });
+    if (home) for (const action of ["give", "rents"] as const) {
       const o = option({ action });
       const blocked = state!.clock?.speed && !state!.clock.running;
       const reason = own!.estate?.decreeUsed || own!.travelled ? "next season" : own!.order ? "order pending" :
@@ -236,7 +238,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (o) rows.push({ order: o.order, label: "Raid " + family(h), detail: ["all your men in battle", held && (h.player ? "frees " + held + " if you win" : "he will have " + held + " killed"), changes(o.change)].filter(Boolean).join(", ") });
     }
     for (const h of others) {
-      const o = option({ action: "assassinate", target: h.id });
+      const o = h.id !== state!.lord.id && option({ action: "assassinate", target: h.id });
       if (o) rows.push({ order: o.order, label: "Murder " + family(h), detail: ["your life, or if he dies", changes(o.change)].filter(Boolean).join(": ") });
     }
     for (const h of others) {
@@ -279,7 +281,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     field.cancel();
     preview = undefined;
     if (!sameOrder(own.order, order) && (order.action === "kidnap" || order.action === "rescue" || order.action === "assassinate")) {
-      const mission = { kidnap: "take a hostage", rescue: "free your captive", assassinate: "strike at your rival" };
+      const mission = { kidnap: "take a hostage", rescue: "free your captive", assassinate: "target" in order && order.target === state!.lord.id ? "strike at your lord" : "strike at your rival" };
       preview = { window: art.night, text: "At nightfall you plan to slip past the guards and " + mission[order.action] + "." };
     }
     send({ type: "order", round: state!.planning, order: sameOrder(own.order, order) ? null : order });
@@ -386,6 +388,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   const place = (name: string) => name.endsWith(" Castle") ? name : "the " + name;
   const lordOf = (household: string) => state!.lords.find(l => l.id === state!.households.find(h => h.id === household)!.lord)!;
   const family = (h: HouseholdView) => h.name + " " + h.character;
+  /** Anybody's, a lord's too who is not among the households. */
+  const master = (id: string) => { const h = state!.households.find(h => h.id === id); return h ? family(h) : "Lord " + state!.lords.find(l => l.id === id)!.name; };
   const relation = (r: Kin) => r.heir ? "heir" : r.kind;
   /** Whom a kidnapper takes, or a rescuer brings home, first. */
   const firstOf = <T extends Kin>(all: T[]) => all.find(r => r.heir) ?? all.find(r => r.kind === "wife") ?? all[0];
@@ -433,7 +437,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       case "murdered": return n.by ? "It was " + name(n.by) + " who murdered you in your house." : (who === "You" ? "Your " + n.who : who) + " was found dead, slain by an assassin. Nobody knows whose hand it was.";
       case "foiled": {
         const dead = n.by.map(p => mine(p.household) ? "you" : name(p)).join(" and ");
-        return dead[0].toUpperCase() + dead.slice(1) + (n.by.length > 1 || dead === "you" ? " were" : " was") + " cut down at night in " + (who === "You" ? "your" : who + "’s") + " house, having come to " + (n.night ? n.night === "kidnap" ? "carry off one of the family." : "free a hostage." : "murder " + (who === "You" ? "you." : "him."));
+        return dead[0].toUpperCase() + dead.slice(1) + (n.by.length > 1 || dead === "you" ? " were" : " was") + " cut down at night in " + (who === "You" ? "your" : who + "’s") + (above ? " castle" : " house") + ", having come to " + (n.night ? n.night === "kidnap" ? "carry off one of the family." : "free a hostage." : "murder " + (who === "You" ? "you." : "him."));
       }
       case "kidnapped": return n.whose ? "You took " + name(n.whose) + "’s " + relation(n.relative) + " " + n.relative.name + " to your house. Only the two of you know."
         : name(n.by) + " came at night and took your " + relation(n.relative) + " " + n.relative.name + " away as a hostage.";
@@ -647,7 +651,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     if (war) {
       const { stage, leader, target } = war;
       if (war.kind !== "usurpation" && war.kind !== "raid") {
-        const house = target === own?.household ? "your house" : "the house of " + family(households.find(h => h.id === target)!);
+        const house = target === own?.household ? "your house" : (lords.some(l => l.id === target) ? "the castle of " : "the house of ") + master(target);
         if (left && own?.asked) return "You are awake in " + house + ", and you are not the only one:" + left;
         if (fights) return "Your fight is under way.";
         return (own && leader === own.household ? "You are in " + house + (stage === "choose" ? ", waiting until all is quiet:" + left : "") : "Something is stirring at night in " + house) + "." + waits + plan;
@@ -813,7 +817,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       el("rising").hidden = !asked;
       if (asked && rising) {
         const murder = rising.kind !== "usurpation" && rising.kind !== "raid", by = family(households.find(h => h.id === rising.aggressor)!), men = asked.men + (asked.men === 1 ? " man" : " men");
-        const victim = murder && family(households.find(h => h.id === rising.target)!);
+        const victim = murder && master(rising.target);
         const raided = rising.kind !== "raid" ? undefined : households.find(h => h.id === rising.target), raider = households.find(h => h.id === rising.aggressor)!;
         // (an army whose master is the AI's follows a player who helps it)
         const lend = (leads: boolean) => "lend " + men + (leads ? " and lead the whole army, if no other player does. " : ". ");

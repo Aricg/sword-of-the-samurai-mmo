@@ -32,6 +32,10 @@ try {
     await p.fill("#campaign-player", name);
     await p.locator("#campaign-open button").first().click();
     await p.locator("#campaign-own").waitFor();
+    // (a picture may cover the map until it is clicked)
+    await p.waitForTimeout(600);
+    if (await p.locator("#campaign-gates button").first().isHidden()) await p.locator("#campaign-map").click();
+    await p.locator("#campaign-gates button").first().waitFor();
   }
   const choose = (p: Page, value: string) => p.locator(`#campaign-actions [value="${value}"]:enabled`).click();
   const { own, households } = await state(aki), free = households.find(h => !h.player)!.id, killer = households.find(h => h.id === own!.household)!;

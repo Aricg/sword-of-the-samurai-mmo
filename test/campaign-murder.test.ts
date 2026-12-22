@@ -197,3 +197,64 @@ test("an ally who gives up after the murderer fell: the dead stay dead, and whoe
   assert.ok(settle(world, ended(rest, "assault")));
   assert.deepEqual([successors(world), head(world, other).honor], [["house-1", "house-2"], 44]);
 });
+
+/** house-1 in the lord's castle, in disguise unless `mode` says otherwise. */
+function atCastle(mode: "alone" | "disguised" | "troops" = "disguised", players = ["house-1"]) {
+  const world = createWorld("w", 21, "Omi"), ids = players.map(h => {
+    const c = claim(world, "P" + h.at(-1), h);
+    assert.ok(typeof c !== "string");
+    return c.player;
+  });
+  for (const h of houses) Object.assign(head(world, h), { honor: 60, troops: 60, swordsmanship: 60, generalship: 60, land: 60, temperament: 0 });
+  for (const h of houses) order(world, h, players.includes(h) ? { action: "visit", target: "lord" } : { action: "rest" });
+  resolve(world);
+  head(world, "house-1").travelMode = mode;
+  return { world, seen: () => view(world, ids[0], () => true, nobody, 1) };
+}
+const strike = (world: World) => {
+  for (const h of houses) order(world, h, h === "house-1" ? { action: "assassinate", target: "lord" } : { action: "rest" });
+  resolve(world);
+};
+test("the lord can be murdered by one of his samurai who came in disguise, and is succeeded as if he had died", () => {
+  for (const mode of ["alone", "troops"] as const) assert.ok(!open(atCastle(mode).world, "house-1", { action: "assassinate", target: "lord" }), mode);
+  const { world, seen } = atCastle();
+  assert.ok(seen().own!.options.some(o => o.order.action === "assassinate" && o.order.target === "lord"));
+  strike(world);
+  assert.deepEqual([warOf(world)!.kind, warOf(world)!.target, seen().war!.target], ["murder", "lord", "lord"]);
+  const melee = nextFight(world, nobody);
+  plan(melee);
+  assert.deepEqual([step(melee), parts(melee)], [1, [["house-1", "assault", "intruder", "human"]]]);
+  const old = world.offices.lord.holder;
+
+  const asleep: World = structuredClone(world);
+  assert.ok(settle(asleep, ended(melee, "assault")));
+  assert.deepEqual([asleep.characters[old].died, warOf(asleep), told(asleep).slice(0, 2)], [1, undefined, ["murdered", "inherited"]]);
+  assert.notEqual(asleep.offices.lord.holder, old);
+
+  for (const fate of ["fell", "surrendered", "withdrew"] as Fate[]) {
+    const w: World = structuredClone(world);
+    assert.ok(settle(w, ended(melee, "defense", { "house-1": fate })));
+    assert.deepEqual([w.offices.lord.holder, successors(w), warOf(w)], [old, ["house-1"], undefined], fate);
+  }
+  assert.ok(settle(world, ended(melee, "assault", {}, true)));
+  const duel = nextFight(world, nobody);
+  plan(duel);
+  assert.deepEqual(parts(duel), [["house-1", "assault", "fighter", "human"], ["lord", "defense", "fighter", "ai"]]);
+  assert.ok(settle(world, ended(duel, "assault", { lord: "fell" })));
+  assert.ok(world.characters[old].died === 1 && !warOf(world));
+  resolve(world);
+  assert.equal(world.round, 2);
+});
+
+test("a guest in the castle may rouse the lord's guards", () => {
+  const { world } = atCastle("disguised", ["house-1", "house-3"]);
+  for (const h of houses) order(world, h, h === "house-1" ? { action: "assassinate", target: "lord" } : { action: "rest" });
+  resolve(world);
+  assert.deepEqual(unasked(world), ["house-3"]);
+  stand(world, "house-3", "defense");
+  const request = nextFight(world, nobody);
+  plan(request);
+  assert.deepEqual(parts(request)[1], ["house-3", "defense", "guards", "human"]);
+  assert.ok(settle(world, ended(request, "defense", { "house-1": "fell" })));
+  assert.deepEqual([successors(world), head(world, "house-3").honor], [["house-1"], 64]);
+});

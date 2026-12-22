@@ -50,7 +50,7 @@ parentPort.on("message", message => {
   }
 });
 
-let shown = Buffer.alloc(0), shownAt = -Infinity, told = "", overAt = Infinity;
+let shown = Buffer.alloc(0), drawnAt = -Infinity, leftOut = false, told = "", overAt = Infinity;
 function tell(status) {
   const text = JSON.stringify(status);
   if (text !== told) parentPort.postMessage({ status });
@@ -58,9 +58,11 @@ function tell(status) {
 }
 function show(pixels, palette, melee) {
   const screen = Buffer.concat([pixels, palette]);
-  if (screen.equals(shown)) return;
+  if (screen.equals(shown)) {
+    leftOut = true; // (nobody moved: the next one is wanted at once)
+    return;
+  }
   shown = screen;
-  shownAt = elapsed;
   parentPort.postMessage({ screen: new Uint8Array(screen), melee });
 }
 
@@ -114,7 +116,14 @@ else await runMelee(game, setup, {
         how: fell ? "fell" : done ? "succeeded" : "withdrew" };
     parentPort.postMessage({ ...result, outcome, end });
   },
-  // (30 a second: the program draws each tick a fighter moves)
-  frame(pixels, palette, melee) { if (elapsed >= shownAt + 30) show(pixels, palette, melee); },
+  // Every other screen: the program draws each 14 ms, give or take some, so that a count comes more evenly than a time would.
+  // Those left out are not even copied.
+  due() {
+    const due = leftOut || elapsed >= drawnAt + 35;
+    leftOut = !due;
+    if (due) drawnAt = elapsed;
+    return due;
+  },
+  frame: show,
 });
 parentPort.close();

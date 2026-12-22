@@ -80,6 +80,9 @@ static bool watched(void)
   return is;
 }
 
+// Whether the next screen would be shown: the program draws 70 a second, and copying each costs a slow host its frames.
+EM_JS(int, web_melee_due, (void), { return Module.meleeFrameDue ? +Module.meleeFrameDue() : 1; });
+
 static uint8_t *ds(void) { return far_ptr(MELEE_DS, 0); }
 static uint16_t word(int at) { return *(uint16_t *)(ds() + at); }
 static void set_word(int at, int v) { *(uint16_t *)(ds() + at) = (uint16_t)v; }
@@ -349,42 +352,91 @@ static void see(int cell)
 
 // The samurai's sprites are purple: each player's is painted in his own colour, where the drawing changed the map.
 static uint32_t page(int n) { return n == 2 ? 0x4000 : n == 4 ? 0x8000 : 0; }
-static uint8_t pixel(uint32_t start, int x, int y)
-{
-  uint32_t a = (start + (uint32_t)y * 40 + (uint32_t)(x >> 3)) & 0xFFFF;
-  uint8_t c = 0;
-  for (int p = 0; p < 4; p++) c |= (uint8_t)((vga.plane[p][a] >> (7 - (x & 7)) & 1) << p);
-  return c;
-}
 static void draw_samurai(int e)
 {
-  enum { SIZE = 56, BEFORE = 24 };
-  static uint8_t before[SIZE][SIZE];
+  enum { SIZE = 56, BEFORE = 24, BYTES = SIZE / 8 + 1 };
+  static uint8_t before[SIZE][BYTES][4];
   if (!watched())
   {
     call(0x929C, arg(0), e);
     return;
   }
-  int left = word(0x72D8 + 2 * e) - BEFORE, top = word(0x730C + 2 * e) - BEFORE;
+  int left = word(0x72D8 + 2 * e) - BEFORE, top = word(0x730C + 2 * e) - BEFORE, first = left >> 3;
   uint32_t start = page(2);
+  // (eight pixels at a time, a bit of each plane)
   for (int y = 0; y < SIZE; y++)
-    for (int x = 0; x < SIZE; x++)
-      if (left + x >= 0 && left + x < 320 && top + y >= 0 && top + y < 400) before[y][x] = pixel(start, left + x, top + y);
-  call(0x929C, arg(0), e);
-  int dark = (role_at(e) == 1) != melee_versus_blue ? 1 : 4;
-  for (int y = 0; y < SIZE; y++)
-    for (int x = 0; x < SIZE; x++)
+    for (int b = 0; b < BYTES; b++)
     {
-      int px = left + x, py = top + y;
-      if (px < 0 || px >= 320 || py < 0 || py >= 400) continue;
-      uint8_t c = pixel(start, px, py);
-      if (c == before[y][x] || (c & 7) != 5) continue;
-      c = (uint8_t)((c & 8) | dark);
-      uint32_t a = (start + (uint32_t)py * 40 + (uint32_t)(px >> 3)) & 0xFFFF;
-      uint8_t bit = (uint8_t)(0x80 >> (px & 7));
-      for (int p = 0; p < 4; p++)
-        vga.plane[p][a] = (uint8_t)(c >> p & 1 ? vga.plane[p][a] | bit : vga.plane[p][a] & ~bit);
+      uint32_t a = (start + (uint32_t)(top + y) * 40 + (uint32_t)(first + b)) & 0xFFFF;
+      for (int p = 0; p < 4; p++) before[y][b][p] = vga.plane[p][a];
     }
+  call(0x929C, arg(0), e);
+  bool dark = (role_at(e) == 1) != melee_versus_blue;  // colour 1 for 5, else 4
+  for (int y = 0; y < SIZE; y++)
+    for (int b = 0; b < BYTES; b++)
+    {
+      if (first + b < 0 || first + b >= 40 || top + y < 0 || top + y >= 400) continue;
+      uint32_t a = (start + (uint32_t)(top + y) * 40 + (uint32_t)(first + b)) & 0xFFFF;
+      uint8_t purple = 0;
+      for (int p = 0; p < 4; p++) purple |= before[y][b][p] ^ vga.plane[p][a];
+      purple &= vga.plane[0][a] & (uint8_t)~vga.plane[1][a] & vga.plane[2][a];
+      if (!b) purple &= (uint8_t)(0xFF >> (left & 7));
+      if (b == BYTES - 1) purple &= (uint8_t)~(0xFF >> (left & 7));
+      vga.plane[dark ? 2 : 0][a] &= (uint8_t)~purple;
+    }
+}
+// The whole map, 320x400, in the palette's colours: eight pixels of the four planes at a time.
+static void copy_map(uint8_t *map)
+{
+  static uint64_t spread[256];  // a byte's bits, the highest first, a byte each
+  uint8_t colours[16];
+  uint32_t start = page(2);
+  if (!spread[1])
+    for (int v = 0; v < 256; v++)
+      for (int k = 0; k < 8; k++) spread[v] |= (uint64_t)(v >> (7 - k) & 1) << 8 * k;
+  for (int c = 0; c < 16; c++) colours[c] = vga.attr[c & vga.attr[0x12]] & 0x3F;
+  for (uint32_t at = 0; at < 40 * 400; at++)
+  {
+    uint32_t a = (start + at) & 0xFFFF;
+    uint64_t eight = spread[vga.plane[0][a]] | spread[vga.plane[1][a]] << 1 | spread[vga.plane[2][a]] << 2 | spread[vga.plane[3][a]] << 3;
+    for (int k = 0; k < 8; k++) *map++ = colours[eight >> 8 * k & 15];
+  }
+}
+
+// 1000:902E copies a part of a page to another (what is behind a fighter, before he is drawn elsewhere), through the driver's
+// slot 18 and the VGA's registers, byte by byte: over a third of a melee's work. The same, a row at a time. False where it is to do it
+// itself: onto the shown page, of which it copies only the part in view.
+static bool copy_part(void)
+{
+  const int16_t *a = (const int16_t *)far_ptr(R.ss, (uint16_t)(R.sp + 2));
+  int from = a[0], to = a[5];
+  if ((from != 0 && from != 2 && from != 4) || (to != 2 && to != 4)) return false;
+  int x = a[1] < 0 ? 0 : a[1] > 319 ? 319 : a[1], y = a[2] < 0 ? 0 : a[2] > 399 ? 399 : a[2];
+  int w = a[3] > 320 - x ? 320 - x : a[3], h = a[4] > 399 - y ? 399 - y : a[4];
+  set_word(0x35B0, from);
+  set_word(0x35C2, to);
+  set_word(0x8B34, word(0x8B34) + 1);
+  if (w <= 0 || h <= 0) return true;
+  int first = x >> 3, last = (x + w - 1) >> 3;
+  uint8_t left = (uint8_t)(0xFF >> (x & 7)), right = (uint8_t)(0xFF80 >> ((x + w - 1) & 7));
+  if (first == last) left &= right;
+  for (int p = 0; p < 4; p++)
+    for (int row = y; row < y + h; row++)
+    {
+      const uint8_t *source = vga.plane[p] + page(from) + row * 40;
+      uint8_t *target = vga.plane[p] + page(to) + row * 40;
+      target[first] = (uint8_t)((target[first] & ~left) | (source[first] & left));
+      if (first == last) continue;
+      memmove(target + first + 1, source + first + 1, (size_t)(last - first - 1));
+      target[last] = (uint8_t)((target[last] & ~right) | (source[last] & right));
+    }
+  // (and the registers as the driver leaves them: all planes written, the first one read)
+  vga.seq[2] = 0x0F;
+  vga.gc[4] = 0;
+  if (last > first + 1) vga.gc[8] = 0xFF;
+  *far_ptr(0x4887, 0x1C76) = 0x0F;
+  *far_ptr(0x4887, 0x1C78) = 0;
+  return true;
 }
 
 // One entity's turn (1000:1230).
@@ -1083,10 +1135,8 @@ void melee_versus_frame(void)
 {
   static uint8_t map[320 * 400], known[2][CELLS];
   const uint8_t *d = ds();
-  if (!ticks || d[0x8B32] || !watched()) return;
-  uint32_t start = page(2);
-  for (int y = 0; y < 400; y++)
-    for (int x = 0; x < 320; x++) map[y * 320 + x] = vga.attr[pixel(start, x, y) & vga.attr[0x12] & 15] & 0x3F;
+  if (!ticks || d[0x8B32] || !watched() || !web_melee_due()) return;
+  copy_map(map);
   int active = 1, visible = 1;
   for (int e = 1; e < 7; e++)
   {
@@ -1168,6 +1218,7 @@ int melee_versus_fn(uint32_t addr)
   if (melee_places_fn(addr) || melee_houses_fn(addr)) return 1;
   switch (addr)
   {
+  case 0x1000902E: return copy_part() ? skip() : 0;
   case 0x10009F8A:  // the samurai's direction is read
   {
     int c = controls(role_at(0), 0);

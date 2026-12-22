@@ -16,7 +16,7 @@ enum { ROWS = 14, WIDE = 11, CELLS = 154, COLUMNS = 77, TILES = 98 * COLUMNS, CE
 enum { BLACK = 3, GREEN = 2, BROWN = 6, DARK = 8 };  // the sheets' colour numbers, which the village's palette shows as such
 
 int melee_place;
-static bool drawing, laid;
+static bool drawing, laid, fresh;
 static uint8_t art[HEIGHT][WIDTH];      // the place as painted
 static uint8_t leaves[HEIGHT][WIDTH];   // where a crown is, 1 + its number
 static struct { int foot; } crowns[255];
@@ -268,9 +268,31 @@ int melee_places_leaves(const uint8_t *map, int16_t *rects, uint8_t *pixels, int
   memcpy(rects, whole, sizeof whole);
   uint8_t shown[16];
   for (int k = 0; k < 16; k++) shown[k] = colour((uint8_t)k);
+  // The place in the palette's colours, and only its crowns: laid out again when either changes.
+  static uint8_t place[HEIGHT][WIDTH], canopy[HEIGHT][WIDTH], used[16];
+  if (fresh || memcmp(used, shown, sizeof used))
+  {
+    fresh = false;
+    memcpy(used, shown, sizeof used);
+    for (int y = 0; y < HEIGHT; y++)
+      for (int x = 0; x < WIDTH; x++) place[y][x] = shown[art[y][x]], canopy[y][x] = leaves[y][x] ? place[y][x] : 0xFF;
+  }
   for (int y = 0; y < HEIGHT; y++)
     for (int x = 0; x < WIDTH; x++)
-      pixels[y * WIDTH + x] = !leaves[y][x] ? 0xFF : map[y * 320 + x] != shown[art[y][x]] && !(x & 1 && y & 1) ? 0xFF : shown[art[y][x]];
+    {
+      uint64_t under, bare, crown;  // (eight at a time where nobody is: nearly everywhere)
+      if (x + 8 <= WIDTH)
+      {
+        memcpy(&under, map + y * 320 + x, 8), memcpy(&bare, &place[y][x], 8), memcpy(&crown, &canopy[y][x], 8);
+        if (under == bare || !~crown)
+        {
+          memcpy(pixels + y * WIDTH + x, &crown, 8);
+          x += 7;
+          continue;
+        }
+      }
+      pixels[y * WIDTH + x] = map[y * 320 + x] != place[y][x] && !(x & 1 && y & 1) ? 0xFF : canopy[y][x];
+    }
   const uint8_t *d = ds();
   for (int e = 0; e < 7; e++)
   {
@@ -319,7 +341,7 @@ int melee_places_fn(uint32_t addr)
     else lay_forest();
     for (int y = 0; y < HEIGHT; y++)
       for (int x = 0; x < WIDTH; x++) put(x, y, art[y][x]);
-    laid = true;
+    laid = fresh = true;
     return 0;
   }
   return 0;

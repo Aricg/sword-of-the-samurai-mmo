@@ -119,7 +119,8 @@ export async function attachPlay(server: Server, lan?: LanOptions) {
     [campaignPath]: campaign,
     ...campaign.fights && { [campaignFightPath]: campaign.fights },
   };
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: true });
+  // (a forest's screen took zlib's usual level 6 four times as long, 5 ms on a small server, to be a quarter smaller)
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: { zlibDeflateOptions: { level: 2 } } });
   server.on("upgrade", (req, socket, head) => {
     const room = Object.hasOwn(rooms, req.url ?? "") ? rooms[req.url!] : undefined;
     if (!room) {

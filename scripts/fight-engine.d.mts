@@ -32,5 +32,7 @@ export function runMelee(game: FightGame, setup: MeleeSetup, host: {
   step(state: Int16Array): void;
   end(results: Int16Array): void;
   frame?(pixels: Uint8Array, palette: Uint8Array, melee: MeleeMap): void;
+  /** Whether the next screen is wanted: one that is not is neither copied nor given to `frame`. */
+  due?(): boolean;
 }): Promise<void>;
 export function meleeEnd(results: ArrayLike<number> & Iterable<number>): MeleeEnd;

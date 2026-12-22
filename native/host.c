@@ -302,6 +302,12 @@ static void present(void *ctx)
 {
   (void)ctx;
   if (fightArmed && (in_melee() || keyboard_at("\x80\x00\xB2\x2D"))) fightSeen = FIGHT_DUEL_OR_MELEE;
+  if (melee_versus)  // (it copies the whole map itself)
+  {
+    if (vga.planar && in_melee()) melee_versus_frame();
+    pump();
+    return;
+  }
   static uint8_t planar[64000];
   const uint8_t *vram = far_ptr(0xA000, 0);
   if (vga.planar)
@@ -312,12 +318,6 @@ static void present(void *ctx)
   if (duel_versus)
   {
     web_duel_frame(vram, asm_dac[0]);
-    return;
-  }
-  if (melee_versus)
-  {
-    if (vga.planar && in_melee()) melee_versus_frame();
-    pump();
     return;
   }
   const uint8_t *rgba = vga_page_rgba(vram, false);

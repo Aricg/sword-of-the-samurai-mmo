@@ -7,7 +7,7 @@ import { provinces, type Province } from "./provinces.ts";
 import { given, historical, houses as seats, moreGiven, women } from "./houses.ts";
 import { canStep, duration, exitAt, gateAt, landAt, near, seatOf, type Roads, type TravelMode } from "../../src/campaign/travel.ts";
 import { aidDebt, besetChance, besetLoss, heldOff, invaders, castleLand, deedSwordsman, enemyGeneralship, enemyTroops, questChance, questFavor, questHonor, questDuel, questMissions, questShare, takesUp, assess, avenged, battleUnseen, bereft, blessed, challengerWins, commanded, daredUnseen, debtFor, decide, dishonored, duelGrounds, duelLesson, encountered, enriched, favored, fertile, firstOfKin, flightCost, foeHonor, fromBelow, gangs, grow, guarded, heirOf, helpHonor, honored, hostageWorth, inherit, kidnapDebt, kidnapShame, lends, lordly, lordsMen, lordsValues, matched, mostFights, moved, msRandom, murderShame, paid, perform, praise, promoted, raided, ransom, ransomFor, refusalCost, refuses,
-  reignLength, roadHonor, rollCharacter, rollEvery, score, shamed, strangerSkill, takesBack, takesSide, taught, tempted, wedded, worth, type Ties } from "./rules.ts";
+  reignLength, roadHonor, rollCharacter, rollEvery, score, shamed, strangerSkill, takesBack, takesSide, taught, teaChance, teaRegard, tempted, wedded, worth, type Ties } from "./rules.ts";
 
 /**
  * RP's player acts every other turn and each rival every sixth, all of them ageing a tenth of a year a turn. Here a round
@@ -455,6 +455,8 @@ export function open(world: World, household: string, order: Order, round = worl
     const estate = homeOf(world, order.target), other = head(world, order.target), there = !other.walk && other.at === c.at;
     // (RP allows one offer in a visit, and here each takes a round)
     if (order.action === "ransom" || order.action === "restore") return there && estate === c.at && !!firstOfKin(other, household);
+    // (what a player thinks of him is that player's own affair)
+    if (order.action === "tea") return there && !world.households[order.target].player && peers(world, household).includes(order.target);
     // (RP lets an estate be raided in its master's absence, for half the raider's honour. Whoever is held there is not freed by it but killed.)
     return order.action === "visit" ? estate !== c.at : there && (order.action === "challenge" || estate === c.at);
   }
@@ -578,7 +580,7 @@ function act(world: World, household: string, order?: Order, roads?: Roads) {
   if (order && !open(world, household, order)) {
     // He waits where he is for somebody who left, rather than do what he never thought of.
     if ("target" in order && order.action !== "visit" && order.action !== "aid")
-      tell(world, { kind: "missed", household, whom: person(world, order.target), ...abducts(order.action as Affair["kind"]) && { night: order.action as Abduction }, raid: order.action === "raid" || undefined, murder: order.action === "assassinate" || undefined, terms: order.action === "ransom" || order.action === "restore" ? order.action : undefined, private: true });
+      tell(world, { kind: "missed", household, whom: person(world, order.target), ...abducts(order.action as Affair["kind"]) && { night: order.action as Abduction }, raid: order.action === "raid" || undefined, murder: order.action === "assassinate" || undefined, tea: order.action === "tea" || undefined, terms: order.action === "ransom" || order.action === "restore" ? order.action : undefined, private: true });
     order = !c.walk && c.at === homeOf(world, household) ? undefined : { action: "rest" };
   }
   if (!order) {
@@ -597,6 +599,7 @@ function act(world: World, household: string, order?: Order, roads?: Roads) {
     return;
   }
   if (order.action === "challenge") return insult(world, household, order.target);
+  if (order.action === "tea") return invite(world, household, order.target);
   if (order.action === "raid") return march(world, household, order.target, "raid");
   if (order.action === "assassinate") return march(world, household, order.target, "murder");
   if (order.action === "ransom" || order.action === "restore") return offer(world, household, order.target, order.action);
@@ -677,6 +680,15 @@ function insult(world: World, challenger: string, target: string) {
   const action = ++world.challenges;
   world.affairs.push({ kind: "challenge", action, challenger, target, stage: "answer", attempts: 0 });
   if (!world.households[target].player) answer(world, undefined, action);
+}
+const favorOf = (world: World, from: string, to: string) => world.ties.find(t => t.from === from && t.to === to)?.favor ?? 0;
+/** A tea ceremony (1B28:0272), which only RP's player offers. Either way he goes home then, unless they met at their lord's castle. */
+function invite(world: World, household: string, target: string) {
+  const random = msRandom(characterSeed(world.seed, [household, "tea", target, world.round].join(" ")));
+  const accepted = random(128) < teaChance(favorOf(world, household, target));
+  if (accepted) shift(world, "favor", household, target, -teaRegard);
+  tell(world, { kind: "tea", household, whom: person(world, target), accepted, private: true });
+  if (head(world, household).at !== homeOf(world, lordOf(world, household))) enterHolding(world, household);
 }
 /** Whether whoever was insulted demands a duel. Without an `accept` of his own the AI answers for him. */
 export function answer(world: World, accept?: boolean, action?: number) {
@@ -1859,7 +1871,7 @@ export function view(world: World, player: string | undefined, here: (player: st
   const bride = own ? world.brides.find(b => b.court === courtOf(world, own) && !c!.family.some(r => r.kind === "wife")) : undefined;
   /** Everything he can do, with what it would change. */
   const orders: Order[] = [...actions.map(action => ({ action })), { action: "home" }, { action: "usurp" }, { action: "court" }, { action: "retire" }, { action: "deed" }, { action: "campaign" }, ...world.beset ? [{ action: "aid" as const, target: world.beset.household }] : [], ...houses.includes(served) ? [] : (["visit", "assassinate"] as const).map(action => ({ action, target: served })),
-    ...(["visit", "challenge", "raid", "assassinate", "kidnap", "rescue", ...terms] as const).flatMap(action => houses.map(target => ({ action, target })))];
+    ...(["visit", "challenge", "tea", "raid", "assassinate", "kidnap", "rescue", ...terms] as const).flatMap(action => houses.map(target => ({ action, target })))];
   const options = (own: string, c: Character) => orders.flatMap((order): NonNullable<CampaignView["own"]>["options"] => {
     if (!offered(world, own, order, roads)) return [];
     if (order.action === "visit" || order.action === "home" || order.action === "usurp") return [{ order, change: {} }];
@@ -1868,6 +1880,10 @@ export function view(world: World, player: string | undefined, here: (player: st
     if (order.action === "deed" || order.action === "campaign") return [{ order, change: change(c, rewarded(c, requestFor(world, own, order.action)!.quest)) }];
     if (!("target" in order)) return [{ order, change: change(c, perform(c, order.action)!) }];
     if (order.action === "aid") return [{ order, change: change(c, honored(c, helpHonor)) }];
+    if (order.action === "tea") {
+      const dislike = favorOf(world, own, order.target);
+      return [{ order, change: {}, tea: { regard: favorOf(world, order.target, own) - dislike, chance: Math.round(teaChance(dislike) / 1.28) } }];
+    }
     const debt = debtOf(world, own, order.target);
     if (order.action === "assassinate") return [{ order, change: change(c, shamed(c, murderShame)) }];
     // (what it costs to be caught, or to run away, is told apart from it)

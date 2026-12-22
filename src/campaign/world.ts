@@ -36,13 +36,13 @@ export function allocate(effort: Effort, task: Task, share: number): Effort {
 }
 /**
  * What he does with his round: an action on his own estate, a ride to a household's estate or to the lord's castle, the way
- * home, an insult to a household's head, who is in the same place, that only a duel can answer, a raid on him at his own
+ * home, an insult to a household's head, who is in the same place, that only a duel can answer, a tea ceremony for one who is played by the AI, a raid on him at his own
  * estate or his murder in the night there, the kidnapping of one of his
  * family from it or the rescue of one's own, for which he need not be at home, or before the castle an attempt to take the lord's place by force, or to win the
  * hand of a bride he has announced. Whoever has a grown heir can leave the house to him. A captor can take his hostage back to the family, at home, for land
  * (`ransom`) or for the honour of it (`restore`).
  */
-export type Order = { action: Action | "home" | "usurp" | "court" | "retire" | Errand } | { action: "visit" | "challenge" | "raid" | "assassinate" | "kidnap" | "rescue" | "aid" | Terms; target: string };
+export type Order = { action: Action | "home" | "usurp" | "court" | "retire" | Errand } | { action: "visit" | "challenge" | "tea" | "raid" | "assassinate" | "kidnap" | "rescue" | "aid" | Terms; target: string };
 export const sameOrder = (a?: Order | null, b?: Order | null) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** What a family is known for. */
 export const advantages = ["swordsmanship", "generalship", "honor", "land"] as const;
@@ -111,7 +111,7 @@ export type Bride = {
   /** The households whose heads have asked for her in the round under way. */
   suitors: string[] };
 export type Tie = {
-  /** What `to` owes `from`, and how the lord favours `from` over `to`. */
+  /** What `to` owes `from`, and how the lord favours `from` over `to`, which is how much `to` dislikes `from` (RP's status screen, 2209:0929). */
   from: string; to: string; debt: number; favor: number };
 /** What somebody breaks into a house for, if not for its master's life. */
 export type Abduction = "kidnap" | "rescue";
@@ -158,7 +158,9 @@ export type News = { round: number; household: string;
   | { kind: "visited"; to: string }
   | { kind: "returned" }
   /** Whom he meant to insult, raid or murder was not there, or nobody whom he could take or bring home. */
-  | { kind: "missed"; whom: Person; raid?: boolean; murder?: boolean; night?: Abduction; terms?: Terms }
+  | { kind: "missed"; whom: Person; raid?: boolean; murder?: boolean; tea?: boolean; night?: Abduction; terms?: Terms }
+  /** He invited him to a tea ceremony. */
+  | { kind: "tea"; whom: Person; accepted: boolean }
   /** He ignored an insult. */
   | { kind: "refused"; whom: Person }
   | { kind: "duelled"; whom: Person; won: boolean | null; fates: [own: Fate, other: Fate] }
@@ -468,8 +470,9 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     canWalk?: boolean;
     /** He could walk but for a paused clock: a walk home can be set for when it resumes. */
     free?: boolean;
-    /** What each would do to him now. Only those open to him. `refusal`: what ignoring his insult would cost the other. */
-    options: { order: Order; change: Partial<Skills>; refusal?: number }[];
+    /** What each would do to him now. Only those open to him. `refusal`: what ignoring his insult would cost the other. `tea`: how the one invited feels about
+     * him, below 0 a dislike, and how likely he is to accept, in percent. */
+    options: { order: Order; change: Partial<Skills>; refusal?: number; tea?: { regard: number; chance: number } }[];
     /** He has been insulted, and this is what ignoring it does to him. */
     insulted?: { by: string; refusal: Partial<Skills> };
     /** He has to agree to something or not, and this is what agreeing does to him. `relative`: who comes home then, or is taken first if he does not. */

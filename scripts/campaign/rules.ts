@@ -76,6 +76,12 @@ export function perform<T extends Standing>(c: T, action: Action): T | undefined
   }
 }
 
+/**
+ * An invitation to a tea ceremony (1B28:0272): out of 128, how likely somebody is to accept who dislikes his host so much, and by how much he does less
+ * once it is over. What is left of that is friendship. As in RP, the AI's lead over a friend counts for more to it, and so it is a little likelier to act against one.
+ */
+export const teaChance = (dislike: number) => clamp(83 - dislike, 0), teaRegard = 15;
+
 /** 133F:0D3C, below daimyo. */
 export function score(c: Standing): number {
   const worth = div(c.land, 4) + div(clamp(c.land, 0, c.troops + 16), 3) + c.honor + c.troops;

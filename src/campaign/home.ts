@@ -233,6 +233,14 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (o) rows.push({ order: o.order, label: "Insult " + family(h), detail: ["he loses " + o.refusal + " honor or fights", changes(o.change)].filter(Boolean).join(", ") });
     }
     for (const h of others) {
+      const o = option({ action: "tea", target: h.id });
+      if (o?.tea) {
+        // (RP's words for it on its status screen, 2209:0929)
+        const { regard, chance } = o.tea, much = ["mildly", "moderately", "intensely"][Math.min(2, Math.floor(Math.abs(regard) / 15))];
+        rows.push({ order: o.order, label: "Invite " + family(h) + " to a tea ceremony", detail: (regard ? "he " + (regard < 0 ? much + " dislikes you" : "is " + much + " friendly") + ", and " : "") + "accepts " + chance + " times in 100" });
+      }
+    }
+    for (const h of others) {
       const o = option({ action: "raid", target: h.id });
       const held = own!.family.filter(r => r.held === h.id).map(r => r.name).join(" and ");
       if (o) rows.push({ order: o.order, label: "Raid " + family(h), detail: ["all your men in battle", held && (h.player ? "frees " + held + " if you win" : "he will have " + held + " killed"), changes(o.change)].filter(Boolean).join(", ") });
@@ -418,7 +426,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       case "daimyo": return (who === "You" ? "You are" : who + " is") + " the new daimyo.";
       case "visited": return who + " entered " + (n.to === lord.id && !mine(n.to) ? "Lord " + lord.name + "’s castle" : lords.some(l => l.id === n.to) && !mine(n.to) ? "the castle of " + names[n.to] : (mine(n.to) ? "your" : "the " + house(n.to).name) + " estate") + ".";
       case "returned": return who + " returned home.";
-      case "missed": return n.terms ? "You could not offer " + him + " a hostage any more." : n.night ? "There was nobody at " + whose(n.whom) + " house for you to " + (n.night === "kidnap" ? "carry off." : "bring home.") : "You came to " + (n.raid ? "raid " : n.murder ? "murder " : "insult ") + him + ", but he had left.";
+      case "missed": return n.terms ? "You could not offer " + him + " a hostage any more." : n.night ? "There was nobody at " + whose(n.whom) + " house for you to " + (n.night === "kidnap" ? "carry off." : "bring home.") : "You came to " + (n.raid ? "raid " : n.murder ? "murder " : n.tea ? "invite " : "insult ") + him + ", but he had left.";
+      case "tea": return n.accepted ? him + " came to your tea ceremony, and thinks better of you now." : him + " curtly refused your invitation to a tea ceremony.";
       case "refused": return him[0].toUpperCase() + him.slice(1) + " insulted " + (who === "You" ? "you" : who) + ", who pretended not to hear. The whole province knows.";
       case "parted": return "The duel between " + (who === "You" ? "you" : who) + " and " + him + " did not take place.";
       case "changed": return "It left you with " + changes(n.change) + ".";
@@ -520,6 +529,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     }
     if (!first) return;
     switch (n.kind) {
+      case "tea": return n.accepted ? art.audience : undefined;
       case "acted":
         if (n.action === "rents") return art.tax;
         if (n.action === "give") return art.give;
@@ -560,6 +570,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   const training = { recruit: art.recruit, kenjutsu: art.practice, drill: art.drill };
   function sceneText(n: News, window: number) {
     if (window === art.tax) return "You demand a greater share of the rice harvest. The peasants grumble, but your stern warning silences their protests.";
+    if (n.kind === "tea") return n.whom.name + " graciously accepts your invitation. He arrives at your tea-house at the appointed time and praises its simple elegance. You perform the tea ritual perfectly, and he compliments you on your skill. You demean your abilities, but inside you are exultant. The beauty of the ceremony has helped erase any bad feelings between you.";
     if (window === art.swordsman) return "A strange samurai waits at the gate. His stance marks him as a master of the blade. " +
       (n.kind === "asked" && n.daimyo ? "The daimyo" : "Your lord") + " seeks a challenger.";
     return told(n);
@@ -586,6 +597,9 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       while (overlap && !heard.slice(-overlap).every((key, i) => key === keys[i])) overlap--;
       for (const n of news.slice(overlap)) {
         const window = windowOf(n, me);
+        // (as in RP, whoever refuses is shown himself)
+        const host = n.kind === "tea" && !n.accepted && households.find(h => h.id === n.whom.household);
+        if (host) pending.push({ portrait: host.look, text: n.whom.name + "’s refusal is curt, barely polite. The bad feelings between you are like an uncrossable chasm." });
         if (window === undefined) continue;
         const text = sceneText(n, window);
         preview = undefined;

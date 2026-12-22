@@ -32,7 +32,7 @@ bool melee_houses_see(int a, int b);    // no house's walls stand between the tw
 int melee_houses_roofs(const uint8_t *map, int16_t *rects, uint8_t *pixels, int room);  // how many: x, y, width, height, and two doorways (the cell inside, -1 for none, and the way out) each
 
 // native/melee_places.c: places of our own, laid on the village's ground
-enum { PLACE_ORIGINAL, PLACE_FOREST, PLACES };
+enum { PLACE_ORIGINAL, PLACE_FOREST, PLACE_BAMBOO, PLACES };
 extern int melee_place;
 int melee_places_fn(uint32_t addr);     // 1 when the function is skipped
 int melee_places_leaves(const uint8_t *map, int16_t *rects, uint8_t *pixels, int room);  // what is over the fighters, as one roof: how many

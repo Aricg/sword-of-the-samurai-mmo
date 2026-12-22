@@ -13,13 +13,13 @@
 #include "melee_art.h"
 
 enum { ROWS = 14, WIDE = 11, CELLS = 154, COLUMNS = 77, TILES = 98 * COLUMNS, CELL = 28, WIDTH = WIDE * CELL, HEIGHT = ROWS * CELL };
-enum { BLACK = 3, GREEN = 2, DARK = 8 };  // the sheets' colour numbers, which the village's palette shows as such
+enum { BLACK = 3, GREEN = 2, BROWN = 6, DARK = 8 };  // the sheets' colour numbers, which the village's palette shows as such
 
 int melee_place;
 static bool drawing, laid;
 static uint8_t art[HEIGHT][WIDTH];      // the place as painted
 static uint8_t leaves[HEIGHT][WIDTH];   // where a crown is, 1 + its number
-static struct { int foot; } crowns[CELLS];
+static struct { int foot; } crowns[255];
 static int crownCount;
 
 static uint8_t *ds(void) { return far_ptr(MELEE_DS, 0); }
@@ -51,19 +51,12 @@ static void stamp(int what, int x0, int y0, int crown)
     }
 }
 
-// ---- the forest
+// ---- the paths
 
 static bool path[ROWS][WIDE];
-enum { NOTHING, SMALL, GREAT, STUMP, BOULDER, LOG };
-static uint8_t corner[ROWS][WIDE];  // what stands on the upper left corner of a cell, of rows and columns from 1
-
 static bool is_path(int x, int y) { return x >= 0 && x < WIDE && y >= 0 && y < ROWS && path[y][x]; }
-static int at(int x, int y) { return x > 0 && x < WIDE && y > 0 && y < ROWS ? corner[y][x] : NOTHING; }
-
-static void lay_path(void)
+static void lay_path(int x)  // from below, winding upwards
 {
-  memset(path, 0, sizeof path);
-  int x = 5;
   for (int y = ROWS - 1; y >= 0; y--)
   {
     path[y][x] = true;
@@ -72,6 +65,52 @@ static void lay_path(void)
     for (int k = 1 + below(2); k && x + way >= 1 && x + way <= WIDE - 2; k--) path[y][x += way] = true;
   }
 }
+
+static void lay_ground(int floor, uint8_t cover)
+{
+  for (int c = 0; c < CELLS; c++) stamp(path[c / WIDE][c % WIDE] ? ART_PATH : floor, c % WIDE * CELL, c / WIDE * CELL, 0);
+  // What grows there goes over the path's edges, and rounds its corners.
+  for (int c = 0; c < CELLS; c++)
+  {
+    int cx = c % WIDE, cy = c / WIDE;
+    if (!path[cy][cx]) continue;
+    for (int k = 0; k < 4; k++)
+    {
+      int sx = k & 1 ? 1 : -1, sy = k & 2 ? 1 : -1, beside = cx + sx, over = cy + sy;
+      if (beside >= 0 && beside < WIDE && over >= 0 && over < ROWS && !is_path(beside, cy) && !is_path(cx, over))
+        for (int y = 0; y < 11; y++)
+          for (int x = 0; x < 11; x++)
+            if ((11 - x) * (11 - x) + (11 - y) * (11 - y) > 110 + below(28))
+              art[cy * CELL + (sy < 0 ? y : CELL - 1 - y)][cx * CELL + (sx < 0 ? x : CELL - 1 - x)] = chance(85) ? cover : DARK;
+      // the four sides: up, right, down, left
+      int nx = cx + (k == 1) - (k == 3), ny = cy + (k == 2) - (k == 0);
+      if (nx < 0 || nx >= WIDE || ny < 0 || ny >= ROWS || path[ny][nx]) continue;
+      static const uint8_t ragged[5] = { 0, 1, 1, 2, 3 };
+      for (int t = 0; t < CELL; t++)
+        for (int q = ragged[below(5)]; q-- > 0; )
+        {
+          int x = k == 1 ? CELL - 1 - q : k == 3 ? q : t, y = k == 0 ? q : k == 2 ? CELL - 1 - q : t;
+          art[cy * CELL + y][cx * CELL + x] = cover;
+        }
+    }
+  }
+}
+
+static void close(int x0, int y0, int w, int h)
+{
+  for (int y = y0; y < y0 + h; y++)
+    for (int x = x0; x < x0 + w; x++) ds()[0x5B0 + y * COLUMNS + x] = 0;
+}
+static void wall_up(int c)  // a wall between this cell and the one above, for the hunters' ways
+{
+  ds()[0x9EFC + (ds()[0x3558] * 180 + c) * 7 + 1] = 1;
+}
+
+// ---- the forest
+
+enum { NOTHING, SMALL, GREAT, STUMP, BOULDER, LOG };
+static uint8_t corner[ROWS][WIDE];  // what stands on the upper left corner of a cell, of rows and columns from 1
+static int at(int x, int y) { return x > 0 && x < WIDE && y > 0 && y < ROWS ? corner[y][x] : NOTHING; }
 
 // May this stand here: nothing on the path, room between two trunks, and no trunk that a great crown would hide.
 static bool fits(int what, int x, int y)
@@ -115,51 +154,17 @@ static int lay_log(void)  // across two cells' upper edges: the cell on the left
   return c;
 }
 
-static void close(int x0, int y0, int w, int h)
-{
-  for (int y = y0; y < y0 + h; y++)
-    for (int x = x0; x < x0 + w; x++) ds()[0x5B0 + y * COLUMNS + x] = 0;
-}
-
 static void lay_forest(void)
 {
-  memset(art, 0, sizeof art);
-  memset(leaves, 0, sizeof leaves);
   memset(corner, 0, sizeof corner);
-  crownCount = 0;
-  lay_path();
+  lay_path(5);
   int log = lay_log();
   scatter(GREAT, 11);
   scatter(BOULDER, 3);
   scatter(STUMP, 3);
   scatter(SMALL, 44);
 
-  for (int c = 0; c < CELLS; c++) stamp(path[c / WIDE][c % WIDE] ? ART_PATH : ART_FLOOR, c % WIDE * CELL, c / WIDE * CELL, 0);
-  // The grass grows over the path's edges, and rounds its corners.
-  for (int c = 0; c < CELLS; c++)
-  {
-    int cx = c % WIDE, cy = c / WIDE;
-    if (!path[cy][cx]) continue;
-    for (int k = 0; k < 4; k++)
-    {
-      int sx = k & 1 ? 1 : -1, sy = k & 2 ? 1 : -1, beside = cx + sx, over = cy + sy;
-      if (beside >= 0 && beside < WIDE && over >= 0 && over < ROWS && !is_path(beside, cy) && !is_path(cx, over))
-        for (int y = 0; y < 11; y++)
-          for (int x = 0; x < 11; x++)
-            if ((11 - x) * (11 - x) + (11 - y) * (11 - y) > 110 + below(28))
-              art[cy * CELL + (sy < 0 ? y : CELL - 1 - y)][cx * CELL + (sx < 0 ? x : CELL - 1 - x)] = chance(85) ? GREEN : DARK;
-      // the four sides: up, right, down, left
-      int nx = cx + (k == 1) - (k == 3), ny = cy + (k == 2) - (k == 0);
-      if (nx < 0 || nx >= WIDE || ny < 0 || ny >= ROWS || path[ny][nx]) continue;
-      static const uint8_t ragged[5] = { 0, 1, 1, 2, 3 };
-      for (int t = 0; t < CELL; t++)
-        for (int q = ragged[below(5)]; q-- > 0; )
-        {
-          int x = k == 1 ? CELL - 1 - q : k == 3 ? q : t, y = k == 0 ? q : k == 2 ? CELL - 1 - q : t;
-          art[cy * CELL + y][cx * CELL + x] = GREEN;
-        }
-    }
-  }
+  lay_ground(ART_FLOOR, GREEN);
   for (int k = 0; k < 14; k++)
   {
     int x = below(WIDE), y = below(ROWS);
@@ -175,8 +180,7 @@ static void lay_forest(void)
       {
         stamp(ART_LOG, px, py - 14, 0);
         close(x * 7 + 1, y * 7 - 1, 12, 2);
-        // (a wall between the cells, for the hunters' ways)
-        for (int k = 0; k < 2; k++) ds()[0x9EFC + (ds()[0x3558] * 180 + log + k) * 7 + 1] = 1;
+        for (int k = 0; k < 2; k++) wall_up(log + k);
       }
       if (what == STUMP || what == BOULDER)
       {
@@ -193,6 +197,57 @@ static void lay_forest(void)
       if (great) close(x * 7 - 2, y * 7 - 2, 4, 4);
       else close(x * 7 - 1, y * 7 - 1, 2, 2);
     }
+}
+
+// ---- the bamboo thicket: hedges along the cells' upper edges, which only paths and gaps lead through, clumps on their
+// corners, and thin bamboo that anybody walks through. No row of cells is cut in two, and the paths join them all.
+
+static void bamboo(int what, int x, int foot)
+{
+  crowns[crownCount++].foot = foot;
+  stamp(what, x, foot + 5 - arts[what].height, crownCount);
+}
+static void lay_thicket(void)
+{
+  static bool hedge[ROWS][WIDE];
+  memset(hedge, 0, sizeof hedge);
+  lay_path(5);
+  lay_path(below(2) ? 2 : 8);
+  int across = 4 + below(6);
+  for (int x = 0; x < WIDE; x++) path[across][x] = true;
+  for (int x = 2; x < 9; x++) path[ROWS - 1][x] = true;
+  lay_ground(ART_BAMBOO_FLOOR, BROWN);
+
+  int fallen = (1 + below(across - 2)) * WIDE + below(WIDE - 1);
+  if (!path[fallen / WIDE][fallen % WIDE] && !path[fallen / WIDE][fallen % WIDE + 1]) stamp(ART_BAMBOO_DOWN, fallen % WIDE * CELL, fallen / WIDE * CELL, 0);
+  for (int c = 0; c < CELLS; c++)
+    if (!path[c / WIDE][c % WIDE] && c != fallen && c != fallen + 1 && chance(25))
+    {
+      static const uint8_t low[3] = { ART_BAMBOO_SHOOTS, ART_BAMBOO_CUT, ART_FERN };
+      stamp(low[below(3)], c % WIDE * CELL, c / WIDE * CELL, 0);
+    }
+  for (int y = 1; y < ROWS; y++)
+    for (int x = 0; x < WIDE; x++) hedge[y][x] = !path[y][x] && !path[y - 1][x] && chance(55);
+  // From the back to the front.
+  for (int y = 0; y < ROWS; y++)
+  {
+    for (int x = 0; y && x < WIDE; x++)
+    {
+      if (hedge[y][x])
+      {
+        bamboo(ART_BAMBOO, x * CELL, y * CELL);
+        close(x * 7, y * 7 - 1, 7, 2);
+        wall_up(y * WIDE + x);
+      }
+      else if (x && !hedge[y][x - 1] && !path[y][x] && !path[y][x - 1] && !path[y - 1][x] && !path[y - 1][x - 1] && chance(60))
+      {
+        bamboo(ART_BAMBOO_CLUMP, x * CELL - arts[ART_BAMBOO_CLUMP].width / 2, y * CELL);
+        close(x * 7 - 2, y * 7 - 1, 4, 2);
+      }
+    }
+    for (int x = 0; x < WIDE; x++)
+      if (!path[y][x] && chance(30) && crownCount < 240) bamboo(ART_BAMBOO_THIN, x * CELL, y * CELL + 15);
+  }
 }
 
 // ---- pixels of the background page (4: the map without anybody on it)
@@ -256,7 +311,12 @@ int melee_places_fn(uint32_t addr)
     drawing = false;
     dice = 0x9E3779B9u ^ (uint32_t)melee_call(0x170E, 30000, 0, 0, 0) * 2654435761u;
     if (!dice) dice = 1;
-    lay_forest();
+    memset(art, 0, sizeof art);
+    memset(leaves, 0, sizeof leaves);
+    memset(path, 0, sizeof path);
+    crownCount = 0;
+    if (melee_place == PLACE_BAMBOO) lay_thicket();
+    else lay_forest();
     for (int y = 0; y < HEIGHT; y++)
       for (int x = 0; x < WIDTH; x++) put(x, y, art[y][x]);
     laid = true;

@@ -8,7 +8,7 @@
 // main(argc, argv): /game [/NT] [/CAREER] [/FIELDWORK] [/AA|/AI|/AT|/AN]
 // /VERSUS=background [/WOUNDED=bits] [/AI0=skill,bias,seed] [/AI1=...] [/TURNED]: one duel between two fighters, the
 // bottom one (0) and the top one (1), human unless /AI says so (native/duel_versus.c)
-// /MELEE=mission [/PLACE=1] [/PLAY=0-2] [/LEVEL=0-3] [/ALONE] [/DEFENDED] [/LORD] [/BLUE] [/NATIVEGUARDS] [/SAMURAI0=seed] [/SAMURAI1=seed] (an AI's): one melee of two players (native/melee_versus.c)
+// /MELEE=mission [/PLACE=1-2] [/PLAY=0-2] [/LEVEL=0-3] [/ALONE] [/DEFENDED] [/LORD] [/BLUE] [/NATIVEGUARDS] [/SAMURAI0=seed] [/SAMURAI1=seed] (an AI's): one melee of two players (native/melee_versus.c)
 // /CAREER: straight to Career Choices, without the title, its music and the credits (for development)
 #include <emscripten.h>
 #include <stdbool.h>

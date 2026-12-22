@@ -1,7 +1,7 @@
 // The campaign's arithmetic as RP.EXE has it (OpenSamurai/source/rp_core.c, whose addresses are given), for any number of
 // rivals with none of them singled out as the player. test/campaign-rules.test.ts compares it with the original's code.
 import { foes, type Action, type Advantage, type Foe, type Quest, type Relative } from "../../src/campaign/world.ts";
-import type { TravelMode } from "../../src/campaign/travel.ts";
+import type { TravelMode, Wood } from "../../src/campaign/travel.ts";
 
 /** What the rules count of a character, each from 1 to 128. Honour stops at 112 without a family. */
 export type Standing = { honor: number; troops: number; swordsmanship: number; generalship: number; land: number; family?: readonly Relative[] };
@@ -440,6 +440,14 @@ export const rollEvery = 800;
 export const mostFights = 3;
 /** The melee's mission for a gang (DS:2424), and the duel's ground for the others and the pirates' leader (DS:243A). */
 export const gangs: Partial<Record<Foe, number>> = { thieves: 0x11, ronin: 0x12, ninja: 0x13, kidnappers: 0x14, bandits: 0x15, pirates: 0x16, bullies: 0x17 };
+/** Our own places for a melee among trees (native/melee_places.c). */
+export const woodPlaces: Record<Wood, number> = { Forest: 1, Bamboo: 2 };
+/** How many in a hundred of those met on other ground are fought in a wood all the same, half of them in either. Not at the bandits' fortress, whose mission is there. */
+export const strayWoods = 35;
+/** The wood somebody met on this land is fought in, if any. */
+export const woodAt = (land: string, random: (n: number) => number): Wood | undefined =>
+  land === "Forest" || land === "Bamboo" ? land : land === "Wooded hills" ? "Forest" :
+  land !== "Bandit fortress" && random(100) < strayWoods ? random(100) < 50 ? "Forest" : "Bamboo" : undefined;
 export const duelGrounds: Partial<Record<Foe, 0 | 1 | 2>> = { pirates: 2, swordsman: 0, brothers: 1, monk: 1 };
 /** How good a duellist on the way is (DS:2360): better for a lord, and each brother better than the one before. */
 export const strangerSkill = (lord: boolean, bout: number) => (lord ? 80 : 64) + 16 * bout;

@@ -2,7 +2,7 @@
 // Everything has an id of its own, so that a promotion, an heir or a new connection each changes one thing only.
 
 import type { Fate } from "./encounter.ts";
-import type { ProvinceMap, TravelMode, WindowArt } from "./travel.ts";
+import type { ProvinceMap, TravelMode, WindowArt, Wood } from "./travel.ts";
 
 export const campaignPath = "/campaign/1";
 /** Where its players fight, in the room of src/campaign/protocol.ts. */
@@ -72,8 +72,8 @@ export type Character = { name: string; household: string;
   walk?: { cell: number; gate?: string; to?: string; province?: string;
     /** Who stands before him there. He can fight them, or walk on. */
     foe?: Foe;
-    /** He met them among trees. */
-    forest?: boolean };
+    /** What they fight among, there or not far from there. */
+    wood?: Wood };
   /** His travels in the round being planned: how often it was rolled whom he meets, and how many fights he had. `walked`: since the last roll. */
   road?: { round: number; rolls: number; fights: number; walked: number };
   /** What he has set out to do to somebody, if the AI decided it. */
@@ -316,8 +316,8 @@ export type Encounter = {
   /** Counted with the challenges. */
   action: number;
   foe: Foe;
-  /** They met among trees, and fight there. */
-  forest?: boolean;
+  /** What a melee with them is fought among, instead of on its mission's own ground. */
+  wood?: Wood;
   /** The households of those who fight, the one who met them first. One other player who stood beside him may help against a gang. */
   people: string[];
   /** What the lord asked for, if he did: then it is no meeting on the way. Its fight is a battle for a campaign. */

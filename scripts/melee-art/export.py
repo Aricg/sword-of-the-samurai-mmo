@@ -19,6 +19,13 @@ ART = {
     "BOULDER": [boulder(s) for s in range(6, 9)],
     "STUMP": [stump()],
     "LOG": [log()],
+    "BAMBOO_FLOOR": [bamboo_floor(s) for s in range(1, 7)],
+    "BAMBOO": [bamboo(s, 7) for s in range(1, 8)],
+    "BAMBOO_CLUMP": [bamboo(s, 4, 18 / C) for s in range(1, 5)],
+    "BAMBOO_THIN": [bamboo(s, 2) for s in range(1, 6)],
+    "BAMBOO_SHOOTS": [shoots(s) for s in range(1, 4)],
+    "BAMBOO_CUT": [cut(1)],
+    "BAMBOO_DOWN": [bamboo_down()],
 }
 out = ["// Written by scripts/melee-art/export.py: the melee's new tiles in its sheets' colour numbers, two pixels a byte, 0 clear.",
        "enum { " + ", ".join("ART_" + n for n in ART) + ", ARTS };", "static const uint8_t art_pixels[] = {"]

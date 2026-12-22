@@ -19,6 +19,7 @@ export const places = [
   { name: "Outpost of Ishiyama Hongan-ji", mission: 0x1a, ground: "castle" },
   { name: "The gamblers", mission: 0x1b, ground: "open" },
   { name: "Bandits in the forest", mission: 0x12, ground: "open", place: 1 },
+  { name: "Bandits in bamboo", mission: 0x12, ground: "open", place: 2 },
 ] as const;
 export const placeOf = (at: (typeof places)[number]) => "place" in at ? at.place : 0;
 /** And where only the campaign goes. */

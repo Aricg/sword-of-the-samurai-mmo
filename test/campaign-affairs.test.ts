@@ -118,6 +118,7 @@ test("nothing goes on beside the fight for the castle", () => {
   for (const h of four) claim(world, "P" + h.at(-1), h);
   for (const h of four) order(world, h, h === "house-2" ? { action: "visit", target: "lord" } : { action: "rest" });
   resolve(world);
+  head(world, "house-2").travelMode = "troops";
   for (const h of four) order(world, h, h === "house-2" ? { action: "usurp" } : { action: "rest" });
   resolve(world);
   for (const h of ["house-1", "house-3", "house-4"]) stand(world, h, "away");

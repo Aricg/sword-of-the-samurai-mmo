@@ -435,7 +435,8 @@ export function open(world: World, household: string, order: Order, round = worl
   }
   if (spent(c, round) && !["rest", "visit", "home"].includes(order.action)) return false;
   // (a lord who is a player rides out like the others, and is safe while he does)
-  if (order.action === "usurp") return lord !== household && c.at === castle && head(world, lord).at === castle && !head(world, lord).walk;
+  // (and his place is taken by force only by one who came with his men)
+  if (order.action === "usurp") return lord !== household && c.travelMode === "troops" && c.troops > 0 && c.at === castle && head(world, lord).at === castle && !head(world, lord).walk;
   if (order.action === "visit" && order.target === lord) return lord !== household && c.at !== castle;
   // (RP offers the lord's murder only to one who came to the castle in disguise)
   if (order.action === "assassinate" && order.target === lord)
@@ -574,6 +575,11 @@ const menLost = (world: World, household: string, men: number, scale: 1 | 2) => 
   const big = great(world, household);
   return big && scale === 1 ? Math.round(men / lordsMen) : !big && scale === 2 ? men * lordsMen : men;
 };
+/** How an AI sets out for what he means to do: with his men to fight a battle, disguised for what is done by night, and otherwise alone. */
+function marches({ troops }: Character, errand?: Order): TravelMode {
+  if (troops && ["raid", "campaign", "usurp"].includes(errand?.action!)) return "troops";
+  return ["assassinate", "kidnap", "rescue"].includes(errand?.action!) ? "disguised" : "alone";
+}
 function act(world: World, household: string, order?: Order, roads?: Roads) {
   const c = head(world, household), { player } = world.households[household];
   // (looked at again now that his turn has come: something before it may have changed what he can do)
@@ -592,6 +598,8 @@ function act(world: World, household: string, order?: Order, roads?: Roads) {
   if (order.action !== "visit" && !c.walk?.to) delete c.after;
   if (order.action === "visit" || order.action === "home") {
     const to = "target" in order ? order.target : household;
+    // (a player chooses it himself, on his first step)
+    if (!player && !c.walk && order.action === "visit" && c.at === homeOf(world, household)) c.travelMode = marches(c, c.after);
     if (roads && !c.walk && gateOf(world, to) !== gateTo(world.holdings[c.at])) {
       const cell = position(world, roads, household);
       c.walk = { cell, to, gate: gateAt(roads, cell)?.household };

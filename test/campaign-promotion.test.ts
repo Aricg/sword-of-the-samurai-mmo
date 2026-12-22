@@ -43,7 +43,7 @@ function fight(w: World, winner: string, fates: Record<string, Fate> = {}) {
 }
 function usurp(w: World, household: string) {
   const { seat } = w.offices[office(w, household).under!];
-  head(w, household).at = seat;
+  Object.assign(head(w, household), { at: seat, travelMode: "troops" });
   round(w, { [household]: { action: "usurp" } });
   for (const h of unasked(w)) stand(w, h, "away");
   return fight(w, "assault");

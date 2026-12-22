@@ -100,6 +100,7 @@ test("a neighbour takes his own lord's place, and the best three of the other pl
   const { world } = campaign(5);
   assert.ok(!offered(world, "house-5", { action: "visit", target: "lord" }));
   round(world, { "house-5": { action: "visit", target: "lord-2" } });
+  head(world, "house-5").travelMode = "troops";
   round(world, { "house-5": { action: "usurp" } });
   assert.deepEqual([warOf(world)!.target, unasked(world), due(world)], ["lord-2", all.slice(0, 4), false]);
   for (const h of unasked(world)) stand(world, h, "away");

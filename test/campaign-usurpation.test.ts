@@ -33,6 +33,7 @@ function risen(players = houses) {
   };
   assert.ok(!open(world, "house-1", { action: "usurp" }));
   all({ action: "visit", target: "lord" });
+  head(world, "house-1").travelMode = "troops";
   assert.ok(open(world, "house-1", { action: "usurp" }) && !open(world, "house-1", { action: "visit", target: "lord" }) && !open(world, "house-1", { action: "recruit" }));
   all({ action: "usurp" });
   return { world, ids };
@@ -273,7 +274,7 @@ function begun(file: string) {
     keys.push(c.credential);
   }
   for (const h of houses) Object.assign(head(world, h), { honor: 60, troops: 60, temperament: 0 });
-  head(world, "house-1").at = "castle";
+  Object.assign(head(world, "house-1"), { at: "castle", travelMode: "troops" });
   order(world, "house-1", { action: "usurp" });
   order(world, "house-2", { action: "rest" });
   resolve(world);

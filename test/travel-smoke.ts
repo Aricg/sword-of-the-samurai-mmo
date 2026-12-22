@@ -30,6 +30,10 @@ async function enter(name: string) {
   await p.fill("#campaign-player", name);
   await p.locator("#campaign-open button").first().click();
   await p.locator("#campaign-own").waitFor();
+  // The lord's welcome covers the map until it is clicked.
+  await p.locator("#campaign-province.introduction").waitFor();
+  await p.locator("#campaign-map").click();
+  await p.locator("#campaign-province:not(.illustrated)").waitFor();
   return p;
 }
 async function click(p: Page, x: number, y: number) {

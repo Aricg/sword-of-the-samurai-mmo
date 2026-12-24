@@ -7,7 +7,7 @@ import { afterEach, test } from "node:test";
 import { WebSocket } from "ws";
 import { campaignRoom, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
 import { openStore, type Store } from "../scripts/campaign/save.ts";
-import { answer, callOff, challengeOf, claim, createWorld, nextDuel, open, order, peers, release, resolve, settle, view } from "../scripts/campaign/world.ts";
+import { answer, callOff, challengeOf, claim, createWorld, nextDuel, offered, open, order, peers, release, resolve, settle, view } from "../scripts/campaign/world.ts";
 import type { FightGame } from "../scripts/fight-engine.mjs";
 import type { Seat } from "../scripts/play-server.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
@@ -59,16 +59,16 @@ for (const [c, t] of [["house-1", "house-3"], ["house-3", "house-1"]]) test("an 
   const { world, ids } = facing(c, t), before = structuredClone(world);
   resolve(world);
   const challenge = challengeOf(world);
-  assert.deepEqual([challenge!.stage, challenge!.challenger, challenge!.target, world.round], ["answer", c, t, 1], "the round waits");
+  assert.deepEqual([challenge!.stage, challenge!.challenger, challenge!.target, world.round], ["answer", c, t, 2], "the season goes on without them");
   const seen = (h?: string) => view(world, h && ids[h], () => true, () => false, 1);
   const cost = head(world, c).honor;
   assert.deepEqual([seen(t).own!.insulted, seen(c).own!.insulted, !!seen(t).own!.fight], [{ by: c, refusal: { honor: 1 - head(world, t).honor > -cost ? 1 - head(world, t).honor : -cost } }, undefined, false]);
-  // Others decide for the round to come, and what they decided for this one is safe.
+  // Others decide for the round to come.
   order(world, "house-2", { action: "give" });
   assert.equal(seen("house-2").planning, 2);
+  assert.deepEqual([offered(world, c, { action: "rents" }), offered(world, "house-2", { action: "challenge", target: t })], [false, false], "neither of them does anything else");
   answer(world, false);
-  resolve(world);
-  assert.deepEqual([world.round, challengeOf(world), world.resolving, world.orders], [2, undefined, undefined, { "house-2": { action: "give" } }]);
+  assert.deepEqual([world.round, challengeOf(world), world.resolving, world.orders["house-2"]], [2, undefined, undefined, { action: "give" }]);
   assert.equal(head(world, t).honor, Math.max(1, head(before, t).honor - head(before, c).honor));
   assert.deepEqual(skills(head(world, c)), skills(head(before, c)));
   assert.notEqual(head(world, c).at, head(world, t).at, "he is sent home");
@@ -96,13 +96,14 @@ for (const [c, t] of [["house-1", "house-3"], ["house-3", "house-1"]]) for (cons
   assert.ok(!settle(world, result), "once only");
   assert.deepEqual(world, once);
   assert.equal(head(world, winner).swordsmanship, 74);
-  assert.deepEqual([world.households[loser].character, world.characters[loser + "-1"].died, head(world, loser).age, Object.keys(world.players).length], [loser + "-2", 1, 150, 3]);
+  assert.deepEqual([world.households[loser].character, world.characters[loser + "-1"].died, head(world, loser).age, Object.keys(world.players).length], [loser + "-2", 2, 150, 3]);
   assert.ok(Object.values(world.offices).some(o => o.holder === loser + "-2") && peers(world).length === 4);
   assert.ok(!world.ties.some(x => x.from === loser || x.to === loser), "nothing between them outlives him");
   assert.deepEqual(world.settled.map(s => [s.action, s.winner, s.people.map(p => p.wounds)]), [[1, winner, fallen ? [2, 4] : [4, 1]]]);
+  for (const h of houses) order(world, h, { action: "rest" });
   resolve(world);
   for (const h of houses) if (h !== c && h !== t) assert.deepEqual(skills(head(world, h)), skills(head(before, h)), h);
-  assert.deepEqual([world.round, world.characters[loser + "-1"].age, head(world, winner).age], [2, 152, 154], "the dead grow no older");
+  assert.deepEqual([world.round, world.characters[loser + "-1"].age, head(world, winner).age], [3, 154, 156], "the dead grow no older");
 });
 
 test("whoever flees or surrenders lives with the shame, and a debt to the other costs its debtor double", () => {
@@ -192,8 +193,10 @@ async function insulted(file: string, times?: Times, load?: () => FightGame, wra
 test("a duel between two players: the third plans on, the host restarts before it and after it", { skip }, async () => {
   let { room, a, b, c, keys } = await insulted("duel");
   const visit = { action: "visit", target: "house-2" } as const;
+  // (the clock would run on under the duel)
+  c.speed(0);
   c.decide(visit);
-  assert.deepEqual([c.now.round, c.now.planning, c.now.own!.order], [1, 2, visit]);
+  assert.deepEqual([c.now.round, c.now.planning, c.now.own!.order], [2, 2, visit]);
   a.answer(true);
   b.answer(true, 7);
   assert.equal(b.now.challenge!.stage, "answer", "only his own answer, to this insult");
@@ -204,10 +207,11 @@ test("a duel between two players: the third plans on, the host restarts before i
     [a, b, c] = keys.map(k => enter(room, k));
   };
   back();
-  assert.ok(b.now.own!.insulted && b.now.remaining! > 0);
+  assert.ok(b.now.own!.insulted && b.now.answer! > 0);
   b.answer(true);
   assert.ok(a.now.own!.fight && b.now.own!.fight && !c.now.own!.fight);
-  assert.deepEqual(c.now.challenge, { action: 1, challenger: "house-1", target: "house-2", stage: "duel" });
+  assert.equal(c.now.challenge, undefined);
+  assert.deepEqual(c.now.elsewhere.map(e => e.challenge), [{ action: 1, challenger: "house-1", target: "house-2", stage: "duel" }]);
   const first = fighter(room, keys[0]);
   assert.equal(first.now.id.attempt, 0);
   assert.throws(() => fighter(room, "guess"), /not one of this campaign/);
@@ -215,14 +219,12 @@ test("a duel between two players: the third plans on, the host restarts before i
   const [one, two, three] = keys.map(k => fighter(room, k));
   assert.deepEqual([one.now.id.attempt, one.now.character, two.now.character, three.now.character], [1, "house-1-1", "house-2-1", undefined]);
   assert.ok(!JSON.stringify(one.now).includes("swordsmanship"));
-  // Isolate the duel result from any job due immediately after play resumes.
-  c.speed(0);
   const before = [a, b, c].map(p => p.now.own!.skills);
   one.send({ act: "ready" });
   two.send({ act: "ready" });
   await until(() => one.now.phase === "fight", "the duel");
   two.send({ act: "surrender" });
-  await until(() => one.now.phase === "over" && a.now.round === 2, "its end");
+  await until(() => one.now.phase === "over" && !a.now.own!.fight, "its end");
   assert.deepEqual([a.now.own!.skills, b.now.own!.skills], [{ ...before[0], swordsmanship: Math.min(128, before[0].swordsmanship + 4) },
     { ...before[1], honor: Math.max(1, before[1].honor - 32), swordsmanship: before[1].swordsmanship - 4 }]);
   assert.deepEqual([c.now.own!.skills, c.now.own!.order, a.now.challenge, a.now.households[0].host], [before[2], visit, undefined, "house-1"]);
@@ -245,7 +247,7 @@ test("the AI goes on for a duellist who went away, and fights for one who never 
   const again = fighter(room, keys[1]);
   assert.equal(again.now.character, undefined, "it has his part to the end");
   // He who stands still falls without an heir: his game is over, and his house goes on for the AI under another name.
-  await until(() => a.now.round === 2, "the end", 60000);
+  await until(() => !a.now.own, "the end", 60000);
   assert.deepEqual(one.now.result!.participants.map(p => [p.fate, p.wounds]), [["fell", 4], ["survived", 0]]);
   assert.ok(!a.now.own && a.now.news.some(n => n.kind === "ended" && n.household === "house-1") && a.now.news.some(n => n.kind === "succeeded" && n.household === "house-1"));
   assert.equal(b.now.own!.household, "house-2");
@@ -275,16 +277,15 @@ test("an insult to somebody away is the AI's to answer, and a duel the host cann
   console.error = () => {};
   try {
     b.answer(true);
-    await until(() => a.now.round === 2, "the next round");
+    await until(() => c.now.news.some(n => n.kind === "parted"), "the end of it");
   } finally { console.error = error; }
-  assert.ok(c.now.news.some(n => n.kind === "parted"));
   assert.deepEqual([a, b].map(p => p.now.own!.skills), before);
   a.decide({ action: "visit", target: "house-2" });
   c.speed(1);
-  await until(() => a.now.round === 3, "the second visit");
+  await until(() => a.now.households[0].host === "house-2", "the second visit");
   a.decide({ action: "challenge", target: "house-2" });
   console.error = () => {};
-  try { await until(() => b.now.round === 4, "his steward's answer"); } finally { console.error = error; }
+  try { await until(() => b.now.news.some(n => n.kind === "covered"), "his steward's answer"); } finally { console.error = error; }
   assert.ok(b.now.news.some(n => n.kind === "covered" && n.insult) && !a.now.news.some(n => n.kind === "covered"));
   assert.ok(keys.length);
 });
@@ -305,8 +306,8 @@ test("a result that cannot be saved is told to nobody until it is", { skip, time
     broken = true;
     one.send({ act: "surrender" });
     await new Promise(r => setTimeout(r, 300));
-    assert.ok(one.now.phase === "fight" && a.now.round === 1 && a.now.own!.fight);
+    assert.ok(one.now.phase === "fight" && a.now.own!.fight);
     broken = false;
-    await until(() => a.now.round === 2 && one.now.phase === "over", "the second try");
+    await until(() => !a.now.own!.fight && one.now.phase === "over", "the second try");
   } finally { console.error = error; }
 });

@@ -68,8 +68,8 @@ static void check_sprites(void)
   // only to its commander. On open ground the figures are shared.
   b.redRanks = 1;
   b.units = b.records = 2;
-  *u = (BattleUnit){ .id = 1, .flags = 1, .state = 1, .men = 6, .x = 320 * 16, .y = 300 * 16 };
-  b.u[2] = (BattleUnit){ .id = 2, .flags = 9, .state = 1, .men = 6, .x = 320 * 16, .y = 100 * 16 };
+  *u = (BattleUnit){ .id = 1, .flags = 1, .state = 1, .men = 6, .x = 320 * 16, .y = 300 * 16, .unused32 = 1 };
+  b.u[2] = (BattleUnit){ .id = 2, .flags = 9, .state = 1, .men = 6, .x = 320 * 16, .y = 100 * 16, .unused32 = 1 };
   for (int woods = 0; woods < 2; ++woods)
   {
     memset(b.terrain, woods ? -9 : 0, sizeof b.terrain);
@@ -83,10 +83,47 @@ static void check_sprites(void)
   }
 }
 
+// Others come to help both armies: their units march on from their own edge, and nobody's record or volley moves to somebody else.
+static void check_reinforcements(void)
+{
+  memset(&b, 0, sizeof b);
+  BattleParameters p = { 8, 2, 100, 100, 64, 64, 2, 0, 1 };
+  battle_read_parameters(&b, &p);
+  int seed = 7;
+  do { battle_generate_terrain(&b, seed++); } while (!battle_choose_enemy_formation(&b));
+  battle_place_armies(&b);
+  b.running = b.redRanks = 1;
+  int units = b.units, room = 0;
+  for (int k = 0; k < 9; k++)
+  {
+    int first = b.units + 1, enemy = k & 1, came = battle_reinforce(&b, enemy, 40), men = 0;
+    if (!came) break;
+    room++;
+    for (int i = first; i <= b.units; i++)
+    {
+      const BattleUnit *u = &b.u[i];
+      men += u->men;
+      assert(u->id == i && u->state == 5 && u->men > 0 && !(u->flags & 8) == !enemy);
+      assert(enemy ? u->y < 20 * 16 && u->destY > u->y : u->y > 380 * 16 && u->destY < u->y);
+    }
+    assert(men == came);
+    for (int i = 1; i <= b.units; i++)
+    {
+      int shoots = (b.u[i].flags & 7) == 3 || (b.u[i].flags & 7) == 4, volley = b.u[i].projectile;
+      assert(shoots ? volley > b.units && volley <= b.records && b.u[volley].projectile == -1 : !volley);
+      for (int o = 1; shoots && o < i; o++) assert(b.u[o].projectile != volley);
+    }
+  }
+  assert(room >= 5 && b.units > units && b.records < BATTLE_RECORDS);
+  for (int i = 0; i < 40; i++) battle_step(&b, &(BattleKeys){0});
+  for (int i = units + 1; i <= b.units; i++) assert(!b.u[i].state || (b.u[i].y > 8 * 16 && b.u[i].y < 391 * 16));
+}
+
 int main(void)
 {
   assert(BATTLE_MAP_W == 164 && BATTLE_MAP_H == 104);
   check_sprites();
+  check_reinforcements();
   for (int type = 0; type < 10; type++)
     for (int rank = 1; rank <= 3; rank++)
     {
@@ -100,7 +137,7 @@ int main(void)
         battle_place_armies(&b);
         figures = 0;
         battle_setup_frame(&b);
-        assert(figures > 0 && b.records < BATTLE_RECORDS);
+        assert(figures > 0 && b.records < 25);  // (what BATTLE.EXE's own records hold)
         for (int i = 1; i <= b.units; i++)
         {
           BattleUnit *u = &b.u[i];

@@ -81,13 +81,14 @@ test("an heir takes over with part of his father's skills at least, and the hous
     world.affairs[0] = { ...world.affairs[0], stage: "duel" } as never;
     const request = nextDuel(world, () => false), [a, b] = request.participants;
     settle(world, { ...request, winner: a.household, participants: [{ household: a.household, character: a.character, fate: "survived", wounds: 0 }, { household: b.household, character: b.character, fate: "fell", wounds: 4 }] });
+    // (the season has passed under the duel)
     const now = head(world, "house-2"), [told] = news(world, "succeeded");
     assert.deepEqual([now.family, world.households["house-2"].player !== undefined, !!told.heir, told.by], [[], !!heir, !!heir, now.name]);
     assert.equal(Object.values(world.players).some(p => p.name === "Bun"), !!heir);
     const [over] = news(world, "ended") as { player: string; house: string }[];
     assert.deepEqual(over && [over.player, over.house !== world.households["house-2"].name], heir ? undefined : ["Bun", true]);
     assert.equal(world.ties.some(t => t.from === "house-2" && t.to === "house-3" && t.debt === 9), !!heir);
-    assert.equal(now.age, heir ? 260 : 150);
+    assert.equal(now.age, heir ? 262 : 150);
     if (heir) assert.equal(now.name, "Taro");
     after.push(skills.map(s => now[s]));
   }

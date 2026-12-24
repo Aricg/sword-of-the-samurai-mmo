@@ -285,7 +285,7 @@ export class BattleView {
       row.title = activity(u) + " · Morale " + u.effective + " · Field " + signed(u.modifier) +
         (u.shock ? " · Rout shock " + u.shock : "");
       const status = u.state === UnitState.Routed ? " ↓" : u.shock ? " ⚠ " + u.shock : "";
-      const name = u.number + " " + kinds[u.kind] + (u.group ? " · " + u.group : "") + status;
+      const name = (u.number < 10 ? u.number : "ABCDEFGHI"[Math.min(u.number, 18) - 10]) + " " + kinds[u.kind] + (u.group ? " · " + u.group : "") + status;
       if (row.firstElementChild?.textContent !== name || row.lastElementChild?.textContent !== String(u.men)) {
         const title = document.createElement("span"), count = document.createElement("span");
         title.textContent = name;

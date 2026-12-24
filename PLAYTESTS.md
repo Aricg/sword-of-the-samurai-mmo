@@ -16,7 +16,10 @@ time, taxes and restarts in `campaign-room`).
 ## Does it feel right?
 
 - **Pace.** Does a 12-second season leave enough time to travel and manage the estate? Can players agree on a shared speed? The answer deadline (90 s) and the wait for an absent player (60 s) are guesses.
-- **Raids.** The AI starts about 14 in a campaign. Each asks every player for a side and can stop the round for 90 s.
+- **Fights you travel to.** The clock runs at 1× while anybody fights, and a fight stays on the map until it is over. Is there time to walk there before it ends? Is the
+  ⚔ easy to find, and does arriving in the battle (men from the edge) or the melee (at the bottom of the screen) feel right?
+- **A held season.** It waits only while a player attacks the house of one who is in another fight. How often does that happen with friends, and is the line about it clear enough?
+- **Raids.** The AI starts about 14 in a campaign. Only players at the gate with their men are asked for a side now. Do they ever get there in time?
 - **The castle.** Nobody knows whether an attack on the lord can be won. He has 122 men, and a young samurai about 30. Play it before
   changing any number, and before an AI household may defend the lord in person.
 - **Passive armies.** A battle ends without a winner after 1200 steps (over three minutes) without a loss, so a defender can wait out a passive
@@ -33,7 +36,7 @@ time, taxes and restarts in `campaign-room`).
   when the deed is done? Is the enemy army (three to five quarters of one's own) a fair fight?
   With two players in one campaign, does each order his own units, and is half the honour (`questShare`) worth lending one's men?
 - **Who dares a bold deed.** An AI samurai goes only while his chance of winning beats his honour's share of 128 (`worthRisk` in `rules.ts`), not RP's, whose rivals go whatever they have. Do honourable AI samurai stay home often enough, and do the rest still go?
-- **Invaders.** How often they come (`besetChance` in `rules.ts`, about one round in eleven) is a guess. RP's numbers decide how many come and what helping brings, which is honor and a debt but no land. Is helping worth the men? Does a player's defence, which waits at the round's end, hold up the others too long? With two players at one defence, does each order his own units?
+- **Invaders.** How often they come (`besetChance` in `rules.ts`, about one round in eleven) is a guess. RP's numbers decide how many come and what helping brings, which is honor and a debt but no land. Is helping worth the men? With two players at one defence, does each order his own units?
 - **Hired ninjas.** Before a melee a player may hire up to three, or two in all beside a second samurai (`ninjaSlots` in `encounter.ts`), at 2 honor each
   (`ninjaCost`), and always keeps 1 honor. Are they worth it, or too strong? In the pirates' stronghold an AI samurai seemed slower to reach the stairs with them.
 - **Names.** Each seat has a historical house (`houses.ts`), and a player's house takes the family name he types. Can everyone tell at a glance on the map, the roster and the news which houses are players'? Do the province's clans read as right to someone who knows the period?

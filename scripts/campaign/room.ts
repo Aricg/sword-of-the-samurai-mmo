@@ -3,7 +3,7 @@
 import { WebSocket } from "ws";
 import type { Side } from "../../src/battle/model.ts";
 import { encodeFrame, opposite } from "../../src/battle/skirmish.ts";
-import { EncounterLedger, ninjaLimit, type EncounterInput, type EncounterRequest, type EncounterResult, type Participant } from "../../src/campaign/encounter.ts";
+import { EncounterLedger, ninjaLimit, type EncounterInput, type EncounterRequest, type EncounterResult, type Force, type Participant } from "../../src/campaign/encounter.ts";
 import type { BattleMessage, EncounterMessage, EncounterState } from "../../src/campaign/protocol.ts";
 import { change } from "../../src/fight/screens.ts";
 import type { FightGame } from "../fight-engine.mjs";
@@ -29,6 +29,12 @@ export type EncounterRoom = Room<EncounterMessage> & {
    * `settle` gets the result before anybody is told of it.
    */
   play(request: EncounterRequest, colors?: Colors, settle?: Step["settle"]): Promise<EncounterResult>;
+  /** Whether somebody can still come into the fight. */
+  open(): boolean;
+  /** Whether the AI leads the army of that side. */
+  leaderless(side: string): boolean;
+  /** Somebody comes into it: with his men from his army's edge of a battlefield, or as the second one in a melee. */
+  arrive(participant: Participant, force?: Force): void;
   /** Once nobody is connected. */
   empty(): Promise<void>;
 };
@@ -249,6 +255,27 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
     gather();
     publish();
   }
+  const commanderOf = (side: string) => step!.request.participants.find(p => p.side === side && p.part === "commander");
+  function arrive(participant: Participant, force?: Force) {
+    const { request, colors, phase, running } = step!, { participants, setup } = request, { character } = participant;
+    if (setup.kind === "duel") throw new Error("Nobody joins a duel.");
+    const now = step!, name = playerOf(participant)!, player = players.get(name);
+    if (participant.part === "commander") commanderOf(participant.side)!.part = "ally";
+    if (setup.kind === "battle") colors[character] = colors[participants.find(p => p.side === participant.side)!.character];
+    else colors[character] = opposite(colors[participants[0].character]);
+    worn.set(character, colors[character]);
+    participants.push(participant);
+    if (setup.kind === "battle" && force) setup.forces.push(force);
+    now.relieved.delete(name);
+    if (player) player.ready = player.ground = false, player.shown = undefined;
+    if (phase === "gathering") {
+      now.plan = plan(request, false, colors);
+      // (whoever was ready did not know of him)
+      gather();
+    } else now.plan = running!.arrive(participant, force);
+    publish();
+    show(name);
+  }
   const waiting = company && setInterval(wait, 250, 250);
   // A held key is repeated by its client: one that went quiet has let go.
   const watch = setInterval(() => {
@@ -284,6 +311,9 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
         publish();
       });
     },
+    open: () => step?.phase === "gathering" || step?.phase === "fight",
+    leaderless: side => step?.request.setup.kind === "battle" && commanderOf(side)?.controller.by === "ai",
+    arrive,
     empty() {
       return players.size ? new Promise(resolve => leaving.push(resolve)) : Promise.resolve();
     },

@@ -11,7 +11,7 @@ import type { Room } from "../play-server.ts";
 import type { Atlas } from "./map.ts";
 import { encounterRoom, validEncounterMessage, type EncounterRoom } from "./room.ts";
 import type { Store } from "./save.ts";
-import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, due, elapse, encounterOf, face, fights as takesPart, gateOf, help, householdOf, introductions, meet, muster, nextChange, nextFight, order, peers, planning, playerWith, position, release, resolve, settle, stand, startClock, travel, unasked, unseen, view, walk, warOf, whereabouts } from "./world.ts";
+import { affairOf, agree, answer, awaited, bargainOf, callOff, challengeOf, claim, concerning, decideUnseen, decline, due, elapse, encounterOf, face, fights as takesPart, gateOf, help, householdOf, introductions, join as joinFight, joinable, meet, muster, nextChange, nextFight, order, pace, peers, planning, playerWith, position, release, resolve, settle, stand, startClock, travel, unasked, unseen, view, walk, warOf, whereabouts, type Entry } from "./world.ts";
 
 export type CampaignRoom = Room<CampaignMessage> & { fights: Room<EncounterMessage>;
   /** Closes the room and sends everyone on it away, telling them why. */
@@ -83,7 +83,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
   const seats = new Map<WebSocket, { player?: string; map?: ProvinceMap; art?: true }>();
   /** Since when each player has been away, while anybody is here. */
   const away = new Map<string, number>();
-  // Anchor for the saved elapsed time. Undefined while empty, paused or settling an affair.
+  // Anchor for the saved elapsed time. Undefined while empty, paused or held up at a season's end.
   let since: number | undefined, closed = false, timer: ReturnType<typeof setTimeout> | undefined;
 
   const players = () => Object.values(world.households).flatMap(h => h.player ?? []);
@@ -114,13 +114,12 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
 
   const send = (socket: WebSocket, reply: CampaignReply) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(reply)); };
   function publish() {
-    const { season, elapsed, speed } = world.clock!;
+    const { season, elapsed } = world.clock!, speed = pace(world), left = (until?: number) => until === undefined ? null : Math.max(0, until - Date.now());
     const end = since === undefined || !speed ? undefined : since + (season - elapsed) / speed;
     for (const [socket, seat] of seats) {
       const { player } = seat;
       const affair = concerning(world, player && householdOf(world, player)), askedAt = affair && asked.get(affair.action);
-      const until = affair ? askedAt === undefined ? undefined : askedAt + times.answer : end;
-      const state = view(world, player, here, covered, until === undefined ? null : Math.max(0, until - Date.now()), action => queued.has(action), map);
+      const state = view(world, player, here, covered, left(end), action => queued.has(action), map, left(askedAt === undefined ? undefined : askedAt + times.answer));
       const shown = state.here === state.province ? maps?.[state.lords.length - 1] : atlas?.at(state.here);
       if (shown && seat.map !== shown) send(socket, seat.map = shown);
       if (art && !seat.art) send(socket, art), seat.art = true;
@@ -206,7 +205,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       asked.clear();
       return publish();
     }
-    if (!world.clock!.speed || world.resolving || actions.length) since = undefined;
+    if (!world.clock!.speed || world.resolving) since = undefined;
     else since ??= Date.now();
     let next = Infinity;
     /** The moments at which somebody who is away no longer counts. */
@@ -233,7 +232,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     }
     if (world.resolving && due(world)) return proceed(finishRound);
     if (since !== undefined) {
-      const when = since + Math.ceil(nextChange(world) / world.clock!.speed);
+      const when = since + Math.ceil(nextChange(world) / pace(world));
       if (Date.now() >= when) return proceed(w => {
         if (w.clock!.elapsed >= w.clock!.season) finishRound(w);
       });
@@ -298,6 +297,23 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     }
     playing.then(advance, failed);
     return false;
+  }
+
+  /** Somebody has come to a fight that is under way, and joins it or stays out of it. */
+  function enter(household: string, action: number, side: Entry | "away"): string | void {
+    const open = joinable(world, household);
+    if (open?.affair.action !== action) return;
+    if (side === "away") commit(w => decline(w, household, action));
+    else {
+      if (!("sides" in open) || !open.sides.includes(side)) return "You cannot join it any more.";
+      // (one still waiting for a room, or about to begin again, takes him in as it begins)
+      const room = fighting.has(action) ? rooms.get(action) : undefined, group = open.affair.kind === "encounter" ? "travellers" : side === "assault" ? "assault" : "defense";
+      if (room && !room.open()) return "That fight is just ending.";
+      const came = commit(w => joinFight(w, household, action, side, room?.leaderless(group)));
+      if (!came) return "You cannot join it any more.";
+      room?.arrive(came.participant, came.force);
+    }
+    advance();
   }
 
   /** One address for all the fights: a player gets to the one he has a part in. */
@@ -385,8 +401,9 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       commit(w => answer(w, message.accept, message.challenge));
     } else if (message.type === "stand") {
       const household = player && householdOf(world, player), war = warOf(world, message.war);
-      if (!household || !war || !unasked(world, war).includes(household)) return;
-      commit(w => stand(w, household, message.stand, message.inPerson, message.war));
+      if (!household || !war) return;
+      if (unasked(world, war).includes(household)) commit(w => stand(w, household, message.stand, message.inPerson, message.war));
+      else return enter(household, war.action, message.stand === "defense" && message.inPerson ? "person" : message.stand);
     } else if (message.type === "agree") {
       if (!player || bargainOf(world, message.bargain)?.target !== householdOf(world, player)) return;
       commit(w => agree(w, message.accept, message.bargain));
@@ -396,7 +413,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
       // (whom he met is asked about for the season he plans, and may be gone by now)
       if (encounter === undefined) { if (message.round === planning(world)) commit(w => face(w, household, message.fight, here)); }
       else if (encounterOf(world, encounter)?.asked === household) commit(w => help(w, message.fight, encounter));
-      else return;
+      else return enter(household, encounter, message.fight ? "assault" : "away");
     } else if (message.type === "release") {
       if (!player) return;
       const refused = commit(w => release(w, player));
@@ -425,7 +442,7 @@ export function campaignRoom(store: Store, create: () => World, load: () => Figh
     let refused: string | void;
     try {
       // A message can reach the host just before an already due timer callback.
-      if (since !== undefined && (Date.now() - since) * world.clock!.speed >= nextChange(world)) advance();
+      if (since !== undefined && (Date.now() - since) * pace(world) >= nextChange(world)) advance();
       refused = receive(socket, message);
     }
     catch (why) {

@@ -37,7 +37,7 @@ const step = (r: EncounterRequest) => r.setup.kind === "melee" ? r.setup.mission
 const held = (w: World, h: string) => head(w, h).family.filter(r => r.held).map(r => [r.name, r.held]);
 const dead = (w: World) => houses.filter(h => w.households[h].character !== h + "-1");
 const debt = (w: World, from: string, to: string) => w.ties.find(x => x.from === from && x.to === to)?.debt ?? 0;
-const told = (w: World, own?: string) => w.news.filter(n => own ? n.private && n.household === own : !n.private).map(n => n.kind).filter(k => !["acted", "changed", "claimed"].includes(k));
+const told = (w: World, own?: string) => w.news.filter(n => own ? n.private && n.household === own : !n.private).map(n => n.kind).filter(k => !["acted", "changed", "claimed", "bride"].includes(k));
 const held1: Relative = { ...heir, held: t };
 
 test("a kidnapping: the heir goes first, and the master need not be at home", () => {
@@ -50,7 +50,8 @@ test("a kidnapping: the heir goes first, and the master need not be at home", ()
   plan(request);
   assert.deepEqual([step(request), request.encounter, request.secret, parts(request)], [0x0d, "kidnap", true, [[a, "intruder", "human"], [t, "owner", "human"]]]);
   // Others learn neither who it is nor what for.
-  assert.deepEqual([seen(d).war!.kind, seen(d).war!.aggressor, seen(a).war!.kind], ["murder", undefined, "kidnap"]);
+  const elsewhere = seen(d).elsewhere[0].war!;
+  assert.deepEqual([elsewhere.kind, elsewhere.aggressor, seen(a).war!.kind], ["murder", undefined, "kidnap"]);
 
   settle(world, ended(request, "assault", { [t]: "withdrew" }));
   assert.deepEqual([held(world, t), dead(world), told(world), told(world, a), told(world, t)], [[["Taro", a]], [], [], ["kidnapped"], ["kidnapped"]]);
@@ -134,7 +135,7 @@ test("a raid on an AI who holds hostages kills them, and a battle won against a 
   const { world, seen } = ready([a], { [a]: [held1, brother] });
   assert.ok(seen(a).own!.options.find(o => o.order.action === "raid")!.change.honor! < -8);
   go(world, "raid");
-  assert.deepEqual([head(world, a).family, told(world).includes("avenged")], [[{ ...brother, heir: true }], true]);
+  assert.deepEqual([head(world, a).family, told(world).includes("avenged")], [[{ ...brother, age: 122, heir: true }], true]);
 
   for (const [winner, left] of [["assault", 0], ["defense", 1], [null, 1]] as const) {
     const { world } = ready([a, t], { [a]: [held1], [t]: [{ ...wife, held: a }] });
@@ -185,12 +186,11 @@ test("an AI wants land before it comes for a player's family", () => {
   assert.deepEqual([bargain.aggressor, bargain.target, bargain.what, warOf(world)], [a, t, "threat", undefined]);
   assert.ok(land >= 12 && land <= 20);
   assert.deepEqual(seen(t).own!.bargain, { by: a, what: "threat", land, relative: { name: "Taro", kind: "son", heir: true }, change: { troops: -land, land: -land } });
-  assert.deepEqual([seen(c).bargain, seen(c).own!.bargain], [{ action: bargain.action, target: t }, undefined], "nobody else learns who it is");
+  assert.deepEqual([seen(c).elsewhere[0].bargain, seen(c).own!.bargain], [{ action: bargain.action, target: t }, undefined], "nobody else learns who it is");
   const refused: World = structuredClone(world), late: World = structuredClone(world);
 
   agree(world, true, bargain.action);
   assert.deepEqual([head(world, t).land, head(world, a).land, head(world, a).at, held(world, t), world.households[a].schemed, told(world), told(world, t)], [60 - land, 60 + land, "estate-1", [], [t], [], ["bribed"]]);
-  resolve(world);
   assert.deepEqual([world.round, world.affairs], [1, []]);
 
   agree(refused, false);

@@ -241,7 +241,7 @@ int fieldwork_run(uint16_t (*key)(void))
 
   // 1000:486A and 0446 count surviving men by side and convert them back
   // to campaign strength. Leave the original pre-battle totals in place.
-  memcpy(DSP(0x5E2A), b->u, sizeof b->u);
+  memcpy(DSP(0x5E2A), b->u, 25 * sizeof *b->u);  // (as many as the program has)
   *P16(0x6688) = b->units;
   *P16(0x5E28) = b->records;
   *P16(0x6680) = b->playerHasUnits;
@@ -284,6 +284,7 @@ EMSCRIPTEN_KEEPALIVE void skirmish_deploy(int red, int redMirror, int blue, int 
   battle.redRanks = 0;
   for (int i = 1; i <= battle.units; ++i)
     if (!(battle.u[i].flags & 8)) ++battle.redRanks;
+  for (int i = 1; i <= battle.units; ++i) battle.u[i].unused32 = (int16_t)(battle.u[i].flags & 8 ? i - battle.redRanks : i);
   battle_setup_frame(&battle);
   fieldwork_orders(&battle);
 }
@@ -309,6 +310,12 @@ EMSCRIPTEN_KEEPALIVE void encounter_start(uint32_t seed, int blueAttacks, int ca
 }
 
 EMSCRIPTEN_KEEPALIVE void skirmish_withdraw(int blue) { withdrawn |= blue ? 2 : 1; }
+
+// Somebody marches onto the field of a battle under way with `size` more men, 1 to 128 as in encounter_start.
+EMSCRIPTEN_KEEPALIVE int skirmish_reinforce(int blue, int size)
+{
+  return battle.running && !battle.over ? battle_reinforce(&battle, blue, size) : 0;
+}
 
 // Everybody alive, on the field or away from it: only the men who were cut down are losses (1000:04CA).
 EMSCRIPTEN_KEEPALIVE int skirmish_men(int blue)

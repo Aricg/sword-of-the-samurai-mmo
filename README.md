@@ -62,13 +62,17 @@ On macOS, `./app.sh start --duel` opens both seats in Chrome. Substitute `--mele
 
 ### Real-time campaign
 
-You can play alone against AI households or share the province with other players. Each season lasts 48 seconds at 1×. Estate effort sliders set how much of each task's full gain arrives at the end of a season: 100% earns all of it, 50% half, and leftover fractions carry over. Any player with a house can pause or set the shared speed to 1×, 2× or 4×. The calendar pauses during fights and their decisions, and when the last player leaves. Answer deadlines still use real seconds.
+You can play alone against AI households or share the province with other players. Each season lasts 48 seconds at 1×. Estate effort sliders set how much of each task's full gain arrives at the end of a season: 100% earns all of it, 50% half, and leftover fractions carry over. Any player with a house can pause or set the shared speed to 1×, 2× or 4×. While anyone fights or has an answer to give, the clock runs at no more than 1× and everyone else plays on. Whoever is fighting gets no estate work done meanwhile. The calendar pauses when the last player leaves. Answer deadlines use real seconds.
+
+A season waits in one case: a player attacks the house of another player who is in a different fight. The page tells the attacker whom he waits for. Any other order for somebody who is fighting is tried again at the next season’s end.
 
 In **Orders**, divide 100% of your effort between recruiting, practicing kenjutsu and drilling. Full effort completes a task in one season. Half effort takes two. Each task repeats until it reaches its limit. **Balance** divides effort evenly among tasks that can still improve.
 
 On your first step from home, choose how to travel on the map. Press **1** to go alone, **2** to travel in disguise or **3** to lead your troops. **Esc** cancels the trip before you leave. In roadside fights you gain or lose full honor alone, none in disguise and half with troops. Visits and border crossings keep your choice until you return home.
 
 If you enter your lord's castle in disguise, **Orders** also offers to assassinate him. If he dies, his highest-ranked samurai succeeds him. If you fall, surrender or flee, it costs your life.
+
+A fight in the province shows as a red **⚔** on the map, and a click walks you there. On arrival you choose a side, or stay out of it. For a battle set out at the head of your troops: your men march in from the edge of the field, and you can command every unit on your side. In a melee you come in at the bottom of the screen, or at the door of a castle, if there is still room for a second samurai. A duel shows as a grey ⚔, and nobody else can enter it.
 
 The clock keeps running when you travel. All three tasks stop as soon as you leave home and resume from the same progress once you enter your own estate or castle. If you disconnect while others keep playing, your household keeps its location and allocation.
 

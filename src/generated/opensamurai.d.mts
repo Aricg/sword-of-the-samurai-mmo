@@ -26,6 +26,8 @@ export interface OpenSamuraiModule {
     redGeneralship: number, blueGeneralship: number, irregulars: number, ai: number): void;
   _skirmish_withdraw(blue: number): void;
   _skirmish_men(blue: number): number;
+  /** More men, 1 to 128 as in _encounter_start, march onto the field of a battle under way: how many came. */
+  _skirmish_reinforce(blue: number, size: number): number;
 }
 
 export interface MeleeActor {

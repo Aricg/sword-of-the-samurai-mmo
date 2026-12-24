@@ -41,7 +41,7 @@ const parts = (r: EncounterRequest) => r.participants.map(p => [p.household, p.s
 const after = (w: World) => houses.map(h => [head(w, h).honor, head(w, h).swordsmanship]);
 const successors = (w: World) => houses.filter(h => w.households[h].character !== h + "-1");
 /** What everybody is told, by kind, and what only this household is. */
-const told = (w: World, own?: string) => w.news.filter(n => n.round === 1 && (own ? n.private && n.household === own : !n.private)).map(n => n.kind).filter(k => !["acted", "changed", "ended"].includes(k));  // (a player who dies without an heir: campaign-family.test.ts)
+const told = (w: World, own?: string) => w.news.filter(n => n.round >= 1 && (own ? n.private && n.household === own : !n.private)).map(n => n.kind).filter(k => !["acted", "changed", "ended"].includes(k));  // (a player who dies without an heir: campaign-family.test.ts)
 const step = (r: EncounterRequest) => r.setup.kind === "melee" ? r.setup.mission : r.setup.kind;
 
 for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a player, " + t + ", wakes to " + a + " in his house", () => {
@@ -53,7 +53,8 @@ for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a p
   assert.deepEqual(parts(first), [[a, "assault", "intruder", "human"], [t, "defense", "owner", "human"]]);
   assert.ok(!settle(copy, ended(first, "assault")), "a superseded attempt");
   // Nobody else learns more than that something is going on there.
-  assert.deepEqual([seen("house-4").war!.target, seen("house-4").war!.aggressor, seen("house-4").war!.leader], [t, undefined, undefined]);
+  const others = seen("house-4").elsewhere.map(e => e.war!);
+  assert.deepEqual([seen("house-4").war, others.map(w => [w.target, w.aggressor, w.leader])], [undefined, [[t, undefined, undefined]]]);
   assert.equal(seen(a).war!.aggressor, a);
 
   const endings: [string | null, Record<string, Fate>, string[], string[], number[], number[]][] = [
@@ -73,7 +74,7 @@ for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a p
     if (his.length) assert.deepEqual(after(w)[houses.indexOf(a)], his, JSON.stringify(fates));
     if (other.length) assert.deepEqual(after(w)[houses.indexOf(t)], other, JSON.stringify(fates));
     assert.ok(!warOf(w) && head(w, a).at !== head(w, t).at, "he is sent home");
-    const open = w.news.filter(n => !n.private && n.round === 1 && n.kind !== "acted");
+    const open = w.news.filter(n => !n.private && n.round >= 1 && n.kind !== "acted");
     if (!dead.includes(a)) assert.ok(!JSON.stringify(open).includes(head(w, a).name), "nobody hears his name");
   }
   const w: World = structuredClone(world);
@@ -83,7 +84,7 @@ for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a p
 
 test("an AI sleeps among his guards: killed in his bed, or awake for a duel", () => {
   const { world, seen } = creeping("house-1", "house-2", ["house-1", "house-3"]);
-  assert.equal(seen("house-3").war!.aggressor, undefined);
+  assert.equal(seen("house-3").elsewhere[0].war!.aggressor, undefined);
   const request = nextFight(world, nobody);
   plan(request);
   assert.deepEqual([step(request), parts(request)], [1, [["house-1", "assault", "intruder", "human"]]]);
@@ -110,8 +111,8 @@ test("an AI sleeps among his guards: killed in his bed, or awake for a duel", ()
 
 test("a guest in the house goes in with him, rouses the guards or sees nothing", () => {
   const { world, seen } = creeping("house-1", "house-2", ["house-1", "house-3", "house-4"], ["house-3"]);
-  assert.deepEqual([unasked(world), seen("house-3").own!.asked, seen("house-3").war!.aggressor], [["house-3"], { men: 0, reward: 4, shame: 16, owed: 0 }, "house-1"]);
-  assert.ok(!seen("house-4").own!.asked && !seen("house-4").war!.aggressor);
+  assert.deepEqual([unasked(world), seen("house-3").own!.asked, seen("house-3").war!.aggressor], [["house-3"], { men: 0, reward: 4, shame: 16, owed: 0, sides: ["assault", "defense"] }, "house-1"]);
+  assert.ok(!seen("house-4").own!.asked && !seen("house-4").elsewhere[0].war!.aggressor);
   const joined = (side: "assault" | "defense" | "away") => {
     const w: World = structuredClone(world);
     stand(w, "house-3", side);
@@ -180,7 +181,7 @@ test("an ally who gives up after the murderer fell: the dead stay dead, and whoe
   const only = nextFight(alone, nobody);
   assert.ok(settle(alone, ended(only, null, { "house-1": "fell", "house-3": "surrendered" }, false, { "house-1": 2 })));
   assert.deepEqual([warOf(alone), successors(alone), told(alone)], [undefined, ["house-1"], ["foiled", "succeeded"]]);
-  assert.deepEqual([after(alone)[2], alone.characters["house-1-1"].died], [[28, 60], 1]);
+  assert.deepEqual([after(alone)[2], alone.characters["house-1-1"].died], [[28, 60], 2]);
 
   const wounded: World = structuredClone(world);
   stand(wounded, "house-4", "away");
@@ -228,7 +229,7 @@ test("the lord can be murdered by one of his samurai who came in disguise, and i
 
   const asleep: World = structuredClone(world);
   assert.ok(settle(asleep, ended(melee, "assault")));
-  assert.deepEqual([asleep.characters[old].died, warOf(asleep), told(asleep).slice(0, 2)], [1, undefined, ["murdered", "inherited"]]);
+  assert.deepEqual([asleep.characters[old].died, warOf(asleep), told(asleep).slice(0, 2)], [2, undefined, ["murdered", "inherited"]]);
   assert.notEqual(asleep.offices.lord.holder, old);
 
   for (const fate of ["fell", "surrendered", "withdrew"] as Fate[]) {
@@ -241,8 +242,7 @@ test("the lord can be murdered by one of his samurai who came in disguise, and i
   plan(duel);
   assert.deepEqual(parts(duel), [["house-1", "assault", "fighter", "human"], ["lord", "defense", "fighter", "ai"]]);
   assert.ok(settle(world, ended(duel, "assault", { lord: "fell" })));
-  assert.ok(world.characters[old].died === 1 && !warOf(world));
-  resolve(world);
+  assert.ok(world.characters[old].died === 2 && !warOf(world));
   assert.equal(world.round, 2);
 });
 

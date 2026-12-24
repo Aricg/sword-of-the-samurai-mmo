@@ -156,6 +156,13 @@ export class Battle {
     this.general ??= new EnemyGeneral({ attacks, home: this.side === "A" ? 0 : fieldHeight });
   }
 
+  /** A player leads the army on instead of the AI. */
+  handBack() {
+    this.orders.clear();
+    this.general = undefined;
+    this.aiFront = [];
+  }
+
   cell(p: Point) {
     return gridCell(p.x / fx, p.y / fy);
   }

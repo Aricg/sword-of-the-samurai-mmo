@@ -124,7 +124,7 @@ try {
   await aki.screenshot({ path: shots + "/campaign-visit.png" });
   await challenge();
   await bun.locator("#campaign-insult").waitFor();
-  await chie.locator("#campaign-status").getByText("has been insulted by").waitFor();
+  await chie.locator("#campaign-elsewhere").getByText("has been insulted by").waitFor();
   await bun.screenshot({ path: shots + "/campaign-insult.png" });
   assert.ok(await aki.locator("#campaign-insult").isHidden());
   await bun.click("#campaign-refuse");
@@ -160,6 +160,7 @@ try {
   bun.once("dialog", d => d.accept());
   await bun.click("#fight-resign");
   await aki.locator("#fight-phase").getByText("Victory").waitFor();
+  await bun.locator("#fight-phase").getByText("Defeat").waitFor();
   assert.equal((await fight(bun)).result!.winner, (await state(aki)).own!.household);
   await aki.screenshot({ path: shots + "/campaign-duel-over.png" });
   // Both are taken home, where the map shows how it ended.
@@ -206,11 +207,11 @@ try {
   assert.equal((await state(aki)).households[0].host, (await state(aki)).own!.household);
   await uncover(bun);
   // Quick successive key taps each get a step, even when the first one is still animating.
+  const bunAt = (cell: number) => aki.waitForFunction(n =>
+    (window.openSamurai as unknown as { campaign(): CampaignView }).campaign().households[1].cell === n, cell), south = bunAt(125);
   await bun.keyboard.press("s");
   await bun.keyboard.press("w");
-  const bunAt = (cell: number) => aki.waitForFunction(n =>
-    (window.openSamurai as unknown as { campaign(): CampaignView }).campaign().households[1].cell === n, cell);
-  await bunAt(125);
+  await south;
   await bunAt(105);
   dai.once("dialog", d => d.accept());
   await dai.click("#campaign-release");

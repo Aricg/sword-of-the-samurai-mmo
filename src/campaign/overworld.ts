@@ -2,7 +2,7 @@
 import { canStep, col, duration, exitAt, ferry, gateAt, landAt, near, route, row, seatOf, travelModes, type Gate, type ProvinceMap, type TravelMode, type WindowArt } from "./travel.ts";
 import { windows } from "./windows.ts";
 import { escort, stamp, travellerArt } from "./travellers.ts";
-import type { CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
+import type { AffairView, CampaignMessage, CampaignView, HouseholdView } from "./world.ts";
 
 const colours = ["#ff7770", "#71dfff", "#ffd456", "#e9a3ff", "#8be36b", "#ff9d3c", "#7f9bff", "#ffffff",
   "#c9b07a", "#ff5fb0", "#3fd6b0", "#c5f04a", "#b7a0a0", "#d06a3a", "#a56bff", "#5fa8c8"];
@@ -19,6 +19,8 @@ type Figure = Facing & { cell: number; from: Facing; since: number; time: number
 const travelLabel = { alone: "Travelling alone", disguised: "In disguise", troops: "Leading your troops" };
 /** A choice stays up until answered. Other scenes advance on click or Escape. */
 export type Scene = ({ window: number } | { portrait: number }) & { text: string; choice?: boolean };
+/** A fight that goes on somewhere on this map. */
+export type Mark = { action: number; at: NonNullable<AffairView["at"]>; name: string; duel: boolean };
 const expand = (v: number) => v << 2 | v >> 4;
 
 /** RP's window pictures, each on a canvas of its own size. */
@@ -77,6 +79,7 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
   let tap: string | undefined;
   let frame = 0, next = 0, notice = "", labels = "", timer = 0, departure = 0, homing = false;
   const signs = new Map<HTMLButtonElement, { x: number; y: number; w: number; h: number }>();
+  let marks: Mark[] = [];
   let pictures = new Map<number, HTMLCanvasElement>(), scene: Scene | undefined;
   const imageOf = (s: Scene) => "portrait" in s ? art?.portraits[s.portrait] : pictures.get(s.window);
   const showing = () => scene && imageOf(scene) ? scene : undefined;
@@ -99,7 +102,11 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
   /** Once the samurai have left for the castles nobody lives at the old estates. */
   const gateName = (g: Gate) => castleAt(g)?.seat ?? (ownerOf(g) ? ownerOf(g)!.name + " estate" : "Empty estate");
   const homeName = (h: HouseholdView) => state.lords.find(l => l.id === h.id)?.seat ?? h.name + " estate";
+  const cellOfMark = ({ at }: Mark) => "gate" in at ? seatOf(map, at.gate) : at.cell;
+  const markAt = (c: number) => marks.find(m => cellOfMark(m) === c);
   const describe = (c: number) => {
+    const mark = markAt(c);
+    if (mark) return mark.name + (mark.duel ? " · nobody else can enter it" : "");
     const gate = gateAt(map, c), exit = exitAt(map, c);
     return gate ? gateName(gate) : exit ? "The way to " + exit.province : landAt(map, c);
   };
@@ -133,26 +140,20 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
       state.own?.order ? "Select your order again to withdraw it." : !walking() ? "Travel resumes when you are free." :
       !choice.hidden ? "Choose 1, 2 or 3 to set out · Esc to stay here" :
       state.own?.met ? "Somebody is in your way. Fight, or walk on." :
+      state.own?.joins || state.own?.asked ? "You have come to a fight. Take a side, or stay out of it." :
       notice || (path.length ? (homing ? "Walking home" : "Walking") + " · Esc to stop" : exit ? "Space or a click here to travel to " + exit.province + " · Arrows to walk on" : gate && mine.cell !== undefined && (castleAt(gate) || ownerOf(gate)) ? "Enter to visit · Arrows to walk on" :
         company.length ? "Insult a rival or walk on." : "Arrows or WASD to walk · Click a gate, a yellow arrow or the ground");
   }
 
   // Keep the original stamps clear, including on maps with two estates only a few cells apart.
   function signposts() {
-    const key = JSON.stringify([state.own?.household, state.households.map(h => [h.name, h.gate]), state.lords.map(l => l.seat), state.province, state.lord.id, map.gates.length]);
+    const key = JSON.stringify([state.own?.household, state.households.map(h => [h.name, h.gate]), state.lords.map(l => l.seat), state.province, state.lord.id, map.gates.length, marks]);
     if (labels === key) return;
     labels = key;
     signs.clear();
     const used = map.gates.map(g => ({ x: g.x - 8, y: g.y - 7, w: 17, h: 24 }));
-    el("gates").replaceChildren(...map.gates.filter(g => castleAt(g) || ownerOf(g)).map(g => {
-      const button = document.createElement("button"), lord = castleAt(g), owner = state.households.find(h => h.id === lord?.id) ?? (lord ? undefined : ownerOf(g));
-      button.type = "button";
-      button.value = g.household;
-      button.textContent = lord ? lord.id === state.lord.id ? "Castle" : lord.seat.replace(/ Castle$/, "") + " C." : owner!.name;
-      button.setAttribute("aria-label", "Walk to " + gateName(g));
-      button.style.setProperty("--sash", owner ? colours[owner.look] : "#ffefba");
-      const w = 11 + button.textContent.length*4.5, h = 10;
-      const choices = [[g.x, g.y-14], [g.x+w/2+10,g.y], [g.x-w/2-10,g.y], [g.x,g.y+23]];
+    /** The clearest of these places. */
+    function clear(w: number, h: number, choices: number[][]) {
       const spots = choices.map(([cx, cy]) => ({ x: Math.max(1,Math.min(319-w,cx-w/2)), y: Math.max(1,Math.min(199-h,cy-h/2)), w, h }));
       function overlap(p: typeof used[number]) {
         const area = used.reduce((n, q) => n +
@@ -167,14 +168,41 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
       }
       const spot = spots.sort((a,b) => overlap(a)-overlap(b))[0];
       used.push(spot);
-      signs.set(button, spot);
-      button.style.left = (spot.x+w/2)/3.2 + "%";
-      button.style.top = (spot.y+h/2)/2 + "%";
-      button.onclick = () => go(g.cell);
-      button.onpointerenter = () => point(g.cell);
+      return spot;
+    }
+    function sign(button: HTMLButtonElement, spot: typeof used[number], cell: number) {
+      button.type = "button";
+      button.style.left = (spot.x+spot.w/2)/3.2 + "%";
+      button.style.top = (spot.y+spot.h/2)/2 + "%";
+      button.onclick = () => go(cell);
+      button.onpointerenter = () => point(cell);
       button.onpointerleave = () => point();
       return button;
-    }));
+    }
+    const focus = document.activeElement instanceof HTMLButtonElement && el("gates").contains(document.activeElement) ? document.activeElement.value : undefined;
+    const estates = map.gates.filter(g => castleAt(g) || ownerOf(g)).map(g => {
+      const button = document.createElement("button"), lord = castleAt(g), owner = state.households.find(h => h.id === lord?.id) ?? (lord ? undefined : ownerOf(g));
+      button.value = g.household;
+      button.textContent = lord ? lord.id === state.lord.id ? "Castle" : lord.seat.replace(/ Castle$/, "") + " C." : owner!.name;
+      button.setAttribute("aria-label", "Walk to " + gateName(g));
+      button.style.setProperty("--sash", owner ? colours[owner.look] : "#ffefba");
+      const w = 11 + button.textContent.length*4.5, h = 10;
+      const spot = clear(w, h, [[g.x, g.y-14], [g.x+w/2+10,g.y], [g.x-w/2-10,g.y], [g.x,g.y+23]]);
+      signs.set(button, spot);
+      return sign(button, spot, g.cell);
+    });
+    // (after the names, which have to stay legible)
+    const fights = marks.map(mark => {
+      const button = document.createElement("button"), cell = cellOfMark(mark), { x, y } = "gate" in mark.at ? map.gates.find(g => g.cell === cell)! : center(cell);
+      button.value = "fight " + mark.action;
+      button.className = mark.duel ? "fight duel" : "fight";
+      button.textContent = "⚔";
+      button.title = mark.name;
+      button.setAttribute("aria-label", "Walk to: " + mark.name);
+      return sign(button, clear(13, 12, [[x+15, y-9], [x-15, y-9], [x+15, y+9], [x-15, y+9], [x, y-19], [x, y+19]]), cell);
+    });
+    el("gates").replaceChildren(...estates, ...fights);
+    if (focus) el("gates").querySelector<HTMLButtonElement>(`[value="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
 
   function corners(p: Point, w: number, h: number, colour: string) {
@@ -501,10 +529,11 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
       caption();
       draw();
     },
-    update(s: CampaignView, enabled: boolean) {
+    update(s: CampaignView, enabled: boolean, fights: Mark[]) {
       if (!map) return;
       const last = state, previous = mine, before = nearby().map(h => h.id);
       state = s;
+      marks = fights;
       mine = s.households.find(h => h.id === s.own?.household);
       active = enabled;
       // (a walk home set while the clock is paused waits for it)
@@ -545,6 +574,8 @@ export function overworld(send: (m: CampaignMessage) => void, enter: () => void,
       if (nearby().some(h => !before.includes(h.id))) stop();
       // (so does whoever stands in his way)
       if (s.own?.met && (!last?.own?.met || previous?.cell !== mine?.cell)) stop();
+      // (and a fight he has reached, about which he is asked)
+      if ((s.own?.joins && !last?.own?.joins) || (s.own?.asked && !last?.own?.asked)) stop();
       portrait.hidden = !mine;
       if (mine) portrait.getContext("2d")!.drawImage(art.portraits[mine.look], 0, 0);
       el("company").replaceChildren(...nearby().map(h => {

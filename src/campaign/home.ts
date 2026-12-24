@@ -2,7 +2,7 @@
 import "./home.css";
 import { windows as art, roadside, brides } from "./windows.ts";
 import { joinEncounter } from "./client.ts";
-import { overworld, type Scene } from "./overworld.ts";
+import { overworld, type Mark, type Scene } from "./overworld.ts";
 import type { EncounterState } from "./protocol.ts";
 import { allocate, balanced, campaignFightPath, campaignPath, foes, sameOrder, speeds, tasks, type Action, type Effort, type AffairView, type CampaignMessage, type CampaignReply, type CampaignView, type Foe, type HouseholdView, type Introduction, type Kin, type News, type Order, type Person, type Quest, type Skills, type Stand, errandOf } from "./world.ts";
 
@@ -59,7 +59,7 @@ const stored = {
 
 export function joinCampaign(params: URLSearchParams, fail: (reason: string) => void, code?: string) {
   let state: CampaignView | undefined, socket: WebSocket, connected = false, leaving = false, attempts = 0, returning = false, secret: string | null = null;
-  let name = params.get("campaign") ?? "", deadline: number | undefined;
+  let name = params.get("campaign") ?? "", deadline: number | undefined, answerBy: number | undefined;
   const page = document.getElementById("campaign")!, player = el("player") as HTMLInputElement;
   const send = (message: CampaignMessage) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); };
   const field = overworld(send, () => {
@@ -157,6 +157,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       el("production").textContent = !estate.home ? "No production until you return home." :
         full ? "All three tasks have reached their limits." :
         idle ? idle + "% idle. Balance to reassign effort." :
+        own.busy ? "No work gets done until your fight is over." :
         !clock.running ? "Work resumes with the campaign clock." : "Divide 100% among the three tasks.";
       el("decrees").hidden = !estate.home;
       el("decrees").textContent = estate.decreeUsed ? "Land or taxes · Available next season" : "Land or taxes · Once per season";
@@ -167,22 +168,24 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   function updateTime() {
     const { clock, own, over } = state!;
     if (!clock || over) return;
-    const { running, speed, elapsed } = clock;
+    const { running, speed, pace, elapsed } = clock;
     const left = running && deadline !== undefined ? Math.max(0, deadline - Date.now()) : 0;
-    const delta = running ? Math.max(0, clock.season - elapsed - left * speed) : 0;
+    const delta = running ? Math.max(0, clock.season - elapsed - left * pace) : 0;
     season.max = clock.season;
     season.value = elapsed + delta;
-    const time = running ? Math.ceil(left / 1000) + "s left" : "Paused";
+    // (nobody loses time to somebody else's fight)
+    const time = running ? Math.ceil(left / 1000) + "s left" + (pace < speed ? " · " + pace + "× while anyone fights" : "") : clock.held ? "Season held" : "Paused";
     if (el("time").textContent !== time) el("time").textContent = time;
     const estate = own?.estate;
     if (!estate) return;
+    const worked = own.busy ? 0 : delta;
     for (const { task, input, percent, bar, detail } of sliders) {
       const share = (draft ?? estate.effort)[task], gain = estate.yields[task];
       if (input.valueAsNumber !== share) input.valueAsNumber = share;
       if (percent.value !== share + "%") percent.value = input.ariaValueText = share + "%";
       // (the bar fills over a season at 100%; what it holds at the season's end is paid out in proportion)
       bar.max = clock.season * 100;
-      const done = estate.progress[task] + (estate.home && gain ? delta * estate.effort[task] : 0);
+      const done = estate.progress[task] + (estate.home && gain ? worked * estate.effort[task] : 0);
       bar.value = Math.min(bar.max, done);
       const rest = estate.home && gain ? (clock.season - elapsed - delta) * share : 0;
       const expected = gain ? Math.min(gain, Math.floor(gain * (done + rest) / bar.max + 1e-9)) : 0;
@@ -213,7 +216,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     if (murder) rows.push({ order: murder.order, label: "Assassinate Lord " + state!.lord.name, detail: "your life, even if you flee. If he dies, his first samurai succeeds him: " + changes(murder.change) });
     if (home) for (const action of ["give", "rents"] as const) {
       const o = option({ action });
-      const blocked = state!.clock?.speed && !state!.clock.running;
+      const blocked = own!.busy || (state!.clock?.speed && !state!.clock.running);
       const reason = own!.estate?.decreeUsed || own!.travelled ? "next season" : own!.order ? "order pending" :
         blocked ? "unavailable now" : closed[action];
       rows.push({ order: { action }, label: labels[action], detail: o ? changes(o.change) : reason });
@@ -304,7 +307,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   el("decline").onclick = () => agree(false);
 
   const face = (fight: boolean) => {
-    const met = state?.own?.met;
+    const met = state?.own?.met ?? state?.own?.joins;
     if (!met) return;
     // (he is going nowhere until the host has answered)
     field.cancel();
@@ -438,7 +441,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       case "released": return n.player + " has given up his house, which is the house of " + house(n.household).name + " again.";
       case "ended": return n.house + " " + n.who + " died without an heir, and the house of " + n.house + " died with him. " + n.player + "’s game is over. The house of " + house(n.household).name + " takes its place.";
       case "kicked": return n.player + " was kicked from his house, which is the house of " + house(n.household).name + " again. The AI decides for it now.";
-      case "covered": return n.bargain ? "You gave no answer in time, and your steward sent your visitor away." : n.war ? "You did not choose a side in time, and your men stayed at home." : n.insult ? "You did not answer the insult in time. Your steward did." : "You did not decide in time. Your steward did.";
+      case "covered": return n.bargain ? "You gave no answer in time, and your steward sent your visitor away." : n.war ? "You did not choose a side in time, and stayed out of it." : n.insult ? "You did not answer the insult in time. Your steward did." : "You did not decide in time. Your steward did.";
       case "ill": return (n.daimyo ? "The daimyo" : who) + " has fallen ill.";
       case "worse": return (n.daimyo ? "The daimyo" : who) + " is getting worse.";
       case "died": return (n.daimyo ? "The daimyo" : who) + " has died.";
@@ -644,6 +647,10 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     if (met) return { window: roadside + foes.indexOf(met.foe), text: meetings[met.foe][0], choice: true };
     if (own?.insulted) return { window: art.blade, text: el("insulted").textContent!, choice: true };
     if (own?.bargain) return { window: art.audience, text: el("proposal").textContent!, choice: true };
+    if (own?.joins) {
+      const { foe, quest, beset } = state!.encounter!;
+      return { window: quest ? requests[quest] : beset !== undefined ? art.invasion : roadside + foes.indexOf(foe), text: arrival(state!.encounter!), choice: true };
+    }
     if (own?.asked && state!.war) {
       const window = state!.war.kind === "raid" ? art.siege : state!.war.kind === "usurpation" ? art.assault : art.night;
       return { window, text: el("risen").textContent!, choice: true };
@@ -653,22 +660,54 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
   const changes = (change: Partial<Skills>) =>
     skills.flatMap(([s]) => change[s] ? [skillNames[s] + " " + (change[s]! > 0 ? "+" : "−") + Math.abs(change[s]!)] : []).join(", ");
 
+  /** What somebody finds who comes to another's fight with strangers. */
+  function arrival({ people, quest, beset, foe }: NonNullable<AffairView["encounter"]>): string {
+    const names = people.map(master).join(" and ");
+    return beset !== undefined ? names + (people.length > 1 ? " are" : " is") + " fighting " + beset + " invaders before " + master(people[0]) + "’s " + (state!.households.find(h => h.id === people[0])?.castle ? "castle" : "estate")
+      : names + (people.length > 1 ? " are" : " is") + " fighting here" + (quest ? " to " + quests[quest][1].toLowerCase() + ", as the lord asked" : ", against " + meetings[foe][2]);
+  }
+  /** Every fight on this map, and what it is called there. Nobody else can enter a duel. */
+  function marks(): Mark[] {
+    return [state!, ...state!.elsewhere].flatMap(({ at, challenge, war, encounter }) => {
+      const affair = challenge ?? war ?? encounter;
+      if (!at || !affair || affair.stage === "answer" || (encounter && encounter.stage === "choose")) return [];
+      const duel = affair.stage === "duel", name = challenge ? "Duel of " + master(challenge.challenger) + " and " + master(challenge.target)
+        : encounter ? (encounter.beset !== undefined ? "Defence of " : (duel ? "Duel" : "Fight") + " of ") + encounter.people.map(master).join(" and ") + (encounter.quest ? ", for the lord" : encounter.beset !== undefined ? " against invaders" : " with " + meetings[encounter.foe][2])
+        : war!.kind === "raid" || war!.kind === "usurpation" ? (war!.aggressor ? master(war!.aggressor) + "’s attack on " : "Attack on ") + master(war!.target) : "Something stirs at the house of " + master(war!.target);
+      return [{ action: affair.action, at, name, duel }];
+    });
+  }
+  /** Why he cannot join the fight that he has come to. */
+  const barred = () => state!.own?.barred && " " + { men: "Only men can help here, and you came without yours. Set out from home at the head of your troops.",
+    full: "There is no room for another sword in there.", spent: "You have had all the fights on the road that a season has time for." }[state!.own.barred.why];
+  /** What the season waits for, if it cannot end. */
+  function holding(): string {
+    const held = state!.clock?.held;
+    if (!held) return "";
+    if (!held.target) return "The season ends when the fights under way do, for a reign ends with it.";
+    const whom = held.target === state!.own?.household ? "you" : master(held.target);
+    if (!held.mine) return "The season cannot end before " + (whom === "you" ? "your fight does: somebody comes to your house next." : whom + "’s fight does.");
+    const deed = { raid: "raid on ", assassinate: "murder of ", kidnap: "visit by night to ", rescue: "rescue from ", usurp: "attack on " }[held.mine.action as string] ?? "attack on ";
+    return whom + " is in another fight. Your " + deed + (deed === "attack on " ? "him" : "his house") + " waits until he can defend himself, and the season waits with you.";
+  }
+
   function status(): string {
     const { households, own, over, victor } = state!;
     if (!connected) return "Reconnecting…";
     if (over && victor && state!.tier === 1) return (victor === own?.household ? "You have" : family(households.find(h => h.id === victor)!) + " has") + " taken Lord " + lordOf(victor).name + "’s place. These are the final ranks.";
     if (over && state!.tier === 2) return "The daimyo is dead, and " + (victor === own?.household ? "you take" : family(households.find(h => h.id === victor)!) + " takes") + " his place. These are the final ranks.";
     if (over) return "The reign of Lord " + state!.lord.name + " is over. These are his samurai’s final ranks.";
-    const left = deadline === undefined ? "" : " " + Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) + " s";
-    if (state!.challenge || state!.war || state!.bargain) return progress(state!, left, own ? " You can plan the next season." : "");
-    if (state!.encounter) return progress(state!, left);
+    const left = answerBy === undefined ? "" : " " + Math.max(0, Math.ceil((answerBy - Date.now()) / 1000)) + " s";
+    if (state!.challenge || state!.war || state!.bargain || state!.encounter) return progress(state!, left) + (barred() ?? "");
+    if (state!.clock?.held?.mine) return holding();
     if (!own) return state!.clock?.running ? "The campaign is in progress." : "The campaign is paused.";
     if (!state!.clock?.speed) return "Campaign paused for everyone. Choose a speed to resume.";
+    if (own.order && own.delayed) return (own.delayed === own.household ? "You were" : master(own.delayed) + " is") + " in a fight, so your order waits for this season’s end. Select it again to cancel.";
     if (own.order) return "Order set for season’s end. Select it again to cancel.";
     return own.estate?.home ? "Leaving home pauses estate work." : "Away from home · Estate production stopped.";
   }
   /** How far an affair is. `left`: the time for what it waits for, of his own only. */
-  function progress({ challenge, war, bargain, encounter }: AffairView, left = "", plan = ""): string {
+  function progress({ challenge, war, bargain, encounter }: AffairView, left = ""): string {
     if (encounter?.beset !== undefined) {
       const { households, own } = state!, [master] = encounter.people, mine = encounter.people.includes(own?.household ?? ""), name = (id: string) => family(households.find(h => h.id === id)!);
       const where = master === own?.household ? "your estate" : "the estate of " + name(master);
@@ -688,8 +727,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     }
     if (bargain) {
       const { households, own } = state!, target = family(households.find(h => h.id === bargain.target)!);
-      return own?.bargain && left ? "You have a visitor who wants an answer:" + left : bargain.aggressor === own?.household ? target + " considers your offer" + (left ? ":" + left : "") + "." + plan
-        : target + " is speaking with a visitor in private." + plan;
+      return own?.bargain && left ? "You have a visitor who wants an answer:" + left : bargain.aggressor === own?.household ? target + " considers your offer" + (left ? ":" + left : "") + "."
+        : target + " is speaking with a visitor in private.";
     }
     const { households, own, lords } = state!, fights = !!own?.fight && own.fight.split(".")[0] === String((war ?? challenge!).action);
     const waits = (war ?? challenge!).queued ? " The host is busy with other fights, and this one comes next." : "";
@@ -699,22 +738,22 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         const house = target === own?.household ? "your house" : (lords.some(l => l.id === target) ? "the castle of " : "the house of ") + master(target);
         if (left && own?.asked) return "You are awake in " + house + ", and you are not the only one:" + left;
         if (fights) return "Your fight is under way.";
-        return (own && leader === own.household ? "You are in " + house + (stage === "choose" ? ", waiting until all is quiet:" + left : "") : "Something is stirring at night in " + house) + "." + waits + plan;
+        return (own && leader === own.household ? "You are in " + house + (stage === "choose" ? ", waiting until all is quiet:" + left : "") : "Something is stirring at night in " + house) + "." + waits;
       }
       const who = leader === own?.household ? "You" : family(households.find(h => h.id === leader)!);
       const raided = war.kind === "raid" ? households.find(h => h.id === target) : undefined, where = !raided ? target === own?.household ? "your castle" : target === state!.lord.id ? "the lord’s castle" : lords.find(l => l.id === target)!.seat : (target === own?.household ? "your " : "the ") + (raided.castle ? "castle" : "estate") + (target === own?.household ? "" : " of " + family(raided));
       if (left && own?.asked) return who + " marches on " + where + ". Your side:" + left;
-      if (stage === "choose") return (who === "You" ? "You march" : who + " marches") + " on " + where + ". The others are choosing their sides" + (left ? ":" + left : "") + "." + plan;
+      if (stage === "choose") return (who === "You" ? "You march" : who + " marches") + " on " + where + ". Whoever is there is choosing a side" + (left ? ":" + left : "") + ".";
       if (fights) return "Your fight is under way.";
       return { battle: "The armies are fighting before " + where + ".", melee: who + (who === "You" ? " are" : " is") + " in the castle, looking for the lord.",
-        duel: who + (who === "You" ? " are" : " is") + " fighting a duel with the lord." }[stage] + waits + plan;
+        duel: who + (who === "You" ? " are" : " is") + " fighting a duel with the lord." }[stage] + waits;
     }
     if (challenge) {
       const [challenger, target] = [challenge.challenger, challenge.target].map(id => households.find(h => h.id === id)!);
       if (left && own?.insulted) return family(challenger) + " has insulted you. Your answer:" + left;
-      if (challenge.stage === "answer") return family(target) + " has been insulted by " + (challenger.id === own?.household ? "you" : family(challenger)) + " and has to answer" + (left ? ":" + left : "") + "." + plan;
+      if (challenge.stage === "answer") return family(target) + " has been insulted by " + (challenger.id === own?.household ? "you" : family(challenger)) + " and has to answer" + (left ? ":" + left : "") + ".";
       if (fights) return "Your duel is being fought.";
-      return family(challenger) + " and " + family(target) + " are fighting a duel." + waits + plan;
+      return family(challenger) + " and " + family(target) + " are fighting a duel." + waits;
     }
     return "";
   }
@@ -803,17 +842,18 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
     const location = (h: HouseholdView) => lords.find(l => l.id === h.host)?.seat ?? (      !page.classList.contains("mapped") ? h.at : households.find(other => other.id === h.host)!.name + " estate");
     page.hidden = !!bout;
     // (a fight, or a question with a deadline, must not wait behind somebody's profile)
-    const pressed = !!own && !!(own.insulted || own.bargain || own.met || own.asked);
+    const pressed = !!own && !!(own.insulted || own.bargain || own.met || own.asked || own.joins);
     if (dialog.open && (bout || (pressed && !pressing))) dialog.close();
     pressing = pressed;
     if (dialog.open) showProfile();
-    field.update(state!, connected && !bout);
+    field.update(state!, connected && !bout, state!.over ? [] : marks());
     document.title = (mine ? family(mine) + " · " : "") + "OpenSamurai campaign";
     el("title").textContent = here + " Province";
     el("date").textContent = "Year " + year + ", season " + turn + " of " + turns + (mine?.castle ? " · lord of " : " · under Lord " + lord.name + " of ") + lord.seat;
     el("status").textContent = status();
     showClock();
-    el("elsewhere").textContent = state!.over ? "" : state!.elsewhere.map(a => "Meanwhile: " + progress(a)).join(" ");
+    const busy = state!.challenge || state!.war || state!.bargain || state!.encounter;
+    el("elsewhere").textContent = state!.over ? "" : [state!.clock?.held?.mine && !busy ? "" : holding(), ...state!.elsewhere.map(a => "Meanwhile: " + progress(a))].filter(Boolean).join(" ");
     el("own").hidden = el("turn").hidden = el("release").hidden = !own;
     el("claim").hidden = !!own || state!.over;
     if (own && mine) {
@@ -863,9 +903,19 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         el("decline").querySelector("small")!.textContent = !threat ? "your " + one + " stays with him" : mine.host === mine.id ? "you meet him yourself" : "you are away, and direct your guards";
         if (pressed) el("bargain").scrollIntoView({ block: "nearest" });
       }
-      const { met } = own, stopped = met && el("met").hidden;
-      el("met").hidden = !met;
-      if (met) {
+      const { met, joins } = own, stopped = (met || joins) && el("met").hidden;
+      el("met").hidden = !met && !joins;
+      if (joins) {
+        const { foe, stage, quest, beset } = state!.encounter!, men = joins.men + (joins.men === 1 ? " man" : " men");
+        el("strangers").textContent = arrival(state!.encounter!);
+        el("danger").textContent = stage === "battle"
+          ? "Your " + men + " march onto the field from the edge, and you give orders to the whole army beside whoever leads it. Men who fall are lost whatever the outcome."
+          : "You come in from the edge and fight beside him with your own hands. The second wound kills. If you fall, " + successor() + ". If you flee, you lose honor and " + stakes.lesson + " swordsmanship.";
+        el("fight").firstChild!.textContent = stage === "battle" ? "Bring your men to his help" : "Fight beside him";
+        el("fight").querySelector("small")!.textContent = [beset !== undefined ? "Honor +" + joins.gain + (joins.owed ? ", and he owes you up to " + joins.owed : "") : "if you win: " + [joins.gain && "Honor +" + joins.gain, stage === "melee" && "Swordsmanship +" + stakes.lesson * (!quest && foe === "pirates" ? 2 : 1)].filter(Boolean).join(", ")].join("") || "for the honor of it";
+        el("pass").firstChild!.textContent = "Stay out of it";
+        el("pass").querySelector("small")!.textContent = "it costs you nothing";
+      } else if (met) {
         const [title, deed, name] = meetings[met.foe], by = met.by && family(households.find(h => h.id === met.by)!), helper = met.helper && family(households.find(h => h.id === met.helper)!);
         const duel = met.foe === "swordsman" || met.foe === "monk" || met.foe === "brothers";
         el("strangers").textContent = by ? by + " faces " + name + " and asks for your help" : title;
@@ -878,8 +928,8 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         el("fight").querySelector("small")!.textContent = "if you win: " + (met.gain ? "Honor +" + met.gain + ", " : "") + "Swordsmanship +" + stakes.lesson * (met.foe === "brothers" ? 3 : met.foe === "pirates" ? 2 : 1);
         el("pass").firstChild!.textContent = by ? "Leave him to it" : "Go on your way";
         el("pass").querySelector("small")!.textContent = "it costs you nothing";
-        if (stopped) el("met").scrollIntoView({ block: "nearest" });
       }
+      if (stopped) el("met").scrollIntoView({ block: "nearest" });
       const { asked } = own, rising = state!.war, called = asked && el("rising").hidden;
       el("rising").hidden = !asked;
       if (asked && rising) {
@@ -890,10 +940,11 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         const lend = (leads: boolean) => "lend " + men + (leads ? " and lead the whole army, if no other player does. " : ". ");
         const label = (id: string, text: string) => { el("stand-" + id).firstChild!.textContent = text; };
         el("risen").textContent = victim ? by + (rising.kind === "kidnap" ? " has come to carry off one of " + victim + "’s family" : rising.kind === "rescue" ? " has come for a hostage in " + victim + "’s house" : " has come to murder " + victim) : by + " marches on " + (raided ? family(raided) + (raided.castle ? "’s castle" : "’s estate") : "Lord " + lords.find(l => l.id === rising.target)!.name + "’s castle");
-        label("away", murder ? "See nothing" : "Stay at home");
+        const { late, sides } = asked, army = rising.stage === "choose" || rising.stage === "battle";
+        label("away", murder ? "See nothing" : "Stay out of it");
         label("assault", murder ? "Go in with him" : raided ? "Join the raid" : "Join the assault");
         label("defense", murder ? "Rouse the guards" : raided ? "Defend " + family(raided) : "Defend the lord with his guards");
-        el("stand-person").hidden = rising.kind !== "usurpation";
+        for (const side of ["assault", "defense", "person"] as const) el("stand-" + side).hidden = !sides.includes(side);
         const small = (id: string, text: string) => { el("stand-" + id).querySelector("small")!.textContent = text; };
         if (victim && rising.kind !== "murder") {
           el("sides").textContent = "You are staying in the same house, and nobody elsewhere will be told. Whoever falls in there is dead. Whoever gives himself up is let go for some of his land. " + by + " does not learn your choice before it is made.";
@@ -911,9 +962,23 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
         } else el("sides").textContent = "A battle, the way to the lord, then a duel with him. If " + by + " wins, the castle is his" + (state!.tier === 1 ? ". A player who becomes lord takes the other players up with him" : "") + ". " +
           "A player who defends the lord leads his army, and meets " + by + " in the castle if no ally goes in there too. " +
           "Men who fall are lost whatever the outcome. Nobody learns your choice before all have chosen.";
-        if (!raided && !murder) small("assault", "lend " + men + " and enter the castle, in danger of your life. " + by + " will owe you for them. If it fails: Honor −" + asked.shame);
-        if (!raided && !murder) small("defense", "lend " + men + ". In the castle you direct the guards, in no danger yourself. If the lord lives: Honor +" + asked.reward);
-        if (!raided && !murder) small("person", "lend " + men + ". In the castle you stand in the way with your own sword, in danger of your life. If the lord lives: Honor +" + asked.reward);
+        if (late) {
+          // (it is under way already, and he comes into it as it stands)
+          el("risen").textContent = victim ? el("risen").textContent + ", and is in there now" : army ? "The battle for " + (raided ? family(raided) + (raided.castle ? "’s castle" : "’s estate") : "Lord " + lords.find(l => l.id === rising.target)!.name + "’s castle") + " is being fought here. " + by + " attacks"
+            : by + " has fought his way into Lord " + lords.find(l => l.id === rising.target)!.name + "’s castle";
+          const field = "your " + men + " march onto the field from this side’s edge, and you give orders to the whole army beside whoever leads it. ";
+          if (army) el("sides").textContent = "The battle is under way. Men who fall are lost whatever the outcome, and whoever leads an army off the field loses " + asked.shame + " honor. Whomever you help will owe you a debt of " + asked.owed + " for your men.";
+          else if (!victim) el("sides").textContent = "The fight is under way, and there is room for one more. If " + by + " wins, and the duel after it, the castle is his.";
+          if (army) small("assault", field + (raided ? "" : "You can enter the castle after it, in danger of your life. If it fails: Honor −" + asked.shame));
+          if (army) small("defense", field + (raided ? "Honor +" : "If the lord lives: Honor +") + asked.reward);
+          if (army && !raided) small("person", field + "In the castle after it you stand in the way with your own sword. If the lord lives: Honor +" + asked.reward);
+          if (!army && !victim) small("assault", "go in after him and fight beside him, in danger of your life. If it fails: Honor −" + asked.shame);
+          if (!army && !victim) small("defense", "direct the guards against him, in no danger yourself. If the lord lives: Honor +" + asked.reward);
+          if (!army && !victim) small("person", "stand in his way with your own sword, in danger of your life. If the lord lives: Honor +" + asked.reward);
+        }
+        if (!late && !raided && !murder) small("assault", "lend " + men + " and enter the castle, in danger of your life. " + by + " will owe you for them. If it fails: Honor −" + asked.shame);
+        if (!late && !raided && !murder) small("defense", "lend " + men + ". In the castle you direct the guards, in no danger yourself. If the lord lives: Honor +" + asked.reward);
+        if (!late && !raided && !murder) small("person", "lend " + men + ". In the castle you stand in the way with your own sword, in danger of your life. If the lord lives: Honor +" + asked.reward);
         small("away", "it is not your fight");
         if (called) el("rising").scrollIntoView({ block: "nearest" });
       }
@@ -1050,6 +1115,7 @@ export function joinCampaign(params: URLSearchParams, fail: (reason: string) => 
       if (!state) player.value = name;
       state = reply;
       deadline = reply.remaining === null ? undefined : Date.now() + reply.remaining;
+      answerBy = reply.answer === null ? undefined : Date.now() + reply.answer;
       const credential = !reply.own && !returning && name ? secret ?? stored.get(keyOf(reply.world, name)) : null;
       if (credential) {
         returning = true;

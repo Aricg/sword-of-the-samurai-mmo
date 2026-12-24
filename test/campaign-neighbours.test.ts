@@ -8,7 +8,7 @@ import { WebSocket } from "ws";
 import { campaignRoom } from "../scripts/campaign/campaign-room.ts";
 import { provinceMaps } from "../scripts/campaign/map.ts";
 import { openStore } from "../scripts/campaign/save.ts";
-import { answer, claim, createWorld, due, gateOf, nextFight, offered, order, peers, position, release, resolve, settle, stand, unasked, view, walk, warOf } from "../scripts/campaign/world.ts";
+import { answer, claim, createWorld, gateOf, nextFight, offered, order, peers, position, release, resolve, settle, stand, unasked, view, walk, warOf } from "../scripts/campaign/world.ts";
 import { near, route, seatOf, type ProvinceMap } from "../src/campaign/travel.ts";
 import type { CampaignReply, CampaignView, Order, World } from "../src/campaign/world.ts";
 
@@ -87,11 +87,12 @@ test("in a raid on a neighbour, players may help whoever they like, and the AI i
   const { world } = campaign(6);
   round(world, { "house-1": { action: "visit", target: "house-5" } });
   head(world, "house-1").travelMode = "troops";
+  for (const [h, travelMode] of [["house-3", "troops"], ["house-4", "alone"]] as const) Object.assign(head(world, h), { at: "estate-5", travelMode });
   round(world, { "house-1": { action: "raid", target: "house-5" } });
   const war = warOf(world)!;
-  assert.deepEqual([war.target, unasked(world)], ["house-5", ["house-2", "house-3", "house-4", "house-6"]]);
-  for (const h of ["house-2", "house-3"]) stand(world, h, "away");
+  assert.deepEqual([war.target, unasked(world)], ["house-5", ["house-3", "house-6"]], "house-2 is at home, and house-4 came without his men");
   stand(world, "house-4", "defense");
+  stand(world, "house-3", "defense");
   stand(world, "house-6", "assault");
   assert.equal(warOf(world)!.stage, "battle");
 });
@@ -103,8 +104,7 @@ test("a neighbour takes his own lord's place, and the best three of the other pl
   round(world, { "house-5": { action: "visit", target: "lord-2" } });
   head(world, "house-5").travelMode = "troops";
   round(world, { "house-5": { action: "usurp" } });
-  assert.deepEqual([warOf(world)!.target, unasked(world), due(world)], ["lord-2", all.slice(0, 4), false]);
-  for (const h of unasked(world)) stand(world, h, "away");
+  assert.deepEqual([warOf(world)!.target, warOf(world)!.stage, world.resolving], ["lord-2", "battle", undefined], "nobody came to help");
   while (warOf(world)) {
     const request = nextFight(world, () => false);
     if (request.setup.kind === "battle") assert.ok(request.setup.forces.some(f => f.owner === "lord-2" && f.troops === 122));

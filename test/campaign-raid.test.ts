@@ -31,6 +31,8 @@ function raiding(raider: string, target: string, players = houses) {
   all({ action: "raid", target });
   return { world, ids };
 }
+/** They are at his house already, at the head of their men. */
+const come = (world: World, target: string, ...helpers: string[]) => { for (const h of helpers) Object.assign(head(world, h), { at: head(world, target).at, travelMode: "troops" }); };
 function ended(r: EncounterRequest, winner: string | null, fates: Record<string, Fate> = {}, lost = 10): EncounterResult {
   assert.ok(r.setup.kind === "battle");
   return { ...r, kind: "battle", winner, participants: r.participants.map(({ household, character }) => ({ household, character, fate: fates[household] ?? "survived", wounds: 0 })),
@@ -43,10 +45,11 @@ const debt = (w: World, debtor: string, creditor: string) => w.ties.find(t => t.
 for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a raid by " + a + " on " + t + ", with help on both sides", () => {
   const { world, ids } = raiding(a, t);
   world.ties.push({ from: t, to: a, debt: 3, favor: 0 });
+  come(world, t, "house-3", "house-4");
   resolve(world);
   const seen = (h: string) => view(world, ids[h], () => true, nobody, 1);
   assert.deepEqual([warOf(world)!.target, unasked(world), seen(t).own!.asked], [t, ["house-3", "house-4"], undefined]);
-  assert.deepEqual(seen("house-3").own!.asked, { men: 30, reward: 4, shame: 32, owed: 15 });
+  assert.deepEqual(seen("house-3").own!.asked, { men: 60, reward: 4, shame: 32, owed: 30, sides: ["assault", "defense"] });
   for (const h of [a, t]) assert.match(release(structuredClone(world), ids[h]) as string, /fighting/);
   stand(world, "house-3", "assault");
   assert.deepEqual(seen("house-4").war!.stands, {});
@@ -55,16 +58,15 @@ for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a r
   plan(again); // (throws if the program cannot play it)
   assert.deepEqual([first.encounter, first.attempt, again.attempt, again.seed], ["raid", 0, 1, first.seed]);
   assert.deepEqual(parts(first), [[a, "assault", "commander", "human"], ["house-3", "assault", "ally", "human"], [t, "defense", "commander", "human"], ["house-4", "defense", "ally", "human"]]);
-  assert.ok(first.setup.kind === "battle" && first.setup.forces.map(f => f.owner + " " + f.troops).join() === [a + " 60", t + " 60", "house-3 30", "house-4 30"].join());
+  assert.ok(first.setup.kind === "battle" && first.setup.forces.map(f => f.owner + " " + f.troops).join() === [a + " 60", t + " 60", "house-3 60", "house-4 60"].join());
   assert.ok(!settle(copy, ended(first, "assault")), "a superseded attempt");
 
   const result = ended(nextFight(world, nobody), "assault");
   assert.ok(!settle(world, { ...result, encounter: "usurpation" }) && settle(world, result) && !settle(world, result), "once only");
   const expected: Record<string, number[]> = { [a]: [60 - 16 - 12, 50, 64], [t]: [60, 50, 56], "house-3": [60, 50, 60], "house-4": [64, 50, 60] };
   assert.deepEqual(after(world), houses.map(h => expected[h]));
-  assert.deepEqual([debt(world, a, t), debt(world, a, "house-3"), debt(world, t, "house-4")], [0, 15, 15]);
+  assert.deepEqual([debt(world, a, t), debt(world, a, "house-3"), debt(world, t, "house-4")], [0, 30, 30]);
   assert.ok(!warOf(world) && !world.over && head(world, a).at !== head(world, t).at, "he is sent home");
-  resolve(world);
   assert.equal(world.round, 2);
   assert.deepEqual(world.news.filter(n => ["raided", "sided", "fought"].includes(n.kind)).map(n => [n.kind, n.household]), [["raided", a], ["sided", "house-3"], ["sided", "house-4"], ["fought", a]]);
 });
@@ -72,6 +74,7 @@ for (const [a, t] of [["house-1", "house-2"], ["house-2", "house-1"]]) test("a r
 test("whoever leads his army off the field is disgraced, and nobody else", () => {
   for (const [side, fate] of [["assault", "withdrew"], ["defense", "surrendered"]] as const) {
     const { world } = raiding("house-1", "house-2");
+    come(world, "house-2", "house-3", "house-4");
     resolve(world);
     stand(world, "house-3", side);
     stand(world, "house-4", "away");
@@ -84,6 +87,7 @@ test("whoever leads his army off the field is disgraced, and nobody else", () =>
 
 test("a player who helps an AI's household leads its army, on either side", () => {
   const { world } = raiding("house-1", "house-2", ["house-3", "house-4"]);
+  come(world, "house-2", "house-3", "house-4");
   resolve(world);
   stand(world, "house-3", "assault");
   stand(world, "house-4", "defense");
@@ -96,7 +100,6 @@ test("a player who helps an AI's household leads its army, on either side", () =
   // Nobody's help: RP's dice, with the same accounts.
   const alone = raiding("house-1", "house-2", ["house-3"]).world;
   resolve(alone);
-  stand(alone, "house-3", "away");
   assert.ok(!warOf(alone) && alone.news.some(n => n.kind === "fought") && head(alone, "house-1").honor === 44);
 });
 
@@ -109,6 +112,7 @@ test("any player may join a raid between the next lord's AI samurai, on either s
   round({ action: "visit", target: "house-7" });
   head(world, "house-6").travelMode = "troops";
   assert.ok(open(world, "house-6", { action: "raid", target: "house-7" }));
+  come(world, "house-7", "house-1");
   round({ action: "raid", target: "house-7" });
   assert.deepEqual([warOf(world)?.aggressor, warOf(world)?.target], ["house-6", "house-7"]);
   // (house-1 serves another lord, and nobody in the raid is a player)
@@ -128,8 +132,6 @@ test("nobody at home, nobody to fight, and bad orders", () => {
   assert.ok(!open(world, "house-1", { action: "raid", target: "house-2" }) && !open(world, "house-3", { action: "raid", target: "house-2" }), "a guest is not raided");
   const other = raiding("house-1", "house-2").world;
   resolve(other);
-  stand(other, "house-3", "away");
-  stand(other, "house-4", "away");
   callOff(other);
   assert.ok(!warOf(other) && head(other, "house-1").at === "estate-1" && head(other, "house-1").honor === 60);
   assert.ok(!validCampaignMessage({ type: "order", round: 0, order: { action: "raid" } }) && validCampaignMessage({ type: "order", round: 0, order: { action: "raid", target: "house-2" } }));

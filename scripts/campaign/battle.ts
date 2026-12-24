@@ -25,6 +25,7 @@ export async function openBattle({ seed, attacker, castle, rank, sizes, generals
   const ready = [...ai], withdrew = [false, false];
   const started = [engine._skirmish_men(0), engine._skirmish_men(1)];
   let quiet = 0, men = started[0] + started[1];
+  const coming: { role: number; size: number }[] = [];
   let live = false, standing: BattleEnd["standing"] | undefined;
 
   return {
@@ -54,12 +55,23 @@ export async function openBattle({ seed, attacker, castle, rank, sizes, generals
       ai[role] = ready[role] = true;
       models[role].takeOver(role === attacker);
     },
+    /** A player goes on for the AI. */
+    lead(role: number) {
+      ai[role] = false;
+      models[role].handBack();
+    },
+    /** More men for one of them, a strength of 1 to 128: they march on from their army's edge with the next step. */
+    reinforce(role: number, size: number) {
+      coming.push({ role, size });
+    },
     /** One step, once both are ready. Tells whether the battle is over. */
     step() {
       if (standing !== undefined) return true;
       if (!live && !(ready[0] && ready[1])) return false;
       live = true;
       const result = engine._skirmish_step();
+      // (the native battle is under way only now)
+      for (const { role, size } of result ? [] : coming.splice(0)) started[role] += engine._skirmish_reinforce(role, size);
       if (result) standing = result === 3 ? null : result - 1 as 0 | 1;
       const now = engine._skirmish_men(0) + engine._skirmish_men(1);
       quiet = now === men ? quiet + 1 : 0;

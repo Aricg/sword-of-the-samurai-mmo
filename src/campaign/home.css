@@ -124,6 +124,14 @@
 #campaign-gates button:hover:enabled, #campaign-gates button:focus-visible {
   color: #201108; background: #ffe69a; cursor: pointer;
 }
+/* A fight under way: whoever wants to help walks there. */
+#campaign-gates button.fight {
+  padding: .1cqw .5cqw; font-size: max(16px, 4.2cqw); line-height: 1.1; text-indent: 0; --sash: transparent;
+  color: #fff; background: #a3160c; border-color: #ffe08a; animation: campaign-fight 1.2s steps(2, jump-none) infinite;
+}
+#campaign-gates button.fight.duel { background: #54483a; animation: none; }
+@keyframes campaign-fight { to { background: #e8431f; box-shadow: 0 0 0 .5cqw #ffb03066; } }
+@media (prefers-reduced-motion: reduce) { #campaign-gates button.fight { animation: none; } }
 #campaign-departure {
   position: absolute; inset: 0; display: grid; place-items: center; background: #130c096b;
 }

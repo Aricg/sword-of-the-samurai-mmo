@@ -100,7 +100,7 @@ function drawSprites(c: CanvasRenderingContext2D, icons: HTMLCanvasElement, figu
   const offset = 1 - 7;
   for (let i = 0; i < figures.length; i += 3) {
     const slot = figures[i + 2];
-    const column = slot < 96 ? slot % 16 : slot - 96;
+    const column = slot < 96 ? slot % 16 : Math.min(18, slot - 96);  // 1 to 9, then A to I
     const row = slot < 96 ? Math.floor(slot / 16) - 1 : 5;
     c.drawImage(icons, 1 + column * 16, 37 + row * 16, 15, 15,
       figures[i] + offset, figures[i + 1] + offset, 15, 15);

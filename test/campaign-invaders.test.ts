@@ -61,10 +61,8 @@ test("a player who helps an AI's estate commands its defence beside its master's
   assert.deepEqual(request.participants.filter(p => p.side === "travellers").map(p => [p.household, p.part, p.controller.by]), [[a, "commander", "human"], [d, "ally", "ai"]]);
   assert.deepEqual(request.setup.forces.map(f => [f.owner, f.troops]), [[d, 60], [a, 60], ["enemy", 40]]);
   assert.doesNotThrow(() => plan(request));
-  const round = world.round;
+  assert.equal(world.resolving, undefined, "the season does not wait for it");
   settle(world, ended(request, "enemy"));
-  // (the round goes on once it is fought)
-  assert.ok(world.round === round + 1 || world.resolving);
   assert.deepEqual([head(world, a).honor, head(world, a).troops, head(world, a).generalship], [30 + helpHonor, 50, 56]);
   assert.deepEqual([head(world, d).land, head(world, d).troops], [60 - besetLoss(40), 50]);
   assert.equal(debt(world, d, a), 13);

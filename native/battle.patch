@@ -1,27 +1,33 @@
 --- battle.h
 +++ battle.h
-@@ -8,6 +8,8 @@
+@@ -8,7 +8,9 @@
  #include <stdint.h>
  
 -#define BATTLE_MAP_W 84          // terrain and visibility grids: 4x4-pixel cells with a 2-cell border
 -#define BATTLE_MAP_H 54
+-#define BATTLE_RECORDS 25        // unit records 0..24 (0 unused)
 +#define FIELD_WIDTH 640
 +#define FIELD_HEIGHT 400
 +#define BATTLE_MAP_W (FIELD_WIDTH / 4 + 4)
 +#define BATTLE_MAP_H (FIELD_HEIGHT / 4 + 4)
- #define BATTLE_RECORDS 25        // unit records 0..24 (0 unused)
++#define BATTLE_RECORDS 100       // unit records (0 unused): two armies need 25 at most, and others can come to help them
  #define BATTLE_TABLES_SIZE 0x1B28
-@@ -126,2 +128,3 @@
+ 
+@@ -125,4 +127,5 @@
+   int16_t depth;            // 2CC2
    int16_t shared36, sharedSound; // shared block values read during the battle (+36 unused here, +310)
 +  int16_t redRanks; // local skirmish: offset of blue's first rank (0 in single player)
  } BattleState;
-@@ -174,3 +177,12 @@
+ 
+@@ -174,3 +177,14 @@
  int battle_step(BattleState *b, const BattleKeys *keys);
  
 +// Campaign battles: either army (enemy: 0 or 1) can be irregulars, pick its formation as the AI or leave the field.
 +void battle_irregulars(BattleState *b, int enemy);
 +int battle_choose_formation(BattleState *b, int enemy);
 +void battle_withdraw(BattleState *b, int enemy);
++// More men come onto the field of a battle under way, from their army's edge. Tells how many, or 0 if there is no room for them.
++int battle_reinforce(BattleState *b, int enemy, int size);
 +
 +void fieldwork_figure(int x, int y, int sprite, int viewers);
 +void fieldwork_orders(BattleState *b);
@@ -91,23 +97,24 @@
 +    int draw = 1, viewers = b->redRanks ? 3 : 1;
      if (type(u) != 6 && type(u) != 5)
      {
-@@ -1084,4 +1107,6 @@
+@@ -1083,4 +1106,6 @@
+           for (unsigned c = c0; c <= c1; c++) b->visible[r * BATTLE_MAP_W + c] = (uint8_t)u->id;
        }
 +      else if (b->redRanks)
 +        viewers = side(u) ? 2 : 1; // each commander can see their own concealed figures
        else if (side(u) != 0)
          draw = 0;  // an enemy hidden in the woods
-     }
 @@ -1105,4 +1130,5 @@
        }
      }
 +    if (draw) fieldwork_figure(px, py, sprite, viewers);
      int dv = terrain_divisor(b, type(u), px, py);
      if (divisor < dv) divisor = dv;
-@@ -1117,4 +1143,15 @@
+@@ -1117,4 +1143,16 @@
    u->speed = (int16_t)(type_word(type(u), T_SPEED) / divisor);
    u->open = 0;
-+  // 1000:4E3F: the player's number follows its figures in the draw list.
++  // 1000:4E3F: the player's number follows its figures in the draw list. With two commanders each army counts its own (unused32),
++  // as units that come later have the last records whichever side they are on.
 +  if ((!side(u) || b->redRanks) && type(u) < 5)
 +  {
 +    int x = u->x >> 4, y = u->y >> 4;
@@ -116,11 +123,11 @@
 +      x -= battle_cos_mul(10, u->facing);
 +      y -= battle_sin_mul(10, u->facing);
 +    }
-+    fieldwork_figure(x, y, 96 + u->id - (side(u) ? b->redRanks : 0), side(u) ? 2 : 1);
++    fieldwork_figure(x, y, 96 + (b->redRanks ? u->unused32 : u->id), side(u) ? 2 : 1);
 +  }
  }
  
-@@ -1131,6 +1168,6 @@
+@@ -1131,6 +1169,6 @@
  static void cursor_move(S *b, int dx, int dy)
  {
 -  b->cursorX = clamp16(b->cursorX + dx * 4, 8, 0x13A);
@@ -129,13 +136,13 @@
 +  b->cursorY = clamp16(b->cursorY + dy * 4, 3, FIELD_HEIGHT - 9);
    render_logic(b);
  }
-@@ -1310,4 +1347,5 @@
+@@ -1310,4 +1348,5 @@
      if (b->u[i].state != 0) unit_pass(b, &b->u[i]);
    render_logic(b);
 +  fieldwork_orders(b);
    // the formation's route units march at the pace of the slowest
    b->groupSpeed = 0x630;
-@@ -1326,4 +1364,5 @@
+@@ -1326,4 +1365,5 @@
      if (b->u[i].state != 0) morale_mods(b, &b->u[i]);
    keys_after(b, keys, 3);
 +  fieldwork_morale(b);
@@ -254,7 +261,7 @@
 +    u->wp2X = (int16_t)(FIELD_WIDTH * 16 - u->wp2X);
      u->facing = (int16_t)(-0x8000 - u->facing);
      u->destFacing = (int16_t)(-0x8000 - u->destFacing);
-@@ -612,4 +631,38 @@
+@@ -612,4 +631,114 @@
  }
  
 +// the army as a band of peasants or robbers: battle types 3 and 7's, for either side
@@ -291,14 +298,112 @@
 +  return pick != -1;
 +}
 +
++// a volley record for every shooting unit
++static void volley_record(S *b, U *u)
++{
++  int t = u->flags & 7;
++  if (t != 3 && t != 4) return;
++  b->records++;
++  U *p = &b->u[b->records];
++  p->flags = t == 3 ? 5 : 6;
++  p->state = 0;
++  p->men = 1;
++  p->speed = battle_t16(0x1502 + 12 * p->flags);
++  p->spriteBase = battle_t16(0x16A0 + 2 * p->flags);
++  p->projectile = -1;
++  p->pendingTurn = 0;
++  u->projectile = b->records;
++}
++
++int battle_reinforce(S *b, int enemy, int size)
++{
++  enum { SPACE = 44, INWARD = 56 };
++  static S t;
++  t = *b;
++  if (enemy) t.enemySize = clamp16(size, 1, 0x80), t.enemyVariant = variant(t.enemyRank, t.enemySize, t.enemyColumn);
++  else t.playerSize = clamp16(size, 1, 0x80), t.playerVariant = variant(t.rank, t.playerSize, t.playerColumn);
++  int men = men_on_field(&t, enemy), number = 0, middle = 0, ranks = 0, archers = 0, came = 0;
++  t.units = 0;
++  place_army(&t, enemy, men < 1 ? 1 : men, 3, enemy ? t.enemyVariant : t.playerVariant, 0);
++  // (a small force may not fill every unit)
++  while (t.units > 0 && !t.u[t.units].men) t.units--;
++  for (int k = 1; k <= t.units; k++) archers += (t.u[k].flags & 7) == 3 || (t.u[k].flags & 7) == 4;
++  if (b->records + t.units + archers >= BATTLE_RECORDS) return 0;
++  for (int i = 1; i <= b->units; i++)
++  {
++    if (!(b->u[i].flags & 8) != !enemy) continue;
++    number++;
++    if (b->u[i].state) middle += b->u[i].x >> 4, ranks++;
++  }
++  middle = ranks ? middle / ranks : FIELD_WIDTH / 2;
++  // the volley records stay behind the units'
++  memmove(&b->u[b->units + 1 + t.units], &b->u[b->units + 1], (size_t)(b->records - b->units) * sizeof *b->u);
++  for (int i = 1; i <= b->units; i++)
++    if (b->u[i].projectile > 0) b->u[i].projectile += t.units;
++  int before = b->units;
++  b->units += t.units;
++  b->records += t.units;
++  for (int k = 1; k <= t.units; k++)
++  {
++    U *u = &b->u[before + k];
++    // side by side, each at the free place of the edge that is nearest to the others of his army
++    int at = middle, y = enemy ? 8 : FIELD_HEIGHT - 9, best = 1 << 20;
++    for (int x = SPACE / 2; x < FIELD_WIDTH - 8; x += SPACE)
++    {
++      int worth = x < middle ? middle - x : x - middle;
++      for (int i = 1; i < before + k; i++)
++      {
++        const U *o = &b->u[i];
++        int dx = (o->x >> 4) - x, dy = (o->y >> 4) - y;
++        if (o->state && dx > -SPACE && dx < SPACE && dy > -SPACE && dy < SPACE) worth += 2 * FIELD_WIDTH;
++      }
++      if (worth < best) best = worth, at = x;
++    }
++    *u = t.u[k];
++    u->id = (int16_t)(before + k);
++    u->unused32 = (int16_t)(number + k);
++    u->initialMen = u->reactMen = u->men;
++    u->x = u->destX = u->wp2X = (int16_t)(at * 16);
++    u->y = (int16_t)(y * 16);
++    u->destY = u->wp2Y = (int16_t)((enemy ? y + INWARD : y - INWARD) * 16);
++    u->facing = u->destFacing = u->wp2Facing = enemy ? 0x4000 : -0x4000;
++    u->state = 5;
++    came += u->men;
++    volley_record(b, u);
++  }
++  return came;
++}
++
  void battle_place_armies(S *b)
  {
+@@ -623,18 +752,5 @@
+     u->initialMen = u->reactMen = u->men;
+     if (u->state == 1) u->reactMen = (int16_t)(u->reactMen - sshr(u->men, 4));  // defenders react to the first losses
+-    int t = u->flags & 7;
+-    if (t == 3 || t == 4)  // a volley record for every shooting unit
+-    {
+-      b->records++;
+-      U *p = &b->u[b->records];
+-      p->flags = t == 3 ? 5 : 6;
+-      p->state = 0;
+-      p->men = 1;
+-      p->speed = battle_t16(0x1502 + 12 * p->flags);
+-      p->spriteBase = battle_t16(0x16A0 + 2 * p->flags);
+-      p->projectile = -1;
+-      p->pendingTurn = 0;
+-      u->projectile = b->records;
+-    }
++    volley_record(b, u);
+   }
+ }
 --- battleexe_core.c
 +++ battleexe_core.c
-@@ -12,2 +12,3 @@
+@@ -11,4 +11,5 @@
+ 
  // ---- recompiled bodies
 +static u16 fieldwork_key(void);
  static void a_1000_0012(void);
+ static void a_1000_0130(void);
 @@ -305,4 +306,6 @@
    PUSH(0x0040); a_1000_0c5a();                                 // 003d call 0xc5a
    PUSH(0x0043); a_1000_48ce();                                 // 0040 call 0x48ce
@@ -306,7 +411,8 @@
 +  if (fieldwork_run(fieldwork_key)) goto L_0112;
  L_0043:   PUSH(0x0046); a_1000_51de();                                 // 0043 call 0x51de
    PUSH(0x0049); a_1000_3e52();                                 // 0046 call 0x3e52
-@@ -3822,3 +3825,10 @@
+@@ -3821,4 +3824,11 @@
+ }
  
 +static u16 fieldwork_key(void)
 +{

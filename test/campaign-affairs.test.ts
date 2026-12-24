@@ -1,4 +1,4 @@
-// Several challenges and wars of one round at once: who waits for whom, that the order in which they end changes nothing, and their rooms.
+// Several challenges and wars of one round at once: that the season goes on, when it does not, that the order in which they end changes nothing, and their rooms.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { WebSocket } from "ws";
 import { campaignRoom, type CampaignRoom, type Times } from "../scripts/campaign/campaign-room.ts";
 import { openStore } from "../scripts/campaign/save.ts";
-import { answer, challengeOf, claim, createWorld, due, nextFight, order, peers, resolve, settle, stand, unasked, view, warOf } from "../scripts/campaign/world.ts";
+import { answer, challengeOf, claim, createWorld, due, elapse, free, heldBy, muster, nextFight, order, pace, peers, resolve, settle, stand, startClock, unasked, view, warOf } from "../scripts/campaign/world.ts";
 import type { Seat } from "../scripts/play-server.ts";
 import type { EncounterRequest, EncounterResult, Fate } from "../src/campaign/encounter.ts";
 import type { EncounterState } from "../src/campaign/protocol.ts";
@@ -52,17 +52,14 @@ test("two duels at once end alike whichever ends first, each once only", () => {
   const { world, ids } = duels();
   const seen = view(world, ids["house-1"], () => true, nobody, null);
   assert.deepEqual([seen.challenge!.action, seen.elsewhere.map(a => a.challenge!.action), seen.own!.fight], [2, [1], "2.0"]);
-  assert.ok(!due(world), "house-4 has a fight before its turn");
+  assert.deepEqual([world.round, world.resolving], [2, undefined], "the season does not wait");
   const ends = [[1, 2], [2, 1]].map(actions => {
     const w: World = structuredClone(world), requests = [1, 2].map(a => nextFight(w, nobody, a));
     for (const a of actions) {
-      assert.equal(w.round, 1);
       const result = a === 1 ? ended(requests[0], "house-3", { "house-4": "fell" }) : ended(requests[1], "house-2", { "house-1": "surrendered" });
       assert.ok(settle(w, result));
       assert.ok(!settle(w, result), "once only");
     }
-    assert.ok(due(w));
-    resolve(w);
     assert.deepEqual([w.round, w.affairs, w.resolving, w.settled.map(s => s.action)], [2, [], undefined, actions]);
     return w;
   });
@@ -71,66 +68,99 @@ test("two duels at once end alike whichever ends first, each once only", () => {
   assert.deepEqual(ties(ends[0]), ties(ends[1]));
 });
 
-test("whoever goes to somebody who has a fight waits for its end", () => {
-  const { world } = begun({ "house-1": "house-2", "house-3": "house-2" }, { "house-1": insult("house-2"), "house-3": insult("house-2"), "house-4": { action: "recruit" } });
-  assert.deepEqual([world.affairs.map(a => a.action), world.resolving!.left], [[1], ["house-1"]], "house-4 has had its turn");
-  assert.equal(challengeOf(world)!.challenger, "house-3");
+test("the season goes on beside a fight, and an order for somebody in it waits for the next one", () => {
+  const { world, ids } = begun({ "house-1": "house-2", "house-3": "house-2" }, { "house-1": insult("house-2"), "house-3": insult("house-2"), "house-4": { action: "recruit" } });
+  const mine = () => view(world, ids["house-1"], () => true, nobody, null).own!;
+  assert.deepEqual([world.round, world.resolving, challengeOf(world)!.challenger, world.delayed], [2, undefined, "house-3", ["house-1"]]);
+  assert.deepEqual([mine().order, mine().delayed], [insult("house-2"), "house-2"], "and he is told for whom");
   resolve(world);
-  assert.equal(world.affairs.length, 1);
+  assert.deepEqual([world.round, world.affairs.length, mine().delayed], [3, 1, "house-2"]);
+  answer(world, false);
+  resolve(world);
+  assert.deepEqual([challengeOf(world)!.challenger, challengeOf(world)!.action, mine().delayed], ["house-1", 2, undefined]);
+  // He can think of something else in the meantime.
+  const other = begun({ "house-1": "house-2", "house-3": "house-2" }, { "house-1": insult("house-2"), "house-3": insult("house-2") }).world;
+  order(other, "house-1", { action: "home" });
+  assert.deepEqual(other.delayed, []);
+});
+
+test("only an attack on the house of a player who is in another fight holds the season, and the attacker learns why", () => {
+  const { world, ids } = begun({ "house-1": "house-2", "house-3": "house-2" }, { "house-3": insult("house-2"), "house-1": { action: "raid", target: "house-2" } }, w => {
+    // (the raider has his turn after the insult)
+    w.households["house-1"].player ??= "x";
+  });
+  const seen = (h: string) => view(world, ids[h], () => true, nobody, null).clock?.held;
+  assert.deepEqual([world.round, world.resolving?.left, heldBy(world), due(world)], [1, ["house-1"], { by: "house-1", target: "house-2" }, false]);
+  startClock(world, 1000);
+  assert.deepEqual(seen("house-1"), { target: "house-2", mine: { action: "raid", target: "house-2" } });
+  assert.deepEqual([seen("house-2"), seen("house-4")], [{ target: "house-2" }, { target: "house-2" }], "the others do not learn who or what it is");
   answer(world, false);
   assert.ok(due(world));
   resolve(world);
-  assert.deepEqual([challengeOf(world)!.challenger, challengeOf(world)!.action, world.round], ["house-1", 2, 1]);
+  assert.deepEqual([warOf(world)!.kind, warOf(world)!.aggressor, warOf(world)!.target, world.round, world.resolving], ["raid", "house-1", "house-2", 2, undefined]);
 });
 
-test("whoever has a fight is not asked for help in a raid, and whoever is asked fights his own battles once he has chosen", () => {
+test("the clock runs at its normal pace while anybody fights, and whoever does gets no work done", () => {
+  const { world } = duels();
+  startClock(world, 1000);
+  world.clock!.speed = 4;
+  assert.equal(pace(world), 1);
+  for (const h of four) world.households[h].estate!.effort = { ...world.households[h].estate!.effort };
+  const before = structuredClone(world.households);
+  elapse(world, 100);
+  assert.equal(world.clock!.elapsed, 100);
+  for (const h of four) assert.deepEqual(world.households[h].estate, before[h].estate);
+  world.affairs = [];
+  elapse(world, 100);
+  assert.equal(world.clock!.elapsed, 500);
+});
+
+test("whoever is in a fight is not asked for help in a raid, and whoever is asked can still go his way", () => {
   const raid: Order = { action: "raid", target: "house-2" }, rides = { "house-1": "house-2", "house-3": "house-4" };
   const { world, ids } = begun(rides, { "house-1": raid, "house-3": insult("house-4") });
-  assert.deepEqual([unasked(world), warOf(world)!.stage, warOf(world)!.busy!.sort()], [[], "battle", ["house-3", "house-4"]]);
+  assert.deepEqual([unasked(world), warOf(world)!.stage, world.affairs.length, world.round], [[], "battle", 2, 2]);
   assert.equal(view(world, ids["house-4"], () => true, nobody, null).own!.insulted!.by, "house-3");
 
-  // The raid comes first now: all are asked before house-1 can insult anybody.
-  const other = begun(rides, { "house-3": { action: "raid", target: "house-4" }, "house-1": insult("house-2") }).world;
-  assert.deepEqual([other.affairs.length, unasked(other), other.resolving!.left], [1, ["house-1", "house-2"], ["house-4", "house-1"]]);
-  const helps: World = structuredClone(other);
-  for (const w of [other, helps]) stand(w, "house-2", "away");
-  stand(other, "house-1", "away");
-  assert.ok(due(other));
-  resolve(other);
-  assert.deepEqual(other.affairs.map(a => a.kind), ["raid", "challenge"]);
-  stand(helps, "house-1", "defense");
-  assert.ok(!due(helps), "he is in the battle himself");
+  const near = begun({ "house-1": "house-2", "house-3": "house-2" }, { "house-1": raid }, w => { head(w, "house-3").travelMode = "troops"; }).world;
+  assert.deepEqual([unasked(near), free(near, "house-3"), free(near, "house-1"), free(near, "house-2")], [["house-3"], true, false, false]);
+  head(near, "house-3").at = "estate-3";
+  assert.deepEqual(unasked(near), []);
+  muster(near);
+  assert.deepEqual([warOf(near)!.stage, warOf(near)!.lent], ["battle", {}]);
 });
 
-test("a guest who was outside when a murder began does not learn of it by walking back in", () => {
+test("a guest who was outside when a murder began can still go in, and finds out what is going on", () => {
   const { world, ids } = begun({ "house-1": "house-2", "house-3": "house-2" }, { "house-1": { action: "assassinate", target: "house-2" } }, w => {
     // (only an AI's house has guests who may take part)
     delete w.households["house-2"].player;
     head(w, "house-3").walk = { cell: 0 };
   });
   assert.deepEqual([warOf(world)!.kind, warOf(world)!.stage, unasked(world)], ["murder", "melee", []]);
+  nextFight(world, nobody);
+  const seen = () => view(world, ids["house-3"], () => true, nobody, null);
+  assert.deepEqual([seen().war, seen().elsewhere[0].war!.aggressor, seen().own!.asked], [undefined, undefined, undefined]);
   delete head(world, "house-3").walk;
-  const seen = view(world, ids["house-3"], () => true, nobody, null);
-  assert.deepEqual([seen.war!.target, seen.war!.aggressor, seen.war!.leader, seen.own!.asked], ["house-2", undefined, undefined, undefined]);
+  assert.deepEqual([seen().war!.aggressor, seen().own!.asked!.sides, seen().own!.asked!.late], ["house-1", ["assault", "defense"], true]);
 });
 
-test("nothing goes on beside the fight for the castle", () => {
-  const world = createWorld("w", 21, "Omi");
-  for (const h of four) claim(world, "P" + h.at(-1), h);
-  for (const h of four) order(world, h, h === "house-2" ? { action: "visit", target: "lord" } : { action: "rest" });
+test("nothing begins beside the fight for the castle", () => {
+  const { world } = begun({ "house-1": "house-3" }, { "house-1": insult("house-3") }, w => { Object.assign(head(w, "house-2"), { at: "castle", travelMode: "troops" }); }, four);
+  assert.equal(world.affairs.length, 1);
+  answer(world, false);
+  for (const h of four) order(world, h, h === "house-2" ? { action: "usurp" } : h === "house-4" ? { action: "visit", target: "house-3" } : { action: "rest" });
   resolve(world);
-  head(world, "house-2").travelMode = "troops";
-  for (const h of four) order(world, h, h === "house-2" ? { action: "usurp" } : { action: "rest" });
+  assert.deepEqual([warOf(world)!.kind, warOf(world)!.stage, world.affairs.length], ["usurpation", "battle", 1]);
+  Object.assign(head(world, "house-1"), { at: head(world, "house-3").at });
+  order(world, "house-1", insult("house-3"));
   resolve(world);
-  for (const h of ["house-1", "house-3", "house-4"]) stand(world, h, "away");
-  assert.deepEqual([warOf(world)!.stage, world.resolving!.left, due(world)], ["battle", ["house-3", "house-4", "house-1"], false]);
+  assert.deepEqual([world.affairs.map(a => a.kind), world.delayed], [["usurpation"], ["house-1"]]);
 });
 
 // With connections.
 const open: CampaignRoom[] = [], dir = mkdtempSync(join(tmpdir(), "opensamurai-"));
 after(() => { for (const room of open) room.close(); });
 function host(file: string, world: World, more: Partial<Times> = {}) {
-  const room = campaignRoom(openStore(join(dir, file + ".json")), () => world, () => game!, { turn: 60_000, answer: 60_000, grace: 60_000, ...more });
+  const room = campaignRoom(openStore(join(dir, file + ".json")), () => world, () => game!, { turn: 60_000, answer: 60_000, grace: 60_000, fights: 3, ...more });
   open.push(room);
   return room;
 }
@@ -184,18 +214,18 @@ test("two duels side by side: each with its own players, pauses and end, and a r
   assert.deepEqual([c.now.paused, a.now.paused], [true, false]);
   a.send("surrender");
   await until(() => a.now.phase === "over" && !pages[0].now.own!.fight, "the end of one");
-  assert.deepEqual([c.now.phase, pages[2].now.own!.fight, pages[0].now.round, pages[0].now.challenge!.action], ["fight", "1.0", 1, 1]);
+  assert.deepEqual([c.now.phase, pages[2].now.own!.fight, pages[0].now.challenge, pages[0].now.elsewhere[0].challenge!.action], ["fight", "1.0", undefined, 1]);
 
   for (const p of [...pages, a, b, c]) p.leave();
   room.close();
   room = host("pair", world);
   pages = keys.map(k => enter(room, k));
   [c, d] = keys.slice(2).map(k => fighter(room, k));
-  assert.deepEqual([c.now.id.action, c.now.id.attempt, pages[0].now.elsewhere], ["1", 1, []]);
+  assert.deepEqual([c.now.id.action, c.now.id.attempt, pages[0].now.elsewhere.length], ["1", 1, 1]);
   for (const f of [c, d]) f.send("ready");
   await until(() => c.now.phase === "fight", "the duel again");
   d.send("surrender");
-  await until(() => pages[0].now.round === 2, "the next round");
+  await until(() => !pages[2].now.own!.fight, "the end of the other");
   assert.equal(pages[0].now.news.filter(n => n.kind === "duelled").length, 2);
 });
 
@@ -245,11 +275,10 @@ test("two duels beside a battle, with six players", { skip, concurrency: 2 }, as
   await begin();
   const ends = [() => all[2].send(battle("withdraw")), () => all[0].send("surrender"), () => all[5].send("surrender")];
   for (const [n, end] of (order === "the battle first" ? ends : ends.reverse()).entries()) {
-    assert.equal(pages[0].now.round, 1);
     end();
     if (n < 2) await until(() => pages.filter(p => p.now.own!.fight).length === 4 - 2 * n, "the end of one", 45000);
   }
-  await until(() => pages.every(p => p.now.round === 2), "the next round", 45000);
+  await until(() => !pages.some(p => p.now.own!.fight), "the end of all", 45000);
   const news = pages[0].now.news;
   assert.deepEqual(news.filter(n => n.kind === "duelled" || n.kind === "fought").map(n => [n.household, "won" in n && n.won]).sort(), [["house-1", false], ["house-3", false], ["house-5", true]]);
 }))));

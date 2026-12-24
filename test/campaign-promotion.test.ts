@@ -41,6 +41,8 @@ function fight(w: World, winner: string, fates: Record<string, Fate> = {}) {
   }
   return requests;
 }
+/** At his house already, at the head of his men. */
+const come = (w: World, target: string, h: string) => { Object.assign(head(w, h), { at: head(w, target).at, travelMode: "troops" }); };
 function usurp(w: World, household: string) {
   const { seat } = w.offices[office(w, household).under!];
   Object.assign(head(w, household), { at: seat, travelMode: "troops" });
@@ -84,7 +86,6 @@ test("a player takes the castle: all four households rise, with what they were a
     if (h !== "house-1") assert.deepEqual(numbers(now), numbers(promoted(was)));
   }
   assert.equal(world.ties.find(t => t.from === "house-2" && t.to === "house-3")!.debt, 7);
-  resolve(world);
   assert.deepEqual([world.round, world.orders, reignOf(world)], [before.round + 1, {}, 0]);
   const seen = look(world, ids["house-2"]);
   assert.deepEqual([seen.lord.id, seen.lords.length, seen.households.map(h => h.rank).sort(), seen.households.every(h => h.castle)], ["house-2", 4, [1, 2, 3, 4], true]);
@@ -157,13 +158,14 @@ test("a raid between lords is fought in their measure, and their samurai can len
   // (the AI's samurai stay at home)
   for (const h of peers(world)) if (!world.households[h].player) Object.assign(head(world, h), { temperament: 0, honor: 50 });
   Object.assign(head(world, a), { at: office(world, b).seat, travelMode: "troops" });
+  come(world, b, samurai);
   round(world, { [a]: { action: "raid", target: b } });
   assert.ok(unasked(world).includes(samurai));
   for (const h of unasked(world)) stand(world, h, h === samurai ? "assault" : "away");
   const [{ setup }] = fight(world, "assault");
   assert.ok(setup.kind === "battle" && setup.rank === 2);
-  assert.deepEqual(setup.kind === "battle" && setup.forces.map(f => [f.owner, f.troops]), [[a, 30], [b, 20], [samurai, 5]]);
-  assert.deepEqual([head(world, a).troops, head(world, b).troops, head(world, samurai).troops], [20, 10, 25]);
+  assert.deepEqual(setup.kind === "battle" && setup.forces.map(f => [f.owner, f.troops]), [[a, 30], [b, 20], [samurai, 10]]);
+  assert.deepEqual([head(world, a).troops, head(world, b).troops, head(world, samurai).troops], [20, 10, 1]);
 });
 
 test("whoever arrives late takes over an AI's castle, or serves a lord", () => {
@@ -226,14 +228,15 @@ test("a samurai who leads an AI lord's men, or fights beside them, loses no more
     Object.assign(head(world, b), { troops: 20 });
     Object.assign(head(world, samurai), { troops: 12 });
     Object.assign(head(world, a), { at: office(world, b).seat, travelMode: "troops" });
+    come(world, b, samurai);
     if (leads) assert.equal(release(world, ids[master]) ?? "", "");
     round(world, { [a]: { action: "raid", target: b } });
     for (const h of unasked(world)) stand(world, h, h === samurai ? side : "away");
     const request = nextFight(world, nobody);
     assert.ok(request.setup.kind === "battle");
-    assert.deepEqual([request.setup.forces.find(f => f.owner === samurai)!.troops, request.participants.find(p => p.household === samurai)!.part], [2, leads ? "commander" : "ally"]);
+    assert.deepEqual([request.setup.forces.find(f => f.owner === samurai)!.troops, request.participants.find(p => p.household === samurai)!.part], [3, leads ? "commander" : "ally"]);
     assert.ok(settle(world, { ...request, winner: null, forces: request.setup.forces.map(f => ({ ...f, lost: f.owner === samurai ? 2 : 0 })),
       participants: request.participants.map(({ household, character }) => ({ household, character, fate: "survived" as const, wounds: 0 })) }));
-    assert.equal(head(world, samurai).troops, 6, side + ", " + leads);
+    assert.equal(head(world, samurai).troops, 2, side + ", " + leads);
   }
 });

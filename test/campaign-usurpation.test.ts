@@ -35,6 +35,8 @@ function risen(players = houses) {
   all({ action: "visit", target: "lord" });
   head(world, "house-1").travelMode = "troops";
   assert.ok(open(world, "house-1", { action: "usurp" }) && !open(world, "house-1", { action: "visit", target: "lord" }) && !open(world, "house-1", { action: "recruit" }));
+  // (the other players have come to the castle at the head of their men)
+  for (const h of players) Object.assign(head(world, h), { at: "castle", travelMode: "troops" });
   all({ action: "usurp" });
   return { world, ids };
 }
@@ -60,20 +62,21 @@ const news = (w: World, kind: string) => w.news.filter(n => n.kind === kind);
 test("everyone chooses in private, and then the armies meet", () => {
   const { world, ids } = risen();
   const seen = (h?: string) => view(world, h && ids[h], () => true, nobody, 1);
-  assert.deepEqual([world.round, unasked(world), seen("house-1").own!.asked], [1, houses.slice(1), undefined]);
-  assert.deepEqual(seen("house-2").own!.asked, { men: 30, reward: 4, shame: 32, owed: 15 });
+  assert.deepEqual([world.round, unasked(world), seen("house-1").own!.asked], [2, houses.slice(1), undefined]);
+  assert.deepEqual(seen("house-2").own!.asked, { men: 60, reward: 4, shame: 32, owed: 30, sides: ["assault", "defense", "person"] });
   stand(world, "house-2", "assault");
   assert.deepEqual([seen("house-3").war!.stands, seen("house-2").own!.asked], [{}, undefined]);
   assert.ok(!news(world, "sided").length);
   assert.match(release(world, ids["house-2"]) as string, /fighting/);
   choose(world, { "house-3": "defense", "house-4": "away" });
-  assert.deepEqual([warOf(world)!.stage, warOf(world)!.lent, seen().war!.stands["house-3"]], ["battle", { "house-2": 30, "house-3": 30 }, "defense"]);
-  order(world, "house-4", { action: "drill" });
+  assert.deepEqual([warOf(world)!.stage, warOf(world)!.lent, seen().war!.stands["house-3"]], ["battle", { "house-2": 60, "house-3": 60 }, "defense"]);
+  order(world, "house-4", { action: "home" });
   assert.equal(seen("house-4").planning, 2);
+  assert.match(JSON.stringify(seen("house-4").own!.order), /home/);
 
   const request = nextFight(world, nobody);
   assert.deepEqual(parts(request), [["house-1", "assault", "commander", "human"], ["house-2", "assault", "ally", "human"], ["house-3", "defense", "commander", "human"]]);
-  assert.ok(request.setup.kind === "battle" && request.setup.castle && request.setup.forces.map(f => f.owner + f.troops).join() === "house-160,lord122,house-230,house-330");
+  assert.ok(request.setup.kind === "battle" && request.setup.castle && request.setup.forces.map(f => f.owner + f.troops).join() === "house-160,lord122,house-260,house-360");
   assert.deepEqual([seen("house-1").own!.fight, seen("house-3").own!.fight, seen("house-4").own!.fight], ["1.0", "1.0", undefined]);
   // Without a player who defends him the lord leads his men himself, and a late one's are led by nobody else.
   const gone = nextFight(structuredClone(world), p => p === ids["house-3"]);
@@ -95,8 +98,8 @@ test("with an ally and a defender: battle, castle, duel, and the reign ends", ()
   assert.deepEqual(parts(step(world, "assault", { "house-1": ["survived", 1] })), [["house-1", "assault", "intruder", "human"], ["house-2", "assault", "intruder", "human"]]);
   const duel = step(world, "assault", { "house-1": ["survived", 3], lord: ["fell", 4] });
   assert.deepEqual([parts(duel), duel.participants.map(p => !!p.wounded)], [[["house-1", "assault", "fighter", "human"], ["lord", "defense", "fighter", "ai"]], [true, false]]);
-  assert.deepEqual([world.over, world.tier, warOf(world), world.characters["lord-1"].died, world.offices.lord.holder], [false, 2, undefined, 1, "house-1-1"]);
-  assert.equal(world.ties.find(t => t.from === "house-2" && t.to === "house-1")!.debt, 15);
+  assert.deepEqual([world.over, world.tier, warOf(world), world.characters["lord-1"].died, world.offices.lord.holder], [false, 2, undefined, 2, "house-1-1"]);
+  assert.equal(world.ties.find(t => t.from === "house-2" && t.to === "house-1")!.debt, 30);
   const end = view(world, ids["house-4"], () => true, nobody, null);
   assert.deepEqual(end.households.map(h => h.rank).sort(), [1, 2, 3, 4]);
   assert.deepEqual(world.settled.map(s => [s.action, s.step, s.winner]), [[1, 0, "assault"], [1, 1, "assault"], [1, 2, "assault"]]);
@@ -115,7 +118,6 @@ test("a failure anywhere costs the aggressor his life, his allies their honor, a
     assert.equal(news(world, "executed").length, +(fate !== "fell"));
     // (he dies without an heir, and his player's game is over)
     assert.ok(!world.over && world.households["house-1"].player === undefined && !Object.values(world.players).some(p => p.name === "P1") && news(world, "ended").length === 1, at + fate);
-    resolve(world);
     assert.equal(world.round, 2);
   }
 });
@@ -274,7 +276,7 @@ function begun(file: string) {
     keys.push(c.credential);
   }
   for (const h of houses) Object.assign(head(world, h), { honor: 60, troops: 60, temperament: 0 });
-  Object.assign(head(world, "house-1"), { at: "castle", travelMode: "troops" });
+  for (const h of ["house-1", "house-2"]) Object.assign(head(world, h), { at: "castle", travelMode: "troops" });
   order(world, "house-1", { action: "usurp" });
   order(world, "house-2", { action: "rest" });
   resolve(world);
@@ -285,7 +287,7 @@ function begun(file: string) {
 test("battle, castle and duel between two players, with a restart between the steps", { skip, timeout: 60000 }, async () => {
   const keys = begun("chain"), times = { turn: 60_000, answer: 60_000, grace: 60_000 };
   let room = host("chain", times), [a, b] = keys.map(k => enter(room, k));
-  assert.ok(b.now.own!.asked && !a.now.own!.asked && a.now.remaining! > 0);
+  assert.ok(b.now.own!.asked && !a.now.own!.asked && a.now.answer! > 0);
   b.seat.receive({ type: "stand", war: 9, stand: "away" });
   assert.equal(b.now.war!.stage, "choose");
   b.seat.receive({ type: "stand", war: 1, stand: "defense" });
@@ -315,7 +317,7 @@ test("battle, castle and duel between two players, with a restart between the st
   one.send({ act: "ready" });
   await until(() => one.now.phase === "fight", "the duel's beginning");
   one.send({ act: "surrender" });
-  await until(() => a.now.round === 1, "the end");
+  await until(() => a.now.news.some(n => n.kind === "ended"), "the end");
   assert.ok(["executed", "ended", "succeeded"].every(kind => a.now.news.some(n => n.kind === kind && n.household === "house-1")));
   assert.ok(!a.now.over && !a.now.war && !a.now.own && b.now.own!.skills.honor === 64);
 });

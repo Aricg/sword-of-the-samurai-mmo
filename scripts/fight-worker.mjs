@@ -1,7 +1,7 @@
 // One duel or melee in its own thread (scripts/fight-room.ts starts it). Messages in: { paused }, { cycle } (the
 // guards' defender asks for another one) and { role, held, tapped, guard } (the roles: src/fight/protocol.ts's
-// sides()), { role, ai } for the AI to go on for him (a duellist's is { skill, bias }), or { hurry } once nobody is left
-// to play or watch. Out: { screen, melee } (a Uint8Array: a duel's 320x200 colour numbers or a melee's 320x400, then the
+// sides()), { role, ai } for the AI to go on for him (a duellist's is { skill, bias }), { hurry } once nobody is left
+// to play or watch, or { join, wounded } for somebody who comes into the melee of a samurai alone as role 1: "ally", "defender" or "guards". Out: { screen, melee } (a Uint8Array: a duel's 320x200 colour numbers or a melee's 320x400, then the
 // palette), { status } and { winner, how, outcome, end }, the winner being a role, "draw", "both" or "nobody",
 // and end what the program told, by role (src/campaign/encounter.ts's DuelEnd and MeleeEnd).
 import { parentPort, workerData } from "node:worker_threads";
@@ -25,7 +25,7 @@ const clock = {
 };
 
 const held = [0, 0], tapped = [0, 0], tappedAt = [0, 0];
-let assignment = 0, cycle = false, taken = 0;
+let assignment = 0, cycle = false, taken = 0, joined = 0;
 const release = role => { held[role] = tapped[role] = 0; };
 parentPort.on("message", message => {
   if ("paused" in message) {
@@ -38,6 +38,13 @@ parentPort.on("message", message => {
   else if ("hurry" in message) {
     clock.now();
     pace = message.hurry;
+  } else if ("join" in message) {
+    const as = ["ally", "defender", "guards"].indexOf(message.join);
+    joined = as + 1 | (message.wounded ? 4 : 0);
+    setup.play = as;
+    clock.now();
+    pace = 1;
+    release(1);
   } else if ("ai" in message) {
     release(message.role);
     if (mode === "melee") taken |= 1 << message.role;
@@ -104,6 +111,11 @@ else await runMelee(game, setup, {
     return asked;
   },
   taken: () => taken,
+  joined() {
+    const how = joined;
+    joined = 0;
+    return how;
+  },
   step(s) {
     const [first, second, felled, guard, number, choices] = s;
     if (number !== assignment) release(1);

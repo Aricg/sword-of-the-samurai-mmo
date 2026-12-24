@@ -243,7 +243,9 @@ export type News = { round: number; household: string;
   | { kind: "serves"; whom: Person }
   /** The first of the lords at the end. */
   | { kind: "daimyo" });
-/** A challenge under way, in the middle of a round: it waits for the answer of a player, then for the duel. */
+/** Where on the map something goes on: at a holding's gate, or at a cell of the campaign's province or of another one. */
+export type Spot = { gate: string } | { cell: number; province?: string };
+/** A challenge under way, which can outlast its round: it waits for the answer of a player, then for the duel. */
 export type Challenge = {
   kind: "challenge";
   /** Counts the world's challenges from 1: its encounter's action. */
@@ -259,7 +261,7 @@ export type Stand = typeof stands[number];
 export const warSteps = ["battle", "melee", "duel"] as const;
 export type WarStep = typeof warSteps[number];
 /**
- * An attack on somebody, in the middle of a round: the others choose whom to help, then it is fought step by step. A usurpation is
+ * An attack on somebody: whoever is there chooses whom to help, then it is fought step by step, while the seasons go on. Others can come and join it. A usurpation is
  * for the lord's place, and has all the steps. A raid on one of his samurai is a battle and no more. A murder has no battle, and
  * no duel if he dies in his sleep. It is a secret, kept from all who are not there. So are a kidnapping and a rescue, which are a way into the same house for one
  * of the family kept there, with a duel only if its master wakes.
@@ -293,7 +295,9 @@ export type War = {
   /** Who led the attacker's and the defender's army in the attempt under way: households, or the lord's. */
   commanders?: [string, string];
   /** The households with a player in the attempt under way. */
-  cast: string[] };
+  cast: string[];
+  /** How many have a part in it, the AI's too: a melee has room for two. */
+  parts?: number };
 /**
  * Somebody wants an answer from a player, in private: an AI who will carry off one of his family if he gets no land (`threat`), or a
  * captor who offers him a hostage back.
@@ -334,7 +338,13 @@ export type Encounter = {
   /** Counts the fights of it, and the attempts at the present one. */
   step: number; attempts: number;
   wounded: string[];
-  cast: string[] };
+  cast: string[];
+  /** As for a war. */
+  parts?: number;
+  /** Where it is fought. (Not in older saves.) */
+  spot?: Spot;
+  /** Who came there and stays out of it. */
+  declined?: string[] };
 /** What stops those who have a part in it, while the others go on with the round. */
 export type Affair = Challenge | War | Bargain | Encounter;
 /** A fight that has had its consequences, which it has once only. `step`: of a war, else 0. */
@@ -365,7 +375,9 @@ export type World = {
   beset?: Beset; besetLast?: string;
   /** By household, for the next round to be resolved. */
   orders: Record<string, Order>;
-  /** A round that waits for its affairs: its orders, and who has not had his turn. */
+  /** Players' orders put off to this season's end, as their targets were busy. They come first. */
+  delayed?: string[];
+  /** A round held up at its end (`heldBy`): its orders, and who has not had his turn. */
   resolving?: { orders: Record<string, Order>; left: string[] };
   /** Under way, in the order in which they began. Nobody has a part in two of them. */
   affairs: Affair[];
@@ -391,11 +403,11 @@ export type CampaignMessage =
   | { type: "order"; round: number; order: Order | null }
   /** Whether he demands a duel for the insult. */
   | { type: "answer"; challenge: number; accept: boolean }
-  /** Whom he helps in a war between others. `inPerson`: he defends the lord with his own sword. */
+  /** Whom he helps in a war between others, before it is fought or while it is. `inPerson`: he defends the lord with his own sword. */
   | { type: "stand"; war: number; stand: Stand; inPerson?: boolean }
   /** Whether he agrees to a bargain. */
   | { type: "agree"; bargain: number; accept: boolean }
-  /** Whether he fights whom he met. `encounter`: whom another one met, who asks for his help. */
+  /** Whether he fights whom he met. `encounter`: another's fight, who asks for his help or which he has come to. */
   | { type: "face"; round: number; fight: boolean; encounter?: number }
   | { type: "release" }
   /** Hands another player's household to the AI, for one who left his window open. */
@@ -432,8 +444,9 @@ export type HouseholdView = { id: string; name: string; character: string; years
   advantage?: Advantage };
 /** What anybody can look up about a samurai or a lord: himself, his family, and those of other families who are in his hands. */
 export type Profile = { years: number; skills: Skills; family: Relative[]; hostages: (Kin & { household: string })[] };
-/** One of them. `queued`: the host has no room for its fight yet. */
+/** One of them. `queued`: the host has no room for its fight yet. `at`: where it is fought, on this player's map. */
 export type AffairView = {
+  at?: { gate: string } | { cell: number };
   challenge?: Pick<Challenge, "action" | "challenger" | "target" | "stage"> & { queued?: true };
   /** `stands`: the other households', once all have chosen. Until then nobody is told whose choice is missing. */
   /** Without an `aggressor`: somebody is at his house by night, and this player does not know who. */
@@ -448,7 +461,10 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   /** The player's own, or else the first. */
   lord: LordView; lords: LordView[];
   round: number; year: number; turn: number; turns: number; over: boolean; tier: 1 | 2;
-  clock?: CampaignClock & { running: boolean };
+  /** `pace`: how fast it goes now, which is no more than 1 while anybody is in a fight. */
+  clock?: CampaignClock & { running: boolean; pace: number;
+    /** Why the season does not end: somebody, whom it is about, has to finish his fight first. `mine`: what this player has ordered against him. */
+    held?: { target?: string; mine?: Order } };
   /** Of every household there has been. */
   names: Record<string, string>;
   /** The round that orders are for: the next one while this one waits for a challenge or a war. */
@@ -460,6 +476,10 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
   profiles: Record<string, Profile>;
   /** Whoever has a household. */
   own?: { household: string; skills: Skills; order?: Order;
+    /** He has a part in something, and no work gets done at home. */
+    busy?: true;
+    /** Whose fight put his order off to this season's end. */
+    delayed?: string;
     estate?: Estate & { home: boolean; decreeUsed: boolean; yields: Partial<Effort> };
     /** With the honor each brings him at home. */
     family: (Relative & { honor: number })[];
@@ -482,7 +502,13 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     /** He has to agree to something or not, and this is what agreeing does to him. `relative`: who comes home then, or is taken first if he does not. */
     bargain?: { by: string; what: Bargain["what"]; land: number; relative?: Kin; change: Partial<Skills> };
     /** He is asked whom he helps: the men it takes, what defending brings him, what a failed assault on the lord, a murder or being caught at a kidnapping costs, and what he is owed for his men. */
-    asked?: { men: number; reward: number; shame: number; owed: number };
+    asked?: { men: number; reward: number; shame: number; owed: number;
+      /** The sides that have room for him, and whether it is being fought already. `person`: the defenders', with his own sword. */
+      sides: ("assault" | "defense" | "person")[]; late?: true };
+    /** He has come to somebody's fight against strangers, and can join it. `gain`: the honor of winning it. */
+    joins?: { action: number; men: number; gain: number; owed: number };
+    /** He stands where others fight, and cannot join them: why. */
+    barred?: { action: number; why: "men" | "full" | "spent" };
     /** He has met somebody, or one beside him has (`by`) and asks for his help. `gain`: the honor of beating them. `helper`: who could be asked for his. */
     met?: { foe: Foe; by?: string; action?: number; gain: number; flight: number; helper?: string };
     /** He has fought on the way, which leaves no time for anything at home. `fights`: how many more he could have this season. */
@@ -491,8 +517,10 @@ export type CampaignView = AffairView & { type: "state"; world: string; province
     fight?: string;
     /** What a duel costs whoever flees from it, and teaches its winner. */
     stakes: { flight: number; lesson: number } };
-  /** Milliseconds to the next season or the deadline for an answer, if running. */
+  /** Milliseconds to the next season, if the clock is running. */
   remaining: number | null;
+  /** Milliseconds to the deadline for the answer that his affair waits for. */
+  answer: number | null;
   news: News[] };
 /** What a new player is told of one of those he competes with, or of himself. `look`: whose portrait goes with it. */
 export type Introduction = { look: number; text: string };

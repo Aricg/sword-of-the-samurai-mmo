@@ -40,6 +40,9 @@ EM_JS(int, web_melee_controls, (int role, int strike), { return Module.onMeleeCo
 EM_JS(int, web_melee_cycle, (void), { return Module.onMeleeCycle(); });
 // The roles an AI goes on with from now on, for players who are gone: 1 role 0, 2 role 1.
 EM_JS(int, web_melee_taken, (void), { return Module.onMeleeTaken ? Module.onMeleeTaken() : 0; });
+// Somebody comes into the melee of a samurai alone: 1 at his side, 2 as the defender of the castle's lord, 3 to direct the guards; 4 more if he is
+// wounded already. Told once, 0 otherwise.
+EM_JS(int, web_melee_joined, (void), { return Module.onMeleeJoined ? Module.onMeleeJoined() : 0; });
 // Each pass that a tick went by: see report() below.
 EM_JS(void, web_melee_state, (const int16_t *s, int n), { Module.onMeleeState(HEAP16.slice(s >> 1, (s >> 1) + n)); });
 // The end, from the shared block: won, fell, wounded, a duel asked for, escaped, ran away, fallen guards, all guards;
@@ -124,6 +127,7 @@ static int loser = -1;     // of two enemies
 static bool loserFell;
 static bool seated;        // the lord of the castle sits until his player touches a key
 static bool arrive;        // the second one follows to another floor
+static bool revealing;     // the whole floor is shown, which nobody has seen by himself
 static bool quiet;         // no look at whether the melee is over (1000:4712)
 static int wounds[2];
 static uint8_t seen[2][3][CELLS];
@@ -344,7 +348,7 @@ static void see(int cell)
 {
   const uint8_t *d = ds();
   uint8_t *mine = seen[role_at(0)][d[0x3558] % 3], r = room(cell);
-  if (cell >= CELLS || mine[cell]) return;
+  if (revealing || cell >= CELLS || mine[cell]) return;
   if (!r) mine[cell] = 1;
   else
     for (int c = 0; c < CELLS; c++) mine[c] |= room(c) == r;
@@ -1202,6 +1206,90 @@ static void take_over(void)
   melee_versus_ai |= taken;
 }
 
+// The slot of the second samurai is free: a guard who has it goes on in another one, if there is one nobody has.
+static void vacate(void)
+{
+  uint8_t *d = ds();
+  if (!d[0xAE6B + SECOND]) return;
+  for (int e = 2; e < 6; e++)
+  {
+    if (d[0xAE6B + e] || hired[e]) continue;
+    copy_records(e, SECOND);
+    d[0x9D90 + e] = d[0x9D90 + SECOND];
+    break;
+  }
+  d[0xAE6B + SECOND] = 0;
+}
+// From outside: at the castle's door, or by the stairs he came up on a higher floor. In the open at the bottom of the screen of
+// the one who fights there already, as near to him as can be.
+static void put_at_edge(void)
+{
+  static uint16_t tiles[ROWS * COLUMNS];
+  const uint8_t *d = ds();
+  if (castle())
+  {
+    int floor = d[0x3558];
+    put_near(SECOND, middle(floor ? d[0x354A + 2 * floor] : d[0x9AF7]));
+    return;
+  }
+  int n = around(tiles, word(0x894E)), lowest = (view_of(0) + 192) / 4, x = d[0x7776], best = 1 << 20, at = 0;
+  for (int k = 1; k < n; k++)
+  {
+    int row = tiles[k] / COLUMNS, worth = 4 * (lowest - row) + abs(tiles[k] % COLUMNS - x);
+    if (row > lowest || worth >= best || !free_tile(SECOND, tiles[k], 5)) continue;
+    best = worth;
+    at = k;
+  }
+  put(SECOND, tiles[at]);
+}
+static void join(void)
+{
+  int how = melee_versus_play == PLAY_GUARDS && melee_versus_native ? web_melee_joined() : 0, as = how & 3;
+  uint8_t *d = ds();
+  if (!as || d[0x9E18] > 1) return;
+  if (as == 3)
+  {
+    melee_versus_native = false;
+    return;
+  }
+  bool defends = as == 2 && castle() && intrusion();
+  melee_versus_play = defends ? PLAY_AGAINST : PLAY_TOGETHER;
+  melee_versus_defended = defends;
+  if (defends)
+  {
+    // He knows the castle, and the intruder's screen hides from now on what he has not seen himself. The rest of this floor is drawn for both.
+    uint8_t present[7], sees[7], rooms[6];
+    for (int c = 0; c < 3 * CELLS; c++) seen[0][c / CELLS][c % CELLS] = d[0x9EFC + (c / CELLS * 180 + c % CELLS) * 7] & 1;
+    memcpy(present, d + 0xAE6B, sizeof present);
+    memcpy(sees, d + 0x9D90, sizeof sees);
+    memset(d + 0xAE6B, 0, sizeof present);
+    memcpy(rooms, d + 0x3438, sizeof rooms);  // (how many he has seen of each floor, which can be the end of it)
+    revealing = quiet = true;
+    for (int c = 0; c < CELLS; c++) call(0x2DC6, 0, c);
+    revealing = quiet = false;
+    memcpy(d + 0x3438, rooms, sizeof rooms);
+    memcpy(d + 0xAE6B, present, sizeof present);
+    memcpy(d + 0x9D90, sees, sizeof sees);
+  }
+  vacate();
+  copy_records(SECOND, 0);
+  uint8_t *o = others;
+  for (int k = 0; k < COUNT(own); k++) memcpy(o, d + own[k].at, own[k].n), o += own[k].n;
+  // (none of what the other one is doing, or has in his hands)
+  static const uint16_t none[] = { 0x3568, 0x72D0, 0x735D, 0x757E, 0x774F, 0x8134, 0x85FE, 0x8947, 0x9AF0, 0x9B06, 0x9CE2,
+    0x9D86, 0x9D97, 0x9DDC, 0xAE3E, 0xAE45, 0xAEAC, 0xAEFC, 0x9D90 };
+  for (int k = 0; k < COUNT(none); k++) d[none[k] + SECOND] = 0;
+  for (int timer = 0x58; timer <= 0xD6; timer += 14) set_word(timer + 2 * SECOND, 0);
+  memset(others + sizeof others - 7, 0, 7);
+  d[0xAE6B + SECOND] = 1;
+  d[0x7596 + SECOND] = 0;  // (he looks up, into the field)
+  d[0x9E18 + SECOND] = how >> 2 & 1;
+  wounds[1] = how >> 2 & 1;
+  second = true;
+  seated = false;
+  put_at_edge();
+}
+
 static void report(void)
 {
   enum { HEAD = 16, EACH = 8 };
@@ -1359,6 +1447,7 @@ int melee_versus_fn(uint32_t addr)
     if (elapsed > 60) elapsed = 1;  // (the first)
     if (!ticks && enemies() && !intrusion()) d[0xAE6B + 6] = 0;  // the intruder is the other player
     ticks += elapsed;
+    join();
     take_over();
     if (melee_versus_play == PLAY_GUARDS)
     {

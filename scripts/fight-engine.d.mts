@@ -29,6 +29,8 @@ export function runMelee(game: FightGame, setup: MeleeSetup, host: {
   controls(role: number, strike: boolean): number;
   cycle(): boolean;
   taken?(): number;
+  /** Told once: 1 an ally comes in, 2 the castle's defender, 3 the guards' director, and 4 more if he is wounded. */
+  joined?(): number;
   step(state: Int16Array): void;
   end(results: Int16Array): void;
   frame?(pixels: Uint8Array, palette: Uint8Array, melee: MeleeMap): void;

@@ -29,3 +29,13 @@ ssh root@64.177.60.182 'cd /opt/samurai/app && sudo -u samurai git log -1 --onel
 ```
 
 Run `git` as `samurai` on the VPS: as root it fails with "dubious ownership". Tell the user the deployed hash. The deploy's last line prints how to join; friends open `http://samurai.test/` and land in the campaign. After native changes, rsync the rebuilt `src/generated/opensamurai.mjs` and `.wasm` to `/opt/samurai/app/src/generated/` before restarting, because they are gitignored. Leave `/opt/samurai/app/campaigns/` alone. It holds the live saves.
+
+## Find out why a fight was slow
+
+Every fight of 3 seconds or more leaves one line in the server's log (`scripts/fight-watch.ts`): how busy the processor was, how long the program and the host thread stalled, and each player's screens and ping. Ping is the time to that player and back, so a high one with an idle processor is the network.
+
+```sh
+ssh root@64.177.60.182 "journalctl -u samurai -g '^Watched' -n 20 -o short-iso"
+```
+
+`sar` on the VPS records the processor, memory and swap each minute: `sar -u`, `sar -W` for today, `-f /var/log/sysstat/saDD` for another day.

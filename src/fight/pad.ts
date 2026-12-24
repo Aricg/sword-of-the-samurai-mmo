@@ -1,5 +1,6 @@
 // What every page of a duel or melee has: the buttons held, the host's screens and the words for the controls.
-import { Control, pixels, grounds, screenBytes } from "./protocol.ts";
+import { Control, pixels, grounds } from "./protocol.ts";
+import { follow } from "./screens.ts";
 
 const keys: Record<string, number> = {
   ArrowLeft: Control.Left, ArrowRight: Control.Right, ArrowUp: Control.Up, ArrowDown: Control.Down,
@@ -67,16 +68,17 @@ export function buttons({ shown, playing, send, enter, cycle, signal }: {
   };
 }
 
-/** Draws the host's screens. */
+/** Draws the host's screens. Each needs the one before it: give it all of a connection's, those not to be seen too. */
 export function painter(canvas: HTMLCanvasElement) {
   const context = canvas.getContext("2d", { alpha: false })!;
   const image = new ImageData(320, 200);
   const colours = new Uint32Array(256), target = new Uint32Array(image.data.buffer);
-  return (data: ArrayBuffer) => {
-    if (data.byteLength !== screenBytes) return;
-    const bytes = new Uint8Array(data);
+  let bytes: Uint8Array | undefined;
+  return (data: ArrayBuffer, visible = true) => {
+    bytes = follow(bytes, new Uint8Array(data));
+    if (!bytes || !visible) return;
     for (let i = 0; i < 256; i++) {
-      const [r, g, b] = [0, 1, 2].map(k => bytes[pixels + i * 3 + k] * 255 / 63);
+      const [r, g, b] = [0, 1, 2].map(k => bytes![pixels + i * 3 + k] * 255 / 63);
       colours[i] = 255 << 24 | b << 16 | g << 8 | r;
     }
     for (let i = 0; i < pixels; i++) target[i] = colours[bytes[i]];

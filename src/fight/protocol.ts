@@ -105,6 +105,6 @@ export type FightState = {
   /** "both" and "nobody": two allies. */
   result?: { winner: Side | "draw" | "both" | "nobody"; how: "fell" | "withdrew" | "resigned" | "succeeded"; outcome?: MeleeOutcome };
 };
-// Binary messages are screens: 320x200 colour numbers, then 256 palette entries of red, green and blue, 0 to 63.
+// Binary messages are screens, the first whole and the later ones as changes (screens.ts): 320x200 colour numbers, then 256 palette entries of red, green and blue, 0 to 63.
 export const pixels = 320 * 200;
 export const screenBytes = pixels + 256 * 3;

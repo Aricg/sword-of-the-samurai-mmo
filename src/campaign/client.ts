@@ -274,8 +274,8 @@ export function joinEncounter(params: URLSearchParams, fail: (reason: string) =>
     socket.onmessage = ({ data }) => {
       if (current !== socket || leaving) return;
       if (data instanceof ArrayBuffer) {
-        if (data.byteLength !== screenBytes) icons = iconSheet(data);
-        else if (!battle) paint(data);
+        if (data.byteLength > screenBytes) icons = iconSheet(data);
+        else paint(data, !battle);
         return;
       }
       const reply: EncounterReply = JSON.parse(data);

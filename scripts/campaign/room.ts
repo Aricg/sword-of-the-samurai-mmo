@@ -5,7 +5,9 @@ import type { Side } from "../../src/battle/model.ts";
 import { encodeFrame, opposite } from "../../src/battle/skirmish.ts";
 import { EncounterLedger, ninjaLimit, type EncounterInput, type EncounterRequest, type EncounterResult, type Participant } from "../../src/campaign/encounter.ts";
 import type { BattleMessage, EncounterMessage, EncounterState } from "../../src/campaign/protocol.ts";
+import { change } from "../../src/fight/screens.ts";
 import type { FightGame } from "../fight-engine.mjs";
+import { FightWatch } from "../fight-watch.ts";
 import type { Room } from "../play-server.ts";
 import { fatal, plan, start, visibleWounds, type BattleShown, type Colors, type FightStatus, type Plan, type Running } from "./encounter.ts";
 
@@ -14,7 +16,7 @@ type Player = { socket: WebSocket; ready: boolean; sending: boolean; shown?: Uin
   lastInput: number; ground: boolean };
 type Shown = { screen?: Uint8Array; status?: FightStatus; battle?: BattleShown };
 type Step = { request: EncounterRequest; plan: Plan; colors: Colors; phase: EncounterState["phase"]; paused: boolean;
-  views: Map<string, Shown>; running?: Running; result?: EncounterResult;
+  views: Map<string, Shown>; running?: Running; watch?: FightWatch; result?: EncounterResult;
   /** How long it has been waiting for everybody to be ready, and for each player who is gone. */
   waited: number; gone: Map<string, number>; relieved: Set<string>;
   settle(result: EncounterResult): void | Promise<void>;
@@ -126,8 +128,10 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
     const { screen } = view;
     if (!screen || player.sending || player.shown === screen) return;
     player.sending = true;
+    const data = change(player.shown, screen), sent = step!.watch?.sends(name, socket, data.length);
     player.shown = screen;
-    socket.send(screen, () => {
+    socket.send(data, () => {
+      sent?.();
       player.sending = false;
       show(name);
     });
@@ -140,15 +144,18 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       if (step !== now || now.phase !== "fight") return;
       now.phase = "stopped";
       now.running?.stop();
+      now.watch?.end();
       publish();
       now.fail(why);
     };
+    const { setup } = now.request;
+    if (setup.kind !== "battle") now.watch = new FightWatch(setup.kind === "melee" ? "melee, mission " + setup.mission + (setup.place ? " place " + setup.place : "") : "duel");
     try {
       now.running = start(now.request.setup.kind === "battle" ? undefined : load(), now.request, { colors: now.colors, show(message) {
         const { character, ...view } = message, shown = now.views.get(character) ?? {};
         now.views.set(character, shown);
         if ("status" in view) shown.status = view.status;
-        else if ("screen" in view) shown.screen = view.screen;
+        else if ("screen" in view) shown.screen = view.screen, now.watch?.drew(view.late);
         else shown.battle = view;
         if (step !== now) return;
         if ("status" in view) return publish();
@@ -159,6 +166,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       return broken(why);
     }
     now.running.result.then(async result => {
+      now.watch?.end();
       const { setup } = now.request;
       if (setup.kind === "melee" && setup.ninjas) result.ninjas = setup.ninjas;
       if (step !== now || !ledger.settle(result)) return;
@@ -262,6 +270,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       plan(request); // (refuses what cannot be played before it counts as under way)
       ledger.open(request, !!company);
       step?.running?.stop();
+      step?.watch?.end();
       const colors = dress(request, chosen);
       for (const name of names) roster.add(name);
       for (const player of players.values()) {
@@ -322,6 +331,7 @@ export function encounterRoom(load: () => FightGame, icons?: Uint8Array, company
       clearInterval(watch);
       clearInterval(waiting);
       step?.running?.stop();
+      step?.watch?.end();
     },
   };
 }

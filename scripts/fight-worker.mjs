@@ -31,6 +31,7 @@ parentPort.on("message", message => {
   if ("paused" in message) {
     clock.now();
     paused = message.paused;
+    passed = 0;
     release(0);
     release(1);
   } else if ("cycle" in message) cycle = true;
@@ -50,6 +51,8 @@ parentPort.on("message", message => {
   }
 });
 
+// The longest time between two of a melee's passes since the last screen, for the host's log.
+let passed = 0, late = 0;
 let shown = Buffer.alloc(0), drawnAt = -Infinity, leftOut = false, told = "", overAt = Infinity;
 function tell(status) {
   const text = JSON.stringify(status);
@@ -63,7 +66,8 @@ function show(pixels, palette, melee) {
     return;
   }
   shown = screen;
-  parentPort.postMessage({ screen: new Uint8Array(screen), melee });
+  parentPort.postMessage({ screen: new Uint8Array(screen), melee, late });
+  late = 0;
 }
 
 if (mode === "duel") await runDuel(game, setup, {
@@ -119,6 +123,9 @@ else await runMelee(game, setup, {
   // Every other screen: the program draws each 14 ms, give or take some, so that a count comes more evenly than a time would.
   // Those left out are not even copied.
   due() {
+    const t = performance.now();
+    if (passed) late = Math.max(late, t - passed);
+    passed = t;
     const due = leftOut || elapsed >= drawnAt + 35;
     leftOut = !due;
     if (due) drawnAt = elapsed;

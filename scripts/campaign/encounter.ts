@@ -186,7 +186,7 @@ export function visibleWounds(request: EncounterRequest, viewer: Participant | u
 /** What one human participant is shown: his own screen, what he knows of the fight, or his view of a battle. */
 export type FightStatus = Pick<FightState, "felled" | "guard" | "assignment" | "choices"> & { wounds: Record<string, number | null> };
 export type BattleShown = { live: boolean; ready: boolean; otherReady: boolean; frame: BattleFrame };
-export type Shown = { character: string } & ({ screen: Uint8Array } | { status: FightStatus } | BattleShown);
+export type Shown = { character: string } & ({ screen: Uint8Array; late?: number } | { status: FightStatus } | BattleShown);
 
 export type Running = {
   plan: Plan;
@@ -319,11 +319,11 @@ export function start(game: FightGame | undefined, request: EncounterRequest,
   const drawing = new MeleeScreens();
   let guard: number | undefined;
   // The worker tells of hidden people and the whole map: only what is cut out for a viewer leaves here.
-  function tell({ screen, melee, status }: any) {
+  function tell({ screen, melee, late, status }: any) {
     if (screen) {
       if (!viewers.some(Boolean)) return;
       const screens = melee ? drawing.compose(screen, melee, guard) : [screen, screen];
-      viewers.forEach((p, role) => { if (p) show({ character: p.character, screen: screens[role] }); });
+      viewers.forEach((p, role) => { if (p) show({ character: p.character, screen: screens[role], late }); });
     } else if (status) {
       const { felled, guard: directed, assignment, choices } = status;
       wounds = status.wounds;

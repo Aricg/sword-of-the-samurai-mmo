@@ -24,7 +24,7 @@ async function raw() {
   const states: FightState[] = [], errors: string[] = [], screens: number[] = [];
   socket.on("message", (data: Buffer, binary) => {
     if (binary) {
-      assert.equal(data.length, screenBytes);
+      assert.ok(screens.length ? data.length <= screenBytes : data.length === screenBytes);
       screens.push(performance.now());
       return;
     }

@@ -7,7 +7,9 @@ import type { Side } from "../src/battle/model.ts";
 import { colors, opposite } from "../src/battle/skirmish.ts";
 import { modes, optionName, placeOf, places, Play, sides, type FightInput, type FightMessage, type FightState, type MeleeOutcome, type Mode }
   from "../src/fight/protocol.ts";
+import { change } from "../src/fight/screens.ts";
 import type { FightGame } from "./fight-engine.mjs";
+import { FightWatch } from "./fight-watch.ts";
 import { MeleeScreens, type MeleeMap } from "./melee-screens.ts";
 import type { Room, Seat } from "./play-server.ts";
 
@@ -15,7 +17,7 @@ type Player = { socket: WebSocket; ready: boolean; seq: number; sending: boolean
 type Status = Pick<FightState, "wounds" | "felled" | "guard" | "assignment" | "choices">;
 /** What a fight's worker sends: scripts/fight-worker.mjs. */
 type Report =
-  | { screen: Uint8Array; melee?: MeleeMap }
+  | { screen: Uint8Array; melee?: MeleeMap; late?: number }
   | { status: Status }
   | { winner: 0 | 1 | "draw" | "both" | "nobody"; how: "fell" | "withdrew" | "succeeded"; outcome?: MeleeOutcome };
 
@@ -70,6 +72,7 @@ function match(mode: Mode, game: () => FightGame) {
   let phase: FightState["phase"] = "lobby";
   let paused = false, status: Status = { wounds: [0, 0] };
   let result: FightState["result"];
+  let watched: FightWatch | undefined;
   let worker: Worker | undefined, screens: Uint8Array[] = [];
   const role = (side: Side) => sides(mode, options).indexOf(side);
   const allies = () => mode === "melee" && options[0] === Play.Together;
@@ -93,17 +96,21 @@ function match(mode: Mode, game: () => FightGame) {
     const screen = screens[role(side)];
     if (!screen || player.sending || player.shown === screen || player.socket.readyState !== WebSocket.OPEN) return;
     player.sending = true;
+    const data = change(player.shown, screen), sent = watched?.sends(colors[side], player.socket, data.length);
     player.shown = screen;
-    player.socket.send(screen, () => {
+    player.socket.send(data, () => {
+      sent?.();
       player.sending = false;
       show(side, player);
     });
   }
   function stop() {
+    watched?.end();
     void worker?.terminate();
     worker = undefined;
   }
   function finish(outcome: NonNullable<FightState["result"]>) {
+    watched?.end();
     phase = "over";
     paused = false;
     result = outcome;
@@ -117,7 +124,7 @@ function match(mode: Mode, game: () => FightGame) {
     result = undefined;
     screens = [];
     status = { wounds: [0, 0] };
-    const drawing = new MeleeScreens();
+    const drawing = new MeleeScreens(), watching = watched = new FightWatch(mode + (mode === "melee" ? " in " + places[options[1]].name : ""));
     for (const player of players.values()) player.ready = false;
     const fight = new Worker(new URL("./fight-worker.mjs", import.meta.url), {
       // (not the loader the server itself may run under)
@@ -126,6 +133,7 @@ function match(mode: Mode, game: () => FightGame) {
     fight.on("message", (message: Report) => {
       if (worker !== fight) return;
       if ("screen" in message) {
+        watching.drew(message.late);
         screens = message.melee ? drawing.compose(message.screen, message.melee, status.guard?.slot)
           : [message.screen, message.screen];
         for (const [side, player] of players) show(side, player);

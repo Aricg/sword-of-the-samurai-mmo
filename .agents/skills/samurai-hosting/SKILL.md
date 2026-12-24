@@ -1,6 +1,6 @@
 ---
 name: samurai-hosting
-description: Change OpenSamurai launch options, Vite dev or preview, trusted LAN hosting, invitations, WebSocket routing and join behavior.
+description: Change OpenSamurai launch options, Vite dev or preview, trusted LAN hosting, invitations, WebSocket routing and join behavior. Also for deploying to the friends' server and finding out why a fight was slow or stuttered (its log and load records).
 ---
 
 # Host a game

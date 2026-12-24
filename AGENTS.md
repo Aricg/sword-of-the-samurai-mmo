@@ -6,6 +6,7 @@ Pick the closest task below and read its `SKILL.md`. Open a second skill only wh
 | --- | --- |
 | Solo game, WASM builds, input, sound, local saves | [samurai-solo](.agents/skills/samurai-solo/SKILL.md) |
 | Launcher, Vite, LAN, socket routing | [samurai-hosting](.agents/skills/samurai-hosting/SKILL.md) |
+| A slow or stuttering fight: the log line each one leaves, server load | [samurai-hosting](.agents/skills/samurai-hosting/SKILL.md#find-out-why-a-fight-was-slow) |
 | Army orders, deployment, rendering, losses | [samurai-battles](.agents/skills/samurai-battles/SKILL.md) |
 | General tactics, support, morale | [samurai-battle-ai](.agents/skills/samurai-battle-ai/SKILL.md) |
 | Duel and melee lobby, controls, workers, pause | [samurai-fight-rooms](.agents/skills/samurai-fight-rooms/SKILL.md) |

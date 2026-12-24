@@ -3,9 +3,37 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ninjaLimit } from "../src/campaign/encounter.ts";
 import { ai, human, request, someone } from "./encounter-run.ts";
-import { idle, melee, skip } from "./melee-run.ts";
+import { gap, idle, melee, skip, up, wanderer } from "./melee-run.ts";
 
 const village = { kind: "melee", mission: 0x12, difficulty: 1 } as const;
+const castle = { mission: 5, level: 1, play: 2, nativeGuards: true, ninjas: [3, 0] } satisfies Parameters<typeof melee>[0];
+
+test("hired ninja separate and follow up the castle corridor after turning around", { skip }, async () => {
+  const { states } = await melee({ ...castle, seed: 3 }, () => up, idle, 6);
+  const { actors } = states.at(-1)!;
+  assert.ok(actors[0].y < 200);
+  for (const slot of [3, 4, 5]) {
+    assert.ok(actors[slot].state && actors[slot].wounds < 2 && gap(actors[0], actors[slot]) < 100);
+    for (let other = 3; other < slot; other++) assert.ok(gap(actors[slot], actors[other]) >= 12);
+  }
+});
+
+test("castle guards replacing fallen hires do not inherit their ninja flag", { skip }, async () => {
+  const walk = wanderer(1);
+  const hires = new Set<number>();
+  let replaced = false, inherited = false;
+  await melee({ ...castle, seed: 1 }, m => m.t < 3 ? up : walk(m), idle, 14, idle, ({ actors }) => {
+    actors.forEach((actor, slot) => {
+      if (actor?.hired?.[0]) hires.add(slot);
+      else if (actor && hires.has(slot)) {
+        replaced = true;
+        inherited ||= actor.ninja !== false;
+      }
+    });
+  });
+  assert.ok(replaced);
+  assert.equal(inherited, false);
+});
 
 test("three hired ninja stand by their samurai, in slots of their own", { skip }, async () => {
   let hired: number[] = [];

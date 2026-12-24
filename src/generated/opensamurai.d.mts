@@ -33,6 +33,8 @@ export interface MeleeActor {
   y: number;
   wounds: number;
   visible: boolean;
+  /** The program's ninja flag, independent of which side the actor fights for. */
+  ninja?: boolean;
   /** A ninja who fights for role 0, for role 1 (the play server's melees). */
   hired?: [boolean, boolean];
 }

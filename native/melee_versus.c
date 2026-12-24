@@ -49,14 +49,14 @@ EM_JS(void, web_melee_end, (const int16_t *s), { Module.onMeleeEnd(HEAP16.slice(
 // all that is drawn), and who is where: never to be sent to the players as it is.
 EM_JS(void, web_melee_frame, (const uint8_t *pixels, const uint8_t *palette, int floor, int paused, int first, int second,
                               const uint8_t *seen, int active, int visible, const uint8_t *xs, const uint8_t *ys,
-                              const uint8_t *wounds, int houses, const int16_t *rects, const uint8_t *roofs,
+                              const uint8_t *wounds, const uint8_t *ninjas, int houses, const int16_t *rects, const uint8_t *roofs,
                               int inside0, int inside1, int hired0, int hired1), {
   const actors = [];
   for (let i = 0; i < 7; i++)
     actors.push(active & (1 << i) ? {
       x: HEAPU16[(xs >> 1) + i], y: HEAPU16[(ys >> 1) + i],
       wounds: HEAPU8[wounds + i], visible: !!(visible & (1 << i)),
-      hired: [!!(hired0 & (1 << i)), !!(hired1 & (1 << i))]
+      ninja: !!HEAPU8[ninjas + i], hired: [!!(hired0 & (1 << i)), !!(hired1 & (1 << i))]
     } : null);
   const list = [];
   for (let k = 0, at = roofs; k < houses; k++) {
@@ -560,6 +560,7 @@ static void die(void)
   call(0xAAAE, 0, 0);
   quiet = false;
   d[0x34A8] = 0;
+  d[0x85FE] = 0;  // (whom he carried lies on the floor, and the next guard in his slot carries nobody)
   second = false;
   if (exchanged) return;
   // the program goes on with the one who is left
@@ -652,6 +653,15 @@ static int samurai_fn(uint32_t addr)
   switch (addr)
   {
   case 0x10001230: take_turn(arg(0)); return skip();
+  case 0x10006BC2:  // the mission's end: the program asks only whether its own samurai carries the hostage out
+  {
+    uint8_t own = d[0x85FE];
+    if (!allies() || own || !d[0x85FE + SECOND]) break;
+    d[0x85FE] = d[0x85FE + SECOND];
+    call(0x6BC2, 0, 0);
+    d[0x85FE] = own;
+    return skip();
+  }
   case 0x10000A62:  // an arrow in flight
     if (arg(0) != SECOND) break;
     exchange();
@@ -871,7 +881,8 @@ static void ninja_turn(int n)
     call(0x1230, n, 0);
     mourning = false;
     d[0x7340] = felled;
-    if (!d[0xAE6B + n]) hired[n] = 0;
+    // Guard reinforcements reuse the slot without resetting its ninja flag.
+    if (!d[0xAE6B + n]) hired[n] = d[0x9E24 + n] = 0;
     return;
   }
   int leader = leader_of(n), foe = quarry(n, leader), to = foe < 0 ? leader : foe;
@@ -967,8 +978,19 @@ static int ninja_fn(uint32_t addr)
   case 0x10001F1E:  // may these two pass each other?
     a = real(arg(0)), b = real(arg(1));
     if (!(hired[a] || hired[b]) || hostile(a, b)) break;
-    // (one ninja only another who comes towards him: they would all stand in one place)
+    // After passing head-on they may both turn to follow the samurai while
+    // still inside each other's collision box. Let the one ahead walk out.
     if (samurai(a) || samurai(b) || abs(d[0x7596 + arg(0)] - d[0x7596 + arg(1)]) == 4) return answer(1);
+    if (hired[a] && hired[b])
+    {
+      int x = d[0x7776 + arg(0)] - d[0x7776 + arg(1)], y = d[0x79EE + arg(0)] - d[0x79EE + arg(1)];
+      if (abs(x) <= 2 && abs(y) <= 2)
+      {
+        int facing = d[0x7596 + arg(0)];
+        int ahead = facing == 0 ? -y : facing == 2 ? x : facing == 4 ? y : -x;
+        if (ahead > 0 || (!ahead && a < b)) return answer(1);
+      }
+    }
     break;
   case 0x1000A6FC:
   case 0x10000D04:
@@ -1247,7 +1269,7 @@ void melee_versus_frame(void)
     inside[role] = e < 0 || (role && melee_versus_play == PLAY_GUARDS && !guard) ? 0 : melee_house_of(e);
   }
   web_melee_frame(map, asm_dac[0], d[0x3558], !d[0x57], views[0], views[1], hide ? known[0] : NULL, active, visible,
-                  d + 0x72D8, d + 0x730C, d + 0x9E18, houses, rects, roofs, inside[0], inside[1], friends[0], friends[1]);
+                  d + 0x72D8, d + 0x730C, d + 0x9E18, d + 0x9E24, houses, rects, roofs, inside[0], inside[1], friends[0], friends[1]);
 }
 
 // Nobody left to fight, where that is the end of it (1000:4712).

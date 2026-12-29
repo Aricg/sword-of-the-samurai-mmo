@@ -1,5 +1,7 @@
 # Sword of the Samurai MMO
 
+![A campaign in Omi Province: the map with four samurai households, the player's skills and estate orders](docs/campaign.png)
+
 ## Run locally
 
 Use Node.js 24 or later (`nvm use` reads `.nvmrc`), npm, Emscripten (`emcc`), Make and a C compiler. The build expects two local source snapshots alongside `package.json`, `OpenSamurai/source/` and `TacticalBlocksMk2/` (including `sim.ts`). Git ignores both directories. A fresh clone needs those snapshots before it can build.
@@ -93,4 +95,4 @@ This repository uses two licenses:
 - **`native/` and the build output** are under GPLv3 or later, as is the OpenSamurai code they patch and compile. Build output covers the generated `opensamurai.mjs` and `.wasm` files and any `dist/` that includes them. See [native/LICENSE](native/LICENSE).
 - **Everything else** is under the [BSD 2-Clause License](LICENSE). Anyone can use, change or redistribute it, including in closed or commercial projects. Keep the copyright notice.
 
-Neither license covers the original *Sword of the Samurai* game. Its code, data, graphics, sound and names belong to its rights holders, and none of them are in this repository.
+Neither license covers the original *Sword of the Samurai* game. Its code, data, graphics, sound and names belong to its rights holders, and none of its files are in this repository. The screenshot above shows some of its artwork, which the licenses do not cover either.
